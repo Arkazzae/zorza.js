@@ -81,6 +81,7 @@ export async function openPlayer(manifest: TrackManifest, options: PlayOptions):
     onError: message => { errors.push(message); console.error(message); },
   });
   try {
+    if (engine.backend !== options.backend) throw new Error(`track asked for ${options.backend}, got ${engine.backend}`);
     engine.resize(width, height, 1);
     options.onEngine?.(engine);
     // The control settings (docs/development/measurement-tracks.md): temporal antialiasing at native scale, nothing

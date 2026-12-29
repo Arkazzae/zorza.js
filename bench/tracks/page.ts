@@ -2,14 +2,16 @@
 //   ?mode=check    two capture runs that must be identical (default)
 //   ?mode=capture  one capture run, the arrays held for run.ts to fetch
 //   ?mode=timed    frame cost, with no capture code loaded
+//   ?mode=replay   verify the requested modes on one whole path before timing
 //   ?mode=occlusion  every frame without and with occlusion, compared (compare-occlusion.ts); fault=stale|limit
 // Parameters: track, backend (webgpu | webgl2), size (0, 1], width, height, loops (timed), occlusion (timed: 1 or
 // counters), msaa, scale, upscaler (timed: settings.ts).
 
 import { timer } from '../../examples/lifecycle/gpu-timer.ts';
 import { parseManifest, type TrackManifest } from './manifest.ts';
-import { openPlayer, settle, type PlayOptions } from './player.ts';
+import { openPlayer, settle, type Player, type PlayOptions } from './player.ts';
 import { timedSettings } from './settings.ts';
+import { measuredSamples } from './series.ts';
 import { VARIANTS } from './variants.ts';
 import { TRACKS, type TrackName } from './scenes.ts';
 import type { Capture } from './capture.ts';
@@ -88,36 +90,67 @@ const percentile = (values: number[], p: number): number | null => {
 const SAMPLES = 240, RECORD_MIN_MS = 3_000, RECORD_MS = 20_000;
 const spread = (values: number[]) => ({ median: percentile(values, 0.5), p95: percentile(values, 0.95), samples: values.length });
 
+function checkPlayer(player: Player, scale: number, msaa: 1 | 4 | undefined): void {
+  const s = player.engine.stats;
+  check('no late compiles or GPU errors', s.lateCompiles === 0 && s.gpuErrors === 0, { late: s.lateCompiles, errors: s.gpuErrors });
+  const width = player.width * scale, height = player.height * scale;
+  check('the sample count and render size asked for', (msaa === undefined || s.msaa === msaa) && Math.abs(s.renderWidth - width) <= 2 && Math.abs(s.renderHeight - height) <= 2,
+    { msaa: s.msaa, renderWidth: s.renderWidth, renderHeight: s.renderHeight, width, height });
+  if (player.upscaler !== null) check('the upscaler drew', player.upscaler.active, player.upscaler.reason);
+  if (player.culling !== null) check('occlusion is active', player.culling.stats.active, player.culling.stats.reason);
+}
+
+async function replay(manifest: TrackManifest, options: PlayOptions, msaa: 1 | 4 | undefined) {
+  const player = await openPlayer(manifest, options);
+  try {
+    await settle(player);
+    for (let f = 0; f < manifest.frames.length; f++) {
+      await new Promise(requestAnimationFrame);
+      state.frame = f;
+      player.draw(f);
+      if (player.upscaler && !player.upscaler.active) throw new Error(`frame ${f}: ${player.upscaler.reason}`);
+    }
+    checkPlayer(player, options.scale ?? 1, msaa);
+    return { frames: manifest.frames.length, scale: options.scale, upscaler: options.upscaler, occlusion: options.occlusion, hierarchy: params.get('hierarchy') ?? 'auto' };
+  } finally { player.close(); }
+}
+
 async function timedRun(manifest: TrackManifest, options: PlayOptions, msaa: 1 | 4 | undefined) {
-  const player = await openPlayer(manifest, { ...options, timestamps: true });
+  // WebGL 2 uses the harness's disjoint timer around the draw. Its engine must not open another query inside it.
+  const player = await openPlayer(manifest, { ...options, timestamps: options.backend === 'webgpu' });
   try {
     await settle(player);
     const gpu = timer(player.canvas, player.engine);
     const loops = Number(params.get('loops') ?? 3), length = manifest.frames.length;
+    if (!Number.isSafeInteger(loops) || loops < 1) throw new Error('loops must be a positive integer');
     const cpu: number[] = [], interval: number[] = [];
     // The frames that follow a cut, under the numbers the samples carry.
     const cuts = new Set<number>();
-    let last = 0, serial = 0, first = Infinity;
+    let last = 0, serial = 0, first = Infinity, final = -1;
     // WebGL 2 samples carry this loop's serial, WebGPU samples the engine's frame number.
-    const from = (): number => (player.engine.backend === 'webgl2' ? length : first);
-    const timed = () => gpu.result.samples.filter(x => x.frame >= from());
+    const timed = () => measuredSamples(gpu.result.samples, first, final);
     let began = 0, until = 0;
     // Pass 0 warms up and is not recorded. Without a frame limit a frame is shorter than the readback of its timing, so
     // most frames go untimed: the path repeats until there are SAMPLES timings and the
     // card's clock has been sampled for a few seconds.
-    for (let loop = 0; loop <= loops || Date.now() - began < (timed().length < SAMPLES ? RECORD_MS : RECORD_MIN_MS); loop++) {
+    for (let loop = 0; loop <= loops || Date.now() - began < (gpu.result.enabled && timed().length < SAMPLES ? RECORD_MS : RECORD_MIN_MS); loop++) {
       for (let f = 0; f < length; f++, serial++) {
         const now = await new Promise<number>(requestAnimationFrame);
         state.frame = serial;
         if (f === 0) player.engine.cut();
-        if (loop === 1 && f === 0) { first = player.engine.stats.frame; began = Date.now(); }
+        if (loop === 1 && f === 0) began = Date.now();
         gpu.begin(serial);
         const start = performance.now();
         player.draw(f);
         const ms = performance.now() - start;
         gpu.end();
-        if (f === 0 || manifest.frames[f].cut) cuts.add(player.engine.backend === 'webgl2' ? serial : player.engine.stats.frame);
-        if (loop > 0) { cpu.push(ms); if (last) interval.push(now - last); }
+        if (loop > 0) {
+          final = player.engine.backend === 'webgl2' ? serial : player.engine.stats.frame;
+          if (loop === 1 && f === 0) first = final;
+          if (f === 0 || manifest.frames[f].cut) cuts.add(final);
+          cpu.push(ms);
+          if (last) interval.push(now - last);
+        }
         last = now;
       }
     }
@@ -127,17 +160,16 @@ async function timedRun(manifest: TrackManifest, options: PlayOptions, msaa: 1 |
     const s = player.engine.stats;
     const loaded = performance.getEntriesByType('resource').map(e => e.name);
     check('no capture code in a timed run', !loaded.some(u => /\/(capture|truth|truth-webgpu)\.js/.test(u)), { modules: loaded.length });
-    check('no late compiles or GPU errors', s.lateCompiles === 0 && s.gpuErrors === 0, { late: s.lateCompiles, errors: s.gpuErrors });
-    const scale = options.scale ?? 1, width = player.width * scale;
-    check('the sample count and render size asked for', (msaa === undefined || s.msaa === msaa) && Math.abs(s.renderWidth - width) <= 2,
-      { msaa: s.msaa, renderWidth: s.renderWidth, asked: width });
-    if (player.upscaler !== null) check('the upscaler drew', player.upscaler.active, player.upscaler.reason);
+    const samples = timed();
+    check('GPU timings arrived when supported', !gpu.result.enabled || samples.length > 0, { enabled: gpu.result.enabled, samples: samples.length });
+    const scale = options.scale ?? 1;
+    checkPlayer(player, scale, msaa);
     return {
       // The wall clock of the recorded passes, to find the card's clock over them.
-      preliminary: true, window: [began, until], gpuMs: spread(timed().map(x => x.ms)),
+      preliminary: true, window: [began, until], gpuAvailable: gpu.result.enabled, gpuMs: spread(samples.map(x => x.ms)),
       // Of the frames after a cut alone; few of them have a timing unless the frames are paced (run.ts --paced 1).
-      afterCutMs: spread(timed().filter(x => cuts.has(x.frame)).map(x => x.ms)),
-      scale, upscaler: player.upscaler !== null,
+      afterCutMs: spread(samples.filter(x => cuts.has(x.frame)).map(x => x.ms)), cuts: cuts.size,
+      width: player.width, height: player.height, scale, upscaler: player.upscaler !== null, hierarchy: params.get('hierarchy') ?? 'auto',
       cpuMs: spread(cpu), intervalMs: spread(interval), drawCalls: s.drawCalls, triangles: s.triangles,
       occlusion: player.culling === null ? null : { ...player.culling.stats }, sceneBuildMs: s.sceneBuildMs, msaa: s.msaa, renderWidth: s.renderWidth, renderHeight: s.renderHeight,
       targetBytes: s.targetBytes, bufferBytes: s.bufferBytes,
@@ -156,6 +188,11 @@ async function main(): Promise<void> {
     variant: VARIANTS.find(v => v === params.get('variant')),
   };
   const asked = timedSettings({ msaa: params.get('msaa'), scale: params.get('scale'), upscaler: params.get('upscaler') }, mode, options.backend);
+  const hierarchy = params.get('hierarchy');
+  if (hierarchy === 'flat' || hierarchy === 'tree') {
+    const { CULL_HIERARCHY } = await import('../../src/render/static-merge.ts');
+    CULL_HIERARCHY.force = hierarchy === 'tree';
+  }
   // 4 is the tier's own sample count: only 1 is an engine option, and the run checks what was drawn.
   const report: Record<string, unknown> = { track: name, mode, backend: options.backend, size: options.size };
   const cuts = manifest.events.filter(e => e.name.startsWith('cut:')), turns = manifest.events.filter(e => e.name.startsWith('turn:'));
@@ -163,13 +200,14 @@ async function main(): Promise<void> {
   if (mode === 'occlusion') {
     const { compareOcclusion } = await import('./compare-occlusion.ts');
     const fault = params.get('fault');
-    const result = await compareOcclusion(manifest, { ...options, occlusion: false, shadows: params.get('shadows') === '1' }, fault, f => { state.frame = f; }, params.get('control') === '1', Number(params.get('burst') ?? 1));
+    const result = await compareOcclusion(manifest, { ...options, msaa: asked.msaa === 1 ? 1 : undefined, occlusion: false, shadows: params.get('shadows') === '1' }, fault, f => { state.frame = f; }, params.get('control') === '1', Number(params.get('burst') ?? 1));
     report.compare = result;
     if (fault) check('the fault is caught', result.samplesFarther > 0, result.samplesFarther);
     if (result.shadows) check('no texel of the shadow maps differs', result.shadows.differing === 0 && result.shadows.covered > 0, result.shadows);
     if (!fault) check('no depth sample differs', result.samplesFarther + result.samplesNearer + result.farther + result.nearer + result.missing === 0, result.frameHoles);
-  } else if (mode === 'timed') {
-    report.timed = await timedRun(manifest, { ...options, scale: asked.scale, upscaler: asked.upscaler, msaa: asked.msaa === 1 ? 1 : undefined }, asked.msaa);
+  } else if (mode === 'timed' || mode === 'replay') {
+    const run = mode === 'timed' ? timedRun : replay;
+    report[mode] = await run(manifest, { ...options, scale: asked.scale, upscaler: asked.upscaler, msaa: asked.msaa === 1 ? 1 : undefined }, asked.msaa);
   } else if (mode === 'capture') report.capture = await captureRun(manifest, options, true);
   else {
     const one = await captureRun(manifest, options, false), two = await captureRun(manifest, options, false);

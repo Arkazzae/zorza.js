@@ -15,6 +15,9 @@ const STALE_FROM = 8;
 
 export interface OcclusionComparison {
   frames: number;
+  /** Number of raster samples per pixel and total samples checked, excluding frames skipped by --burst. */
+  msaa: number;
+  samplesCompared: number;
   /** Pixels, over all frames, where the engine's depth differs with occlusion on: farther or empty, or nearer. */
   farther: number;
   nearer: number;
@@ -55,7 +58,7 @@ export async function compareOcclusion(
   const { installTap } = await import('./capture.ts');
   const tap = installTap(options.backend);
   const result: OcclusionComparison = {
-    frames: manifest.frames.length, farther: 0, nearer: 0, frameHoles: [], referenceHolesOff: 0, referenceHolesOn: 0, missing: 0, samplesFarther: 0, samplesNearer: 0, colourDiffers: 0, suspended: 0, steps: [], medianMs: [], meanMs: [], ms: [], waiting: [], counters: [],
+    frames: manifest.frames.length, msaa: options.msaa ?? 4, samplesCompared: 0, farther: 0, nearer: 0, frameHoles: [], referenceHolesOff: 0, referenceHolesOn: 0, missing: 0, samplesFarther: 0, samplesNearer: 0, colourDiffers: 0, suspended: 0, steps: [], medianMs: [], meanMs: [], ms: [], waiting: [], counters: [],
   };
   try {
     const off = await openPlayer(manifest, options);
@@ -64,6 +67,7 @@ export async function compareOcclusion(
     try {
       await settle(off);
       await settle(on);
+      if (!control && !on.culling?.stats.active) throw new Error('the occlusion comparison has no active culling');
       const culling = (on.culling as unknown as { culling: { fault: { stale: boolean; limit: number } } } | null)?.culling;
       const times: number[][] = [[], []];
       let last = -1;
@@ -118,6 +122,8 @@ export async function compareOcclusion(
         }
         // Reverse-Z as stored: smaller is farther, 0 is empty.
         const m = a.engineSamples!, n = b.engineSamples!;
+        if (m.length !== n.length || m.length !== a.width * a.height * result.msaa) throw new Error(`frame ${f}: expected ${result.msaa} depth samples per pixel`);
+        result.samplesCompared += m.length;
         let lost = 0, gained = 0;
         for (let i = 0; i < m.length; i++) if (m[i] !== n[i]) { if (n[i] < m[i]) lost++; else gained++; }
         result.samplesFarther += lost;

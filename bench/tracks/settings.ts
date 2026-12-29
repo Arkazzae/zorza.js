@@ -1,4 +1,4 @@
-// What a timed run of a track may change from the control settings of player.ts: the sample count, the render scale and
+// What a run of a track may change from the control settings of player.ts: the sample count, the render scale and
 // the upscaler. run.ts refuses before it starts a browser and page.ts reads the same, so that a run never times
 // something other than what was asked.
 
@@ -17,7 +17,9 @@ export function timedSettings(
   mode: string, backend: string,
 ): TimedSettings {
   const { msaa, scale, upscaler } = given;
-  if (mode !== 'timed' && (msaa || scale || upscaler)) throw new Error('--msaa, --scale and --upscaler are for --mode timed');
+  if (backend !== 'webgpu' && backend !== 'webgl2') throw new Error('--backend is webgpu or webgl2');
+  if (mode === 'occlusion' && backend !== 'webgpu') throw new Error('--mode occlusion needs WebGPU depth readback');
+  if (mode !== 'timed' && mode !== 'replay' && (scale || upscaler || (msaa && mode !== 'occlusion'))) throw new Error('--mode timed and replay take --scale, --upscaler and --msaa, --mode occlusion takes only --msaa');
   if (msaa && msaa !== '1' && msaa !== '4') throw new Error('--msaa is 1 or 4');
   // A number, or a fraction such as 2/3.
   const [top, under = '1', ...rest] = (scale || '1').split('/');
