@@ -43,3 +43,29 @@ test('webgl2: a view list leaves the canvas\'s opaque picture to go with its sce
   assert.equal(textures(), before);
   assert.deepEqual(fake.misuse, []);
 });
+
+test('webgl2: the outline\'s notice of a missing mask program is no GPU error', async (t) => {
+  const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+  const said: string[] = [];
+  const engine = await createEngine(new FakeCanvas(fake.gl, 128, 128).canvas, { backend: 'webgl2', tier: 'medium', fixedDt: 1 / 60, onError: (m) => { said.push(String(m)); } });
+  t.after(() => engine.destroy());
+  const camera = engine.createCamera();
+  lookAt(camera, 0, 0, 5, 0, 0, 0);
+  const scene = await engine.createScene(content(), { editable: true });
+  const outline = await createOutline(scene), set = outline.createSet({ width: 3 });
+  let time = 0;
+  const frame = async (): Promise<void> => { engine.frame(scene, camera, time += 16); await settle(); };
+  await frame();
+  // A material whose mask needs another program: alpha tested and double sided.
+  const edit = scene.edit();
+  const mesh = edit.addMeshes([quad('leaf', edit.addMaterials([{ name: 'leaf', alphaMode: 'mask', doubleSided: true }]))]);
+  let done = false;
+  const published = edit.commit().finally(() => { done = true; });
+  for (let i = 0; i < 60 && !done; i++) await frame();
+  await published;
+  set.add(scene.add(mesh, { position: [0, 1, 0] }));
+  await frame();
+  await frame();
+  assert.match(said.join(), /no mask program/);
+  assert.equal(engine.stats.gpuErrors, 0);
+});
