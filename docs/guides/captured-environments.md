@@ -56,6 +56,8 @@ The light can be a file or a capture. For a capture, place it at a point in the 
 
 Let neighbouring boxes overlap by their fade width at doorways, so one room's reflection turns into the next.
 
+A game with 30 rooms fills them once, while loading. It needs `max: 30` and one attached capture of the probes' `size`. For each room, set `capture.position`, call `capture.update()` and pass `capture.environment` to `add`; then call `capture.destroy()`. Each probe keeps its own copy until `remove()`: about 0.17 MB at 128 or 0.7 MB at 256, so 5 MB or 21 MB in all.
+
 ## What it costs
 
 A whole update of a capture draws the scene six times, at `size` texels a face and never fewer than 32. Each face costs the scene's shadow and main passes at that size.

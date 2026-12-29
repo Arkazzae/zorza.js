@@ -70,5 +70,5 @@ WebGL 2 uses two more texture units. Where a material of the scene leaves too fe
 - Call it before `createUpscaler`. A scene with an upscaler attached is refused.
 - An environment of `studio` light, which has no captured cube, is refused.
 - A [water](water.md) reflects the scene's environment, not the probe of its room.
-- Boxes are not stored in a level's pack: the game adds them.
+- In 0.9.0 probes are not stored in a level's pack: the game adds them after loading.
 - A probe holds still light. Moving things show in it only after a new capture.
