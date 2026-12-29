@@ -24,7 +24,7 @@ function page(webgpu: boolean) {
 
 test('a paced frame waits for the work of all but the frame before it', async () => {
   const p = page(true);
-  pace(p.scope, 0);
+  pace(p.scope, 0, 1);
   await p.scope.GPUAdapter!.prototype.requestDevice.call(p.adapter, {});
   const drawn: number[] = [];
   const draw = (time: number): void => { drawn.push(time); p.scope.requestAnimationFrame(draw); };
@@ -39,7 +39,7 @@ test('a paced frame waits for the work of all but the frame before it', async ()
 
 test('every callback of a frame shares its wait, and the card is asked once', async () => {
   const p = page(true);
-  pace(p.scope, 0);
+  pace(p.scope, 0, 1);
   await p.scope.GPUAdapter!.prototype.requestDevice.call(p.adapter, {});
   let calls = 0;
   p.scope.requestAnimationFrame(() => calls++);
@@ -51,7 +51,7 @@ test('every callback of a frame shares its wait, and the card is asked once', as
 
 test('without WebGPU frames are not held back, and the window starts after the warm-up', async () => {
   const p = page(false);
-  pace(p.scope, 1);
+  pace(p.scope, 1, 1);
   let calls = 0;
   const draw = (): void => { calls++; p.scope.requestAnimationFrame(draw); };
   p.scope.requestAnimationFrame(draw);
@@ -65,4 +65,45 @@ test('the injected script installs itself on the page it runs in', () => {
   const request = p.scope.requestAnimationFrame;
   new Function('globalThis', PACE_SCRIPT)(p.scope);
   assert.notEqual(p.scope.requestAnimationFrame, request);
+});
+
+test('two frames stay queued when asked', async () => {
+  const p = page(true);
+  pace(p.scope, 0, 2);
+  await p.scope.GPUAdapter!.prototype.requestDevice.call(p.adapter, {});
+  let calls = 0;
+  const draw = (): void => { calls++; p.scope.requestAnimationFrame(draw); };
+  p.scope.requestAnimationFrame(draw);
+  for (let i = 0; i < 4; i++) await p.frame();
+  assert.equal(calls, 2);
+});
+
+test('a WebGL 2 page waits for a fence, polled until the card has passed it', async () => {
+  const p = page(false);
+  let passed = false;
+  const deleted: object[] = [];
+  const gl = {
+    SYNC_GPU_COMMANDS_COMPLETE: 1, TIMEOUT_EXPIRED: 2,
+    fenceSync: () => ({}), clientWaitSync: () => (passed ? 3 : 2), deleteSync: (sync: object) => { deleted.push(sync); },
+    flush: () => {}, isContextLost: () => false,
+  };
+  class Canvas { getContext(_type: string): unknown { return gl; } }
+  p.scope.HTMLCanvasElement = Canvas;
+  p.scope.MessageChannel = class {
+    port1: { onmessage: (() => void) | null } = { onmessage: null };
+    port2 = { postMessage: (): void => { setImmediate(() => this.port1.onmessage!()); } };
+  };
+  pace(p.scope, 0, 1);
+  new Canvas().getContext.call({}, 'webgl2');
+  let calls = 0;
+  const draw = (): void => { calls++; p.scope.requestAnimationFrame(draw); };
+  p.scope.requestAnimationFrame(draw);
+  await p.frame();
+  await p.frame();
+  assert.equal(calls, 1, 'the second frame waits for the first one\'s fence');
+  passed = true;
+  await new Promise(resolve => setImmediate(resolve));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(calls, 2);
+  assert.ok(deleted.length >= 1);
 });
