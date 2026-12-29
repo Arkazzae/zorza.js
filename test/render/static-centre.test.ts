@@ -8,6 +8,7 @@ import { createEngine, type Engine, type Scene, type SceneContent, type SceneOpt
 import type { GlRenderScene } from '../../src/render/gl/scene.ts';
 import { INSTANCE_FLOATS, I_POS_OFFSET, I_POS_SCALE, STRETCH_FLOATS, TRANSFORM_FLOATS } from '../../src/render/instance-layout.ts';
 import { lookAt } from '../../src/scene-contract/camera.ts';
+import { createOutline } from '../../src/scene/editing.ts';
 import type { MeshDesc, StaticInstanceDesc as StaticDesc } from '../../src/scene-contract/content-types.ts';
 import { createFakeGl, FakeCanvas, type FakeGl } from '../gpu/fake-gl.ts';
 
@@ -169,5 +170,42 @@ test('webgl2 edits: the slot of a removed static gives a game instance the mesh\
   assert.equal(object.slot, slot, 'the freed slot again');
   assert.equal(gl.dynamic.records[gl.dynamic.firstItem[slot] * INSTANCE_FLOATS + I_POS_OFFSET], 79);
   assert.equal(gl.dynamic.transforms[slot * TRANSFORM_FLOATS], 0);
+  engine.destroy();
+});
+
+test('webgl2: an outlined static far from its mesh\'s origin is outlined where it is drawn, turned and stretched', async () => {
+  const half = Math.SQRT1_2;
+  const placed: Omit<StaticDesc, 'mesh'> = { position: [1, 2, 3], rotation: [0, half, 0, half], scale: [2, 1, 3] };
+  const mesh = { ...wall('far', 100, -50), pick: true };
+  const { engine, scene, gl } = await build({ meshes: [wall('floor', 0), mesh], materials: [{ name: 'a' }], statics: [{ mesh: 0 }, { mesh: 1, ...placed }] });
+  (await createOutline(scene)).createSet().add(1);
+  engine.frame(scene, engine.createCamera(), 16);
+  const pass = (scene.internal as unknown as { outline: { statics: { set: GlRenderScene['dynamic'] }; staticSlots: Map<number, number> } }).outline;
+  const outlined = { dynamic: pass.statics.set } as GlRenderScene, slot = pass.staticSlots.get(1)!;
+  assertDrawnWhere(outlined, slot, mesh, placed, 'outlined');
+  assert.deepEqual(
+    Array.from(outlined.dynamic.transforms.slice(slot * TRANSFORM_FLOATS, (slot + 1) * TRANSFORM_FLOATS)),
+    Array.from(gl.dynamic.transforms.slice(statics(gl)[1] * TRANSFORM_FLOATS, (statics(gl)[1] + 1) * TRANSFORM_FLOATS)),
+  );
+  engine.destroy();
+});
+
+test('webgl2 edits: far statics added past the capacity at build are placed too, and the earlier ones keep their centres', async () => {
+  // Room for the build's one static and one instance.
+  const first = wall('pier', 80);
+  const { engine, scene, gl } = await build({ meshes: [first], materials: [{ name: 'a' }], statics: [{ mesh: 0 }] }, { editable: true, dynamicCapacity: 1 });
+  const clock = { t: 0 }, capacity = gl.dynamic.capacity;
+  for (let k = 0; k < 8; k++) scene.add(0);
+  assert.ok(gl.dynamic.capacity > capacity, 'the instances grew the set');
+  const far = wall('far', -200, 30);
+  await publish(engine, scene, (e) => { const mesh = e.addMeshes([far]); e.addStatics(Array.from({ length: 4 }, (_, k) => ({ mesh, position: [0, k, 0] }))); }, clock);
+  const slots = statics(gl);
+  assert.equal(slots.length, 5);
+  assert.ok(slots[4] >= capacity, 'past what the set held at build');
+  for (let k = 0; k < 4; k++) assertDrawnWhere(gl, slots[k + 1], far, { position: [0, k, 0] }, `added ${k}`);
+  // The build's static still knows the centre it was moved by.
+  const moved = wall('pier', -10, 4);
+  await publish(engine, scene, (e) => e.replaceMesh(0, moved), clock);
+  assertDrawnWhere(gl, slots[0], moved, {}, 'the build\'s, replaced');
   engine.destroy();
 });
