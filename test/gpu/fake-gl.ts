@@ -106,7 +106,7 @@ export function createFakeGl(options: FakeGlOptions = {}): FakeGl {
   const base: Record<string, unknown> = {
     createBuffer: make('Buffer'), createTexture: make('Texture'), createFramebuffer: make('Framebuffer'),
     createVertexArray: make('VertexArray'), createSampler: make('Sampler'), createShader: make('Shader'), createProgram: make('Program'),
-    createRenderbuffer: make('Renderbuffer'),
+    createRenderbuffer: make('Renderbuffer'), createQuery: make('Query'), deleteQuery: remove('Query'),
     fenceSync: make('Sync'), deleteSync: remove('Sync'),
     clientWaitSync: (sync: FakeObject, flags: number, timeout: number) => {
       use('clientWaitSync', 0)(sync, flags, timeout);
