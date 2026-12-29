@@ -10,6 +10,7 @@ import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type Engine, type SceneContent, type ViewList } from '../../src/engine.ts';
 import { createBackground } from '../../src/render/background.ts';
 import { createUpscaler } from '../../src/render/upscale.ts';
+import { UP_BLEND, UP_PREV, UP_RECT, UPSCALE_PARAMS } from '../../src/render/upscale-math.ts';
 import { lookAt } from '../../src/scene-contract/camera.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu } from './fakes.ts';
@@ -21,8 +22,8 @@ type Fake = ReturnType<typeof installFakeWebGpu>;
 const upscaleLive = (fake: Fake): string[] => [...fake.live].filter((r) => r.label.startsWith('upscale')).map((r) => r.label);
 const KINDS = ['texture', 'bindGroup', 'bundle', 'pipeline', 'computePipeline', 'buffer', 'shaderModule', 'sampler'] as const;
 
-async function start(msaa: 1 | undefined, tier: 'low' | 'high' = 'high'): Promise<{ fake: Fake; engine: Engine; labels: string[]; samples: string[]; frames(n: number): void; now(): number; restore(): void; scene(): ReturnType<Engine['createScene']> }> {
-  const fake = installFakeWebGpu();
+async function start(msaa: 1 | undefined, tier: 'low' | 'high' = 'high', timestamps = true): Promise<{ fake: Fake; engine: Engine; labels: string[]; samples: string[]; frames(n: number): void; now(): number; restore(): void; scene(): ReturnType<Engine['createScene']> }> {
+  const fake = installFakeWebGpu({ timestamps });
   const engine = await createEngine(fake.canvas, { tier, msaa, fixedDt: 1 / 60 });
   const dev = fake.device() as unknown as Record<string, (d: { label?: string; code?: string }) => unknown>;
   const labels: string[] = [];
@@ -143,19 +144,17 @@ test('upscale: canvas resizes leave no textures of the sizes before', async () =
   }
 });
 
-test('upscale: a multisampled engine and dynamic resolution fall back and say why', async () => {
-  for (const [msaa, dynamic, reason] of [[undefined, false, 'multisampled'], [1, true, 'dynamic-resolution']] as const) {
-    const r = await start(msaa);
-    try {
-      Object.assign(r.engine.post, { renderScale: 0.5, dynamicResolution: dynamic });
-      const upscaler = await createUpscaler(await r.scene());
-      r.frames(4);
-      assert.deepEqual([upscaler.active, upscaler.reason], [false, reason]);
-      assert.ok(!upscaleLive(r.fake).some((l) => /history|meta|motion/.test(l)), upscaleLive(r.fake).join());
-      assert.deepEqual(r.fake.misuse, []);
-    } finally {
-      r.restore();
-    }
+test('upscale: a multisampled engine falls back and says why', async () => {
+  const r = await start(undefined);
+  try {
+    r.engine.post.renderScale = 0.5;
+    const upscaler = await createUpscaler(await r.scene());
+    r.frames(4);
+    assert.deepEqual([upscaler.active, upscaler.reason], [false, 'multisampled']);
+    assert.ok(!upscaleLive(r.fake).some((l) => /history|meta|motion/.test(l)), upscaleLive(r.fake).join());
+    assert.deepEqual(r.fake.misuse, []);
+  } finally {
+    r.restore();
   }
 });
 
@@ -372,8 +371,8 @@ test('upscale: a tier with smaller targets gets them back while disabled, under 
     assert.deepEqual(await settle(), on, 'enabled again');
     r.engine.post.dynamicResolution = true;
     const dynamic = await settle();
-    assert.equal(upscaler.reason, 'dynamic-resolution');
-    assert.ok(dynamic[1] <= never[1] && dynamic[0] === never[0], `dynamic resolution: ${dynamic} against ${never}`);
+    assert.deepEqual([upscaler.active, upscaler.reason, dynamic[0]], [true, '', on[0]], 'dynamic resolution');
+    assert.ok(dynamic[1] <= never[1], `dynamic resolution: ${dynamic} against ${never}`);
     r.engine.post.dynamicResolution = false;
     assert.deepEqual(await settle(), on);
     upscaler.remove();
@@ -535,5 +534,72 @@ test('upscale: a material with the reactive hint has its draws marked, and a sce
     } finally {
       r.restore();
     }
+  }
+});
+
+test('upscale: the history is kept across changes of the render scale, from the raster it was drawn at', async () => {
+  const r = await start(1);
+  try {
+    r.engine.resize(240, 120, 1);
+    const scene = await r.scene();
+    const upscaler = await createUpscaler(scene);
+    const queue = (r.fake.device() as unknown as { queue: { writeBuffer(b: { label: string }, offset: number, data: ArrayBuffer, from?: number, size?: number): void } }).queue;
+    const write = queue.writeBuffer.bind(queue);
+    let params = new Float32Array(UPSCALE_PARAMS.size / 4);
+    queue.writeBuffer = (b, offset, data, from, size) => {
+      if (b.label === 'upscale params') params = new Float32Array(data.slice(0));
+      write(b, offset, data, from, size);
+    };
+    r.frames(12);
+    assert.equal(upscaler.active, true);
+    const made = KINDS.map((k) => r.fake.created[k] ?? 0);
+    // Out to the raster that was, at the history's weight: no fresh start, and nothing to make.
+    let last = [240, 120];
+    for (const scale of [0.75, 0.5, 2 / 3, 1]) {
+      r.engine.post.renderScale = scale;
+      r.frames(1);
+      const now = [Math.round(240 * scale), Math.round(120 * scale)];
+      assert.deepEqual([params[UP_RECT], params[UP_RECT + 1], params[UP_PREV], params[UP_PREV + 1], params[UP_BLEND + 1]], [...now, ...last, 0], `scale ${scale}`);
+      r.frames(2);
+      last = now;
+    }
+    // A lower scale than any before biases materials further, which makes a sampler: textures and pipelines stay.
+    const kept = (counts: number[]) => counts.filter((_, i) => KINDS[i] === 'texture' || KINDS[i].endsWith('ipeline') || KINDS[i] === 'shaderModule');
+    assert.deepEqual(kept(KINDS.map((k) => r.fake.created[k] ?? 0)), kept(made));
+    assert.deepEqual([upscaler.active, r.fake.misuse, r.engine.stats.gpuErrors], [true, [], 0]);
+  } finally {
+    r.restore();
+  }
+});
+
+test('upscale: dynamic resolution that drops the scale keeps the upscaler and its history', async () => {
+  const r = await start(1, 'high', false);
+  try {
+    r.engine.resize(240, 120, 1);
+    const scene = await r.scene();
+    const upscaler = await createUpscaler(scene);
+    const queue = (r.fake.device() as unknown as { queue: { writeBuffer(b: { label: string }, offset: number, data: ArrayBuffer, from?: number, size?: number): void } }).queue;
+    const write = queue.writeBuffer.bind(queue);
+    const fresh: number[] = [];
+    let params = new Float32Array(UPSCALE_PARAMS.size / 4);
+    queue.writeBuffer = (b, offset, data, from, size) => {
+      if (b.label === 'upscale params') params = new Float32Array(data.slice(0));
+      write(b, offset, data, from, size);
+    };
+    r.frames(12);
+    r.engine.post.dynamicResolution = true;
+    // Frames of 100 ms: the controller, without GPU timings here, steps down until the lowest scale.
+    const camera = r.engine.createCamera();
+    lookAt(camera, 0, 0, 5, 0, 0, 0);
+    let now = r.now();
+    for (let i = 0; i < 80; i++) {
+      r.engine.frame(scene, camera, now += 100);
+      if (i > 0) fresh.push(params[UP_BLEND + 1]);
+    }
+    assert.ok(r.engine.stats.renderWidth < 240 && r.engine.stats.renderScaleChanges > 0, `${r.engine.stats.renderWidth}`);
+    assert.deepEqual([upscaler.active, upscaler.reason, fresh.filter((f) => f !== 0).length], [true, '', 0]);
+    assert.deepEqual([r.fake.misuse, r.engine.stats.gpuErrors], [[], 0]);
+  } finally {
+    r.restore();
   }
 });

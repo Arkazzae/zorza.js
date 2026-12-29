@@ -46,6 +46,7 @@ import {
 } from './taa-frame.ts';
 import { encodeTaaPass, resizeTaaPass } from './taa.ts';
 import { TAA_INVALID_VELOCITY, TAA_RG11B10_CHROMA, taaSource, TP_PREV } from './taa-math.ts';
+import type { ViewRecordWriter } from './taa-math.ts';
 import {
   historyLimit, UPSCALE_PARAMS, UP_BLEND, UP_JITTER, UP_PREV, UP_RECT, UP_REPROJECT,
 } from './upscale-math.ts';
@@ -445,7 +446,7 @@ async function createInstance(shared: Shared, target: Target): Promise<{ front: 
   const prepare = (m: GpuMemory, s: PostSettings, t: RenderTargets): boolean => {
     const bench = handle.control;
     const small = stock === null && (t.canvasWidth < MIN_VIEW_SIDE || t.canvasHeight < MIN_VIEW_SIDE);
-    let reason: UpscalerStatus['reason'] | null = !handle.enabled ? '' : s.dynamicResolution ? 'dynamic-resolution' : small ? 'small' : null;
+    let reason: UpscalerStatus['reason'] | null = !handle.enabled ? '' : small ? 'small' : null;
     refused = reason === null && bench !== true && !admit(t);
     if (refused) reason = 'memory';
     if (reason !== null) {
@@ -591,9 +592,11 @@ async function createInstance(shared: Shared, target: Target): Promise<{ front: 
     // Every argument by name: a rest parameter would allocate an array each frame.
     begin: ((record, camScene, camera, rw, rh, f, st, on) => {
       active()?.begin(record, camScene, camera, rw, rh, f, viewStats ?? st, on);
+      // For the next frame's record: the benchmark's control resolves with a history that a change of raster ends.
+      (record as ViewRecordWriter).outputHistory = upscaling && handle.control !== true;
       // begin runs on direct frames too, so the next one goes the HDR way. A camera view never draws direct.
       if (stock !== null) {
-        if (!handle.enabled || post.settings.dynamicResolution || refused) {
+        if (!handle.enabled || refused) {
           if (aside.size > 0) giveBack();
         } else if (camScene.direct !== null) {
           aside.set(camScene, camScene.direct);

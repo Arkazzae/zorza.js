@@ -132,3 +132,21 @@ test('frame-time fallback ignores the odd dropped frame of a busy machine', () =
   assert.equal(changes, 0);
   assert.equal(st.scale, 1);
 });
+
+test('the scale climbs again after a level has loaded, with and without GPU timings', () => {
+  // Five seconds of 100 ms frames, then a light level: 6 ms of GPU work at full size, 60 frames a second.
+  const c = cfg(0.5, 1, 14);
+  const timed = createDynRes(1), untimed = createDynRes(1);
+  for (let f = 0; f < 50; f++) { dynResSample(timed, c, 100, timed.scale); dynResFrame(untimed, c, 100); }
+  assert.deepEqual([timed.scale < 1, untimed.scale < 1], [true, true]);
+  let timedAfter = -1, untimedAfter = -1;
+  for (let f = 0; f < 3000; f++) {
+    dynResSample(timed, c, 6 * timed.scale * timed.scale, timed.scale);
+    dynResFrame(untimed, c, 16.67);
+    if (timedAfter < 0 && timed.scale === 1) timedAfter = f;
+    if (untimedAfter < 0 && untimed.scale === 1) untimedAfter = f;
+  }
+  assert.ok(timedAfter >= 0 && timedAfter < 300, `full again after ${timedAfter} samples`);
+  // Without timings only probes find headroom: five steps of 120 clean frames each, and the block the load left.
+  assert.ok(untimedAfter >= 0 && untimedAfter < 1500, `full again after ${untimedAfter} frames`);
+});

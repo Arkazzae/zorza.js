@@ -33,7 +33,6 @@ engine.post.renderScale = 2 / 3;
 | --- | --- |
 | `'webgl2'` | The engine runs on WebGL 2 |
 | `'multisampled'` | The main pass has 4 samples: create the engine with `msaa: 1` |
-| `'dynamic-resolution'` | `PostSettings.dynamicResolution` is on |
 | `'loading'` | Its textures are being made, for a few frames |
 | `'off'` | A camera view with `upscale: false` |
 | `'temporal-view'` | A camera view with a `temporalScale` of its own |
@@ -76,4 +75,4 @@ The device can also refuse textures that are within `maxBytes`. At a later resiz
 
 ## Render scale
 
-The render scale is `PostSettings.renderScale`. Pipelines of a material first compiled after `createUpscaler` sample without the bias. With [`zorzajs/occlusion`](occlusion.md), create the upscaler first: the draws the culling made before it keep sampling without the bias.
+The render scale is `PostSettings.renderScale`, or with `dynamicResolution` the one the controller picks. A change of scale keeps the history. Pipelines of a material first compiled after `createUpscaler` sample without the bias. With [`zorzajs/occlusion`](occlusion.md), create the upscaler first: the draws the culling made before it keep sampling without the bias.
