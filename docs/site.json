@@ -317,6 +317,16 @@
       "api": [{ "pages": ["reference/api/wireframe"] }]
     },
     {
+      "id": "first-person",
+      "name": "First-person layer",
+      "import": "zorzajs/first-person",
+      "importLine": "import { createFirstPersonLayer } from 'zorzajs/first-person';",
+      "summary": "Hands and a weapon with an angle of view of their own that never sink into a wall. The engine never loads it.",
+      "source": "docs/reference/api/first-person.md",
+      "guides": [{ "pages": [{ "doc": "guides/views-portals-and-temporal", "alias": true }] }],
+      "api": [{ "pages": ["reference/api/first-person"] }]
+    },
+    {
       "id": "occlusion",
       "name": "Occlusion culling",
       "import": "zorzajs/occlusion",

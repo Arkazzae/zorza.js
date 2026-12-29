@@ -80,6 +80,7 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './probe-boxes': 'src/render/probe-boxes.ts',
   './wireframe': 'src/render/wireframe.ts',
   './decals': 'src/decals/index.ts',
+  './first-person': 'src/first-person/index.ts',
 };
 
 const specifier = (subpath: string): string => subpath === '.' ? pkg.name : pkg.name + subpath.slice(1);
@@ -110,6 +111,7 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
     types: ['AreaLightOptions', 'IesLightOptions', 'IesProfile', 'ProjectorLightOptions', 'ProjectorPicture'],
   },
   './texels': { values: ['texelTexture', 'writeTextureLayer'], types: ['TexelData', 'TexelTextureDesc'] },
+  './first-person': { values: ['createFirstPersonLayer'], types: ['FirstPersonLayer', 'FirstPersonOptions'] },
   './occlusion': {
     values: ['createOcclusionCulling'],
     types: ['HiddenStatic', 'OcclusionCulling', 'OcclusionOptions', 'OcclusionStats'],

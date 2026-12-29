@@ -567,20 +567,23 @@ function buildGlTaa(
    * chunk, an instanced static's) moves with the camera and is skipped, as the WebGPU static world never enters this
    * pass, unless a vertex hook moves it. One that shares a run with the game's instances draws with them.
    */
-  const drawMovers = (scene: GlRenderScene, rw: number, rh: number): void => {
-    const dyn = scene.dynamic, end = dyn.glassStart, m = moversData;
+  // A first-person layer (gl/first-person.ts) draws its own range with it: every vertex, into its framebuffer, writing depth.
+  const drawMovers = (
+    scene: GlRenderScene, rw: number, rh: number, from = 0, end = scene.dynamic.glassStart, fbo: WebGLFramebuffer | null = t.moversFbo, force = false,
+  ): void => {
+    const dyn = scene.dynamic, m = moversData;
     // The stretch region's first texel now (after this frame's upload), and in next frame's copy.
     m[MV_COUNTS + 2] = dyn.capacity * 2;
     const stretchBase = m[MV_COUNTS + 2];
     // A vertex hook's time, material stride and instance fields' stride (the forward's frame.time.x, counts.w, shadowAtlas.z),
     // as floats: the shader reads uint(mv.hook.y). counts.w is a u32 word, so it is read as one and stored as its value.
     if (frame !== null && frameU32 !== null) { m[MV_HOOK] = frame[F_TIME]; m[MV_HOOK + 1] = frameU32[F_COUNTS + 3]; m[MV_HOOK + 2] = frame[F_SHADOW_ATLAS + 2]; }
-    if (end <= 0 || prev.transforms === null || prev.joints === null) return;
-    gl.bindFramebuffer(gl.FRAMEBUFFER, t.moversFbo);
+    if (end <= from || prev.transforms === null || prev.joints === null) return;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
     gl.viewport(0, 0, rw, rh);
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.GEQUAL);
-    gl.depthMask(false);
+    gl.depthMask(force);
     gl.enable(gl.POLYGON_OFFSET_FILL);
     gl.polygonOffset(1, 64);
     gl.bindBuffer(gl.UNIFORM_BUFFER, moversParams.handle);
@@ -602,14 +605,14 @@ function buildGlTaa(
     const d = dyn.list.data, g = scene.arena.geometry, variants = scene.variants, layouts = programs.layouts;
     const order = dyn.drawOrder, u32 = dyn.recordsU32, statics = dyn.staticSlot, panels = trackPanels(taa);
     let vaoKey = -1, first = -1, base = -1, p: MoverProgram | null = null, bias: RenderState | null = null;
-    for (let i = 0; i < end; i++) {
+    for (let i = from; i < end; i++) {
       const o = i * DRAW_FIELDS, geo = d[o + D_GEOMETRY], fi = d[o + D_FIRST_INSTANCE], n = d[o + D_INSTANCE_COUNT];
       const morph = g.morph[geo] !== 0, l = g.layout[geo], f = g.indexFormat[geo], hook = variants[d[o + D_PIPELINE]].hook;
       // A hook that only shades draws as a plain mover; one that moves vertices with its program, its attributes' stream.
       const moves = hook !== null && hook.vertex, stream = moves ? scene.hookSlot[hook.id] : 0;
       // Without last frame's blocks (no morph tables) a morph draw keeps the camera's motion.
       if (morph && prev.blocks === null) continue;
-      const panel = panels && hook?.unjitter === true && !l && !(g.features[geo] & FEATURE_STRETCH);
+      const panel = force || panels && hook?.unjitter === true && !l && !(g.features[geo] & FEATURE_STRETCH);
       if (!moves && !panel) {
         let j = fi;
         while (j < fi + n && statics[u32[order[j] * INSTANCE_FLOATS + I_TRANSFORM]] !== 0) j++;
@@ -734,6 +737,7 @@ function buildGlTaa(
       bindUnit(0, t.depth!.handle, null);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       if (moversScene !== null) drawMovers(moversScene, rw, rh);
+      moversScene?.firstPerson?.velocity(drawMovers, moversData, rw, rh, t.velocity!);
       const up = taa.viewScale > 0 && taa.viewScale < 1;
       if (taa.viewScale) taaSource(resolveData, taa, rw, rh, up);
       if (up) {

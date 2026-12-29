@@ -1,0 +1,54 @@
+# First-person layer
+
+`zorzajs/first-person` draws hands and a weapon with an angle of view of their own, over the world. From 0.9.0, on WebGPU and WebGL 2. The engine never imports it.
+
+```ts
+import { createFirstPersonLayer } from 'zorzajs/first-person';
+
+const scene = await engine.createScene(content);
+const layer = await createFirstPersonLayer(scene, { visibility: 2, fovY: 0.9 });
+const weapon = scene.add('rifle', { visibility: 2 });
+// each frame: place the weapon before the camera; write layer.fovY to zoom
+```
+
+A dynamic instance is in the layer when all its visibility bits are the layer's. Its position, lighting and shadows are those of a world object. Only the projection differs, so it is never cut by a wall.
+
+## `createFirstPersonLayer`
+
+`createFirstPersonLayer(scene: Scene, options: FirstPersonOptions): Promise<FirstPersonLayer>` is a load step. Await it before the first frame that should use it. A scene holds one layer.
+
+<!-- members: zorzajs/first-person FirstPersonOptions -->
+| Field | Type | Default | Range and effect |
+| --- | --- | --- | --- |
+| `visibility` | `number` | required | The layer's visibility bits. Bit 0, the bits of content that names none, is refused |
+| `fovY` | `number` | required | The layer's vertical field of view in radians, over 0 and under π |
+| `near` | `number` | `0.01` | The layer's near plane in metres, positive. The world keeps its camera's |
+
+It throws for a destroyed scene, a second layer, an unknown option, a value out of range and a static placement with one of the layer's bits.
+
+<!-- members: zorzajs/first-person FirstPersonLayer -->
+| Member | Type | Effect |
+| --- | --- | --- |
+| `visibility` | `number` | The bits given |
+| `near` | `number` | The layer's near plane in metres |
+| `fovY` | `number` | The angle of view in radians. Write it to zoom; motion vectors follow. Throws out of range |
+| `toWorld` | `(out, point, camera) => out` | Writes the world point the camera shows where the layer shows `point`, as far from the eye |
+| `remove` | `() => void` | Takes the layer off; its instances are world objects again. Destroying the scene does too |
+
+Use `toWorld` for what starts at the weapon but belongs to the world, such as a tracer or smoke at the muzzle.
+
+## What draws it
+
+- A perspective camera that draws into the canvas, with a view mask that holds the layer's bits.
+- A view into a texture, such as a mirror, draws the instances as world objects, with its own angle of view.
+- An orthographic camera draws them as world objects.
+
+## Limits
+
+- The layer is drawn over the finished main pass. World particles, lines and world glass stay behind it, at any distance.
+- An outline around an instance of the layer is drawn where the world's projection puts it.
+- Picking sees the instances at their world places. Exclude them with the pick mask `~layer.visibility`.
+- On WebGL 2, a glass instance that only the layer sees, with `fovY` wider than the camera's, reads no picture of what is behind it.
+- The world behind the layer is shaded before the layer covers it.
+- `stats.dynamicDraws` and `stats.drawCalls` do not count the layer's draws.
+- With `zorzajs/upscale`, blended parts of the layer are not marked as reactive.

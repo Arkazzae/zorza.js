@@ -188,6 +188,10 @@ export async function createTaaFrame(
  * morph blocks, in three regions of one buffer (copied before this frame's upload, snapshotTaaPrevious).
  */
 export interface TaaMovers {
+  /** A first-person layer's own movers (first-person.ts): a suffix of their pipelines, depth writes and their text. */
+  readonly tag?: string;
+  readonly write?: boolean;
+  readonly text?: string;
   readonly module: GPUShaderModule;
   readonly forward: ForwardPipelines;
   readonly layout: GPUPipelineLayout;
@@ -230,7 +234,7 @@ const MOVER_SKINNED = 1, MOVER_STRETCH = 2, MOVER_MORPH = 4;
 /** Rigid unjittered panels use the static vertex layout and the same depth test as other movers. */
 const PANEL = 8, FIXED_PANEL = 16;
 /** The movers' depth state, before a material's own bias (render-states.ts mover). */
-const moverDepth = (): GPUDepthStencilState => ({ format: DEPTH_FORMAT, depthWriteEnabled: false, depthCompare: 'greater-equal', depthBias: 64, depthBiasSlopeScale: 1 });
+const moverDepth = (write: boolean): GPUDepthStencilState => ({ format: DEPTH_FORMAT, depthWriteEnabled: write, depthCompare: 'greater-equal', depthBias: 64, depthBiasSlopeScale: 1 });
 /** The most transform slots one write of zeros covers (zeroBornSlots). */
 const BORN_RUN = 64;
 
@@ -285,7 +289,8 @@ export async function createTaaMovers(tf: TaaFrame, mem: GpuMemory, forward: For
 }
 
 /** The pipeline of one kind (MOVER_*): the morph ones under the morph draw layout (forward-pipelines.ts ensureMorphLayouts). */
-async function makeMover(tf: TaaFrame, m: TaaMovers, kind: number): Promise<void> {
+/** Exported, like moversForScene, for a first-person layer's own movers. */
+export async function makeMover(tf: TaaFrame, m: TaaMovers, kind: number): Promise<void> {
   const cache = tf.cache, skinned = (kind & MOVER_SKINNED) !== 0, stretch = (kind & MOVER_STRETCH) !== 0, morph = (kind & MOVER_MORPH) !== 0;
   const layout = morph
     ? pipelineLayout(cache, 'post.taa.movers.morph', [m.viewLayout, m.emptyLayout, ensureMorphLayouts(m.forward), m.prevLayout])
@@ -293,8 +298,8 @@ async function makeMover(tf: TaaFrame, m: TaaMovers, kind: number): Promise<void
   const name = `${skinned ? 'skinned' : 'static'}${morph ? '.morph' : ''}${stretch ? '.stretch' : ''}`;
   const panel = kind & (PANEL | FIXED_PANEL);
   const suffix = panel === FIXED_PANEL ? '.fixed-panel' : panel === PANEL ? '.panel' : '';
-  const depthStencil = moverDepth(), state = optional.m?.render?.mover(depthStencil, kind) ?? '';
-  m.pipelines.set(kind, await renderPipeline(cache, `post.taa.movers.${name}${suffix}${state}`, {
+  const depthStencil = moverDepth(m.write === true), state = optional.m?.render?.mover(depthStencil, kind) ?? '';
+  m.pipelines.set(kind, await renderPipeline(cache, `post.taa.movers.${name}${suffix}${state}${m.tag ?? ''}`, {
     layout,
     vertex: {
       module: m.module, entryPoint: `vs_velocity_${name.split('.').join('_')}`,
@@ -313,7 +318,7 @@ async function makeMover(tf: TaaFrame, m: TaaMovers, kind: number): Promise<void
  * both, static and skinned, and its vertex hooks' draws of each layout they draw. Load work, so that the scene's
  * first frame draws every mover.
  */
-async function moversForScene(tf: TaaFrame, scene: RenderScene): Promise<void> {
+export async function moversForScene(tf: TaaFrame, scene: RenderScene): Promise<void> {
   const m = tf.movers;
   if (m === null) return;
   const dyn = scene.dynamic, kinds: number[] = [];
@@ -365,14 +370,14 @@ function requestMover(tf: TaaFrame, m: TaaMovers, kind: number): void {
  */
 async function makeHookMover(tf: TaaFrame, m: TaaMovers, def: HookDef, kind: number): Promise<void> {
   const cache = tf.cache, group = hookGroupOf(def), skinned = (kind & MOVER_SKINNED) !== 0;
-  const stretch = (kind & MOVER_STRETCH) !== 0, name = `post.taa.movers.hook${def.id}${stretch ? '.stretch' : ''}`;
-  const module = shaderModule(cache, name, hookTools().hooks.hookMoversWgsl(velocityDrawWgsl, def, stretch));
+  const stretch = (kind & MOVER_STRETCH) !== 0, name = `post.taa.movers.hook${def.id}${stretch ? '.stretch' : ''}${m.tag ?? ''}`;
+  const module = shaderModule(cache, name, hookTools().hooks.hookMoversWgsl(m.text ?? velocityDrawWgsl, def, stretch));
   const pl = pipelineLayout(cache, `post.taa.movers.hook${group === 0 ? '' : `.g${group}`}`, [
     m.viewLayout, group === 0 ? m.forward.materialLayout : materialLayoutFor(m.forward, group), m.forward.drawLayout, m.prevLayout,
   ]);
   const vertices = vertexBufferLayout(skinned ? 'skinned' : 'static');
   const key = kind << 16 | def.id;
-  const depthStencil = moverDepth(), state = optional.m?.render?.mover(depthStencil, kind) ?? '';
+  const depthStencil = moverDepth(m.write === true), state = optional.m?.render?.mover(depthStencil, kind) ?? '';
   m.hookPipelines.set(key, await renderPipeline(cache, `${name}.${skinned ? 'skinned' : 'static'}${state}`, {
     layout: pl,
     vertex: { module, entryPoint: `vs_velocity_${skinned ? 'skinned' : 'static'}_hook`, buffers: def.attributes.length > 0 ? [vertices, hookStreamLayout(def)] : [vertices] },
@@ -483,7 +488,8 @@ export function encodeTaaMovers(tf: TaaFrame, encoder: GPUCommandEncoder, depth:
   p.end();
 }
 
-function drawMovers(
+/** Exported for the first-person layer's own movers (first-person.ts). */
+export function drawMovers(
   tf: TaaFrame, m: TaaMovers, scene: RenderScene, p: GPURenderPassEncoder,
   r: RenderScene['dynamicResources'], d: Uint32Array, end: number, statics: boolean, panels: boolean,
 ): void {
@@ -711,6 +717,7 @@ export function encodeTaaFrame(tf: TaaFrame, encoder: GPUCommandEncoder, t: Rend
   v.draw(3);
   v.end();
   encodeTaaMovers(tf, encoder, depth, rw, rh);
+  tf.scene?.firstPerson?.velocity(tf, encoder, rw, rh);
   const up = tf.viewScale > 0 && tf.viewScale < 1;
   const ow = up ? t.canvasWidth : rw, oh = up ? t.canvasHeight : rh;
   if (tf.viewScale) taaSource(tf.pass.data, tf, rw, rh, up);

@@ -1,0 +1,204 @@
+// The first-person layer on WebGL 2 (zorzajs/first-person; the shared half is first-person-core.ts). The renderer asks
+// it twice a frame: to take its instances out of the world's draw list before the main pass, and to draw them over that
+// pass's result, with the scene's own forward programs, a frame block of their own and a narrow depth range. Where a
+// later pass reads the depth, it is rewritten to what the world's projection gives. Temporal antialiasing draws their
+// velocity with its movers' programs, over a depth of the layer's own.
+
+import { fail } from '../../core/assert.ts';
+import { GLSL_HEADER } from '../../../shaders/gl/common.glsl.ts';
+import { dropProgram, finishProgram, programsSettled, startProgram } from '../../gpu/gl.ts';
+import { release, type GlBuffer, type GlTexture } from '../../gpu/resources.ts';
+import { createGlBuffer, createGlTexture } from '../../gpu/resources-gl.ts';
+import { checkSceneOpen } from '../backend.ts';
+import { DRAW_FIELDS } from '../draw-list.ts';
+import { STORE_ORDER } from '../dynamic-draws.ts';
+import { LAYER_FROM, LayerCore, layerViewProjection } from '../first-person-core.ts';
+import { F_CAMERA, F_PROJ, F_VIEWPORT, FRAME_FLOATS } from '../material-layout.ts';
+import { MV_CURRENT, MV_JITTERED, MV_PREVIOUS } from '../taa-math.ts';
+import { FRAME_BINDING } from './program-store.ts';
+import type { GlBackend } from './renderer.ts';
+import type { GlRenderScene } from './scene.ts';
+
+const LIFT_VERTEX = `${GLSL_HEADER}
+void main() { gl_Position = vec4(vec2((gl_VertexID << 1) & 2, gl_VertexID & 2) * 2.0 - 1.0, 0.0, 1.0); }
+`;
+
+/** shaders/first-person-depth.wgsl.ts's lift: WebGL 2 reads a resolved copy, so one pass writes the depth. */
+const LIFT_FRAGMENT = `${GLSL_HEADER}
+uniform highp sampler2D depth;
+uniform vec2 layer;
+void main() {
+  float d = texelFetch(depth, ivec2(gl_FragCoord.xy), 0).r;
+  if (d <= layer.x) discard;
+  gl_FragDepth = min((d - layer.x) * layer.y, 1.0);
+}
+`;
+
+/** What the renderer hands the layer's draw: its own pieces, allocated once. */
+export interface GlLayerHost {
+  drawList(scene: GlRenderScene, begin: number, end: number): number;
+  readonly frameBuffer: GlBuffer;
+  resolveOpaqueDepth(width: number, height: number): GlTexture;
+  bindUnit(unit: number, texture: WebGLTexture, sampler?: WebGLSampler | null): void;
+}
+
+/** gl/taa.ts drawMovers, as the layer calls it: draws [from, end) of the list into `fbo`, every vertex, writing depth. */
+export type GlLayerMovers = (scene: GlRenderScene, width: number, height: number, from: number, end: number, fbo: WebGLFramebuffer, force: boolean) => void;
+
+export class GlLayer {
+  readonly core: LayerCore;
+  private readonly record: GlBackend['gl'];
+  private readonly scene: GlRenderScene;
+  private readonly frameBuffer: GlBuffer;
+  private readonly lift: WebGLProgram;
+  private readonly liftLayer: WebGLUniformLocation | null;
+  private readonly vao: WebGLVertexArrayObject;
+  private readonly clear = new Float32Array(1);
+  private fbo: WebGLFramebuffer | null = null;
+  private depth: GlTexture | null = null;
+  private velocityTarget: GlTexture | null = null;
+  /** Last frame's scale, so its previous matrix is the one it drew with; 0: none yet. */
+  private scale = 0;
+  private released = false;
+
+  constructor(record: GlBackend['gl'], scene: GlRenderScene, core: LayerCore, lift: WebGLProgram) {
+    this.record = record;
+    this.scene = scene;
+    this.core = core;
+    this.lift = lift;
+    const gl = record.gl;
+    this.liftLayer = gl.getUniformLocation(lift, 'layer');
+    const vao = gl.createVertexArray();
+    if (vao === null) fail('createFirstPersonLayer: WebGL could not create a vertex array (context lost?)');
+    this.vao = vao;
+    this.frameBuffer = createGlBuffer(record, scene.mem, 'first person frame', FRAME_FLOATS * 4, gl.UNIFORM_BUFFER);
+  }
+
+  /**
+   * Before the main pass, the frame block `world` complete: takes the layer's instances out of the world's draw list and
+   * puts their draws after its end, where draw and velocity find them.
+   */
+  begin(scene: GlRenderScene, world: Float32Array, mask: number): void {
+    const core = this.core;
+    core.active = world[F_PROJ + 15] === 0 && (mask & core.bits) !== 0;
+    if (!core.active) return;
+    const dyn = scene.dynamic;
+    core.collect(dyn, scene.arena.geometry, world, mask);
+    if (core.items === 0) { core.active = false; return; }
+    const count = core.strip(dyn);
+    dyn.stores.write(STORE_ORDER, 0, dyn.drawOrder.buffer, 0, count * 4);
+    const list = dyn.list, layer = core.list, geometry = scene.arena.geometry;
+    for (let i = 0; i < layer.count * DRAW_FIELDS; i++) list.data[list.count * DRAW_FIELDS + i] = layer.data[i];
+    if (list.ranges !== undefined) {
+      for (let i = 0; i < layer.count; i++) {
+        const geo = layer.data[i * DRAW_FIELDS + 2], at = (list.count + i) * 2;
+        list.ranges[at] = geometry.firstIndex[geo];
+        list.ranges[at + 1] = geometry.indexCount[geo];
+      }
+    }
+    core.buildFrame(world);
+    const gl = this.record.gl;
+    gl.bindBuffer(gl.UNIFORM_BUFFER, this.frameBuffer.handle);
+    gl.bufferSubData(gl.UNIFORM_BUFFER, 0, core.frame);
+  }
+
+  /**
+   * After the main pass, its framebuffer bound: the layer over it. Returns whether the depth was rewritten, which makes a
+   * copy resolved before stale. `read`: the temporal resolve or depth of field reads the depth.
+   */
+  draw(host: GlLayerHost, scene: GlRenderScene, read: boolean): boolean {
+    const core = this.core;
+    if (!core.active) return false;
+    const gl = this.record.gl, c = scene.dynamic.list.count, glass = c + core.glassStart;
+    gl.bindBufferBase(gl.UNIFORM_BUFFER, FRAME_BINDING, this.frameBuffer.handle);
+    gl.depthRange(LAYER_FROM, 1);
+    host.drawList(scene, c, glass);
+    if (!scene.split.skipBlended) host.drawList(scene, glass, c + core.list.count);
+    gl.depthRange(0, 1);
+    gl.bindBufferBase(gl.UNIFORM_BUFFER, FRAME_BINDING, host.frameBuffer.handle);
+    const passes = scene as { readonly chain?: unknown; readonly screen?: { readonly pass?: unknown } | null };
+    if (!(read || passes.chain || passes.screen?.pass)) return false;
+    const w = core.frame[F_VIEWPORT], h = core.frame[F_VIEWPORT + 1];
+    core.cover(w, h);
+    const s = core.scissor;
+    if (s[2] === 0 || s[3] === 0) return false;
+    const target = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING) as WebGLFramebuffer;
+    const depth = host.resolveOpaqueDepth(w, h);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target);
+    gl.useProgram(this.lift);
+    gl.uniform2f(this.liftLayer, LAYER_FROM, core.frame[F_CAMERA + 3] / (core.near * (1 - LAYER_FROM)));
+    host.bindUnit(0, depth.handle);
+    gl.viewport(0, 0, w, h);
+    gl.enable(gl.SCISSOR_TEST);
+    gl.scissor(s[0], h - s[1] - s[3], s[2], s[3]);
+    gl.disable(gl.CULL_FACE);
+    gl.disable(gl.BLEND);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.ALWAYS);
+    gl.depthMask(true);
+    gl.colorMask(false, false, false, false);
+    gl.bindVertexArray(this.vao);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.colorMask(true, true, true, true);
+    gl.depthFunc(gl.GEQUAL);
+    gl.disable(gl.SCISSOR_TEST);
+    return true;
+  }
+
+  /**
+   * After temporal antialiasing's movers: the layer's velocity over the velocity target, `mv` being their uniform values,
+   * turned into the layer's matrices of this frame and the last.
+   */
+  velocity(movers: GlLayerMovers, mv: Float32Array, width: number, height: number, velocity: GlTexture): void {
+    const core = this.core, scene = this.scene;
+    if (!core.active || core.glassStart === 0) return;
+    const gl = this.record.gl, near = core.near, k = core.scale;
+    layerViewProjection(mv, mv, k, near, MV_JITTERED, MV_JITTERED);
+    layerViewProjection(mv, mv, k, near, MV_CURRENT, MV_CURRENT);
+    // Last frame's with last frame's angle of view, so zooming moves the vectors too.
+    layerViewProjection(mv, mv, this.scale || k, near, MV_PREVIOUS, MV_PREVIOUS);
+    this.scale = k;
+    this.fbo ??= gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
+    if (this.velocityTarget !== velocity) {
+      this.velocityTarget = velocity;
+      release(scene.mem, this.depth);
+      this.depth = createGlTexture(this.record, scene.mem, {
+        label: 'first person velocity depth', width: velocity.width, height: velocity.height, internalFormat: gl.DEPTH_COMPONENT24, bytesPerTexel: 4,
+      }, 'target');
+      gl.bindTexture(gl.TEXTURE_2D, null);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, velocity.handle, 0);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, this.depth.handle, 0);
+    }
+    gl.depthMask(true);
+    gl.clearBufferfv(gl.DEPTH, 0, this.clear);
+    const from = scene.dynamic.list.count;
+    movers(scene, width, height, from, from + core.glassStart, this.fbo!, true);
+  }
+
+  release(): void {
+    if (this.released) return;
+    this.released = true;
+    this.core.active = false;
+    const { gl } = this.record, mem = this.scene.mem;
+    release(mem, this.frameBuffer);
+    release(mem, this.depth);
+    if (this.record.lost) return;
+    gl.deleteFramebuffer(this.fbo);
+    gl.deleteVertexArray(this.vao);
+    gl.deleteProgram(this.lift);
+  }
+}
+
+/** zorzajs/first-person on WebGL 2: a load step. */
+export async function createGlLayer(backend: GlBackend, scene: GlRenderScene, core: LayerCore): Promise<GlLayer> {
+  // Every static of a WebGL 2 scene is in the set.
+  core.refuseStatics(scene.dynamic, null);
+  const { record, programs } = backend.particleHost, gl = record.gl;
+  const started = startProgram(gl, 'first person depth', LIFT_VERTEX, LIFT_FRAGMENT);
+  await programsSettled(gl, programs.parallel, [started], () => record.lost);
+  if (record.lost) { dropProgram(gl, started); fail('createFirstPersonLayer: the WebGL context was lost'); }
+  const lift = finishProgram(gl, started);
+  checkSceneOpen(scene.mem, 'createFirstPersonLayer');
+  return new GlLayer(record, scene, core, lift);
+}

@@ -76,7 +76,8 @@ const OUTSIDE_THE_PLAN: ReadonlySet<string> = new Set([
  * itself. The pass stays in the plan by the renderer's import. The entry's are not counted: when they run, every module
  * the pass takes from a barrel is loaded. `zorzajs/pass-times` takes a scene too, and `zorzajs/probe-boxes` asks for its
  * halves from inside `createScene`, after the renderer has loaded the grid module they build on.
- * `zorzajs/decals` likewise: what it asks for needs a scene.
+ * `zorzajs/decals` likewise: what it asks for needs a scene. `zorzajs/first-person`
+ * loads its backend's layer for a scene that exists.
  */
 const AFTER_A_SCENE: ReadonlySet<string> = new Set([
   'dist/src/scene/add-volume.js',
@@ -84,6 +85,7 @@ const AFTER_A_SCENE: ReadonlySet<string> = new Set([
   'dist/src/render/probe-boxes.js',
   'dist/src/decals/index.js',
   'dist/src/decals/create.js',
+  'dist/src/first-person/index.js',
 ]);
 
 /** The module graph of the package's production files. */
