@@ -12,7 +12,7 @@ const upscaler = await createUpscaler(scene);
 engine.post.renderScale = 2 / 3;
 ```
 
-The upscaler needs `msaa: 1`, and [soft particles](particles.md) need MSAA. With the upscaler their edges are hard, and nothing says so.
+The upscaler needs `msaa: 1`, and [soft particles](particles.md) need MSAA. So beside the upscaler, particles meet walls with a hard edge. The engine gives no warning about it.
 
 ## `createUpscaler`
 
