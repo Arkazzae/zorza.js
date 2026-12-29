@@ -3,7 +3,8 @@
 //
 // A separate occlusion map replaces the ORM texture's R: occlusion = 1 + strength (ao - 1), the glTF occlusionTexture
 // formula (glTF 2.0 § 3.9.3). A height map (EXT_materials_bump) bends the shading normal (bumpEdits below).
-import { editText, type ShaderEdit } from './edit-text.ts';
+import { countShaderAnchor, editText, type ShaderEdit } from './edit-text.ts';
+import { fail } from '../src/core/assert.ts';
 import { bindingsWgsl } from '../src/render/bindings.ts';
 import { materialFloatsWgsl } from '../src/render/material-layout.ts';
 import {
@@ -86,7 +87,39 @@ fn maskColor(in: VsOut, front: bool) -> vec4f {`, 1],
   ];
 }
 
-export function forwardStatesWgsl(base: string, word2: number): string {
+const SHADE = 'shadeSurface(in, s)';
+const DISPLAY = 'displaySurface(shadeSurface(in, s))';
+/** The blended entry point's return as forward.wgsl.ts writes it: plain, fogged, in display colour, and both. */
+const blended = (color: string): string => `  return vec4f(${color} * s.alpha, s.alpha);`;
+const FOGGED = `  return applyFog(vec4f(${SHADE} * s.alpha, s.alpha), in.clip);`;
+const fogMix = (to: string): string => `mix(${DISPLAY}, ${to}, fogFactor(in.clip))`;
+/**
+ * alphaMode 'multiply' (1) and 'premultiplied' (2), by the line a module has. Premultiplied takes the colour as already
+ * multiplied, and the fog's share of it by the alpha. Multiply fades with the fog toward leaving what is behind as it is.
+ */
+const MODE_EDITS: readonly (readonly (readonly [string, string])[])[] = [
+  [
+    [blended(SHADE), blended(SHADE)],
+    [FOGGED, `${blended(SHADE).slice(0, -1)} * (1.0 - fogFactor(in.clip));`],
+    [blended(DISPLAY), blended(DISPLAY)],
+    [blended(fogMix('frame.fog.rgb')), blended(fogMix('vec3f(1.0)'))],
+  ],
+  [
+    [blended(SHADE), `  return vec4f(${SHADE}, s.alpha);`],
+    [FOGGED, `  return applyFog(vec4f(${SHADE}, s.alpha), in.clip);`],
+    [blended(DISPLAY), `  return vec4f(${DISPLAY}, s.alpha);`],
+    [blended(fogMix('frame.fog.rgb')), `  return vec4f(${fogMix('frame.fog.rgb * s.alpha')}, s.alpha);`],
+  ],
+];
+
+/** `mode`: MODE_EDITS' row plus one, for a state with an alphaMode of its own (render-states.ts). */
+function blendModeWgsl(text: string, mode: number): string {
+  const found = MODE_EDITS[mode - 1].filter(([line]) => countShaderAnchor(text, line) === 1);
+  if (found.length !== 1) fail('material states: the blended entry point is not as alphaMode expects it');
+  return editText(text, [[found[0][0], found[0][1], 1]], 'material states alphaMode');
+}
+
+export function forwardStatesWgsl(base: string, word2: number, mode = 0): string {
   const edits: ShaderEdit[] = [];
   if ((word2 & FEATURE_AO) !== 0) {
     const source = (word2 & FEATURE_AO_UV1) !== 0 ? 'in.secondaryUv' : 'uv';
@@ -100,5 +133,6 @@ export function forwardStatesWgsl(base: string, word2: number): string {
   }
   if ((word2 & FEATURE_BUMP) !== 0) edits.push(...bumpEdits(base));
   if ((word2 & FEATURE_COVERAGE) !== 0) edits.push(...coverageEdits());
-  return editText(base, edits, 'material states');
+  const text = editText(base, edits, 'material states');
+  return mode !== 0 ? blendModeWgsl(text, mode) : text;
 }

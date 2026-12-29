@@ -89,7 +89,7 @@ test('the bit: 27, in the material\'s half of an additive material only, beside 
   assert.equal(t.data[t.data.length / 3 + M_EMISSIVE + 3], 0);
   for (const bad of ['add', 'Additive', 'ADD', '']) {
     assert.throws(() => buildMaterialTables([{ ...MATERIAL, name: 'puff', alphaMode: bad as 'additive' }], 0),
-      new RegExp(`material 0 \\(puff\\): bad alphaMode ${bad} \\(opaque, mask, blend or additive\\)`));
+      new RegExp(`material 0 \\(puff\\): bad alphaMode ${bad} \\(opaque, mask, blend, additive, multiply or premultiplied\\)`));
   }
 });
 

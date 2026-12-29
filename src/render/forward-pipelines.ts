@@ -216,8 +216,8 @@ function compileVariant(fp: ForwardPipelines, variant: number, frame: number): P
   const shader = hook !== null && isShaderDef(hook) ? hook : null;
   const word = variantWord(fp.features, variant), base = baseVariant(variant);
   const word2 = variantWord2(fp.features, variant);
-  // Bits 19 to 23 are pipeline state alone (state-layout.ts STATE_ID): the text is that of the word without them.
-  const textWord2 = word2 & ~0xf80000;
+  // Bits 19 to 23 name a render state (render-states.ts), which changes the text for some states alone.
+  const textWord2 = optional.m?.render?.textWord(word2) ?? word2;
   const set = word & FEATURE_TEXTURES, colors = word & FEATURE_COLORS ? 1 : 0, specular = featureSpecular(word);
   const morph = (word & FEATURE_MORPH) !== 0, fog = (word & FEATURE_FOG) !== 0;
   const displayColor = (word & FEATURE_DISPLAY_COLOR) !== 0;
@@ -282,7 +282,8 @@ function compileVariant(fp: ForwardPipelines, variant: number, frame: number): P
     MAP_THICKNESS: word & FEATURE_THICKNESS_MAP ? 1 : 0,
   } : {};
   const depthStencil: GPUDepthStencilState = { format: DEPTH_FORMAT, depthWriteEnabled: alpha !== ALPHA_BLEND, depthCompare: 'greater-equal' };
-  if (word2 !== textWord2) optional.m!.render!.pipeline(depthStencil, word2);
+  const target: GPUColorTargetState = { format: colorFormat, blend: alpha === ALPHA_BLEND ? PREMULTIPLIED : undefined };
+  optional.m?.render?.pipeline(depthStencil, target, word2);
   return renderPipeline(fp.cache, name, {
     // A vertex hook with parameters reads the material's hook block in the vertex stage, and a hook's textures are
     // bound after the engine's (materials.ts hookGroupOf).
@@ -305,7 +306,7 @@ function compileVariant(fp: ForwardPipelines, variant: number, frame: number): P
       constants: shader !== null ? {} : (features !== 0 || volumeFade)
         ? { ...maps, ...placements, ...(extended ? { UNLIT: unlit ? 1 : 0 } : {}), ...specularMaps, ...glassMaps, ...coatMaps, ...((volumeGlass || volumeFade) ? { VOLUME_DIVISOR: fp.sampleCount === 1 ? 4 : 2 } : {}) }
         : maps,
-      targets: [{ format: colorFormat, blend: alpha === ALPHA_BLEND ? PREMULTIPLIED : undefined }],
+      targets: [target],
     },
     primitive: { topology: 'triangle-list', frontFace: mirror ? 'cw' : 'ccw', cullMode: doubleSided ? 'none' : 'back' },
     depthStencil,

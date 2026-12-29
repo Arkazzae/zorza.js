@@ -54,7 +54,7 @@ function validateImpostor(m: MaterialDesc, where: string): void {
  */
 const MATERIAL_FIELDS = {
   name: 1, color: 1, alpha: 1, emissive: 1, roughness: 1, metallic: 1, normalScale: 1, occlusionStrength: 1, alphaMode: 1, volumeFade: 1,
-  alphaCutoff: 1, doubleSided: 1, hook: 1, hookParams: 1, hookTextures: 1, shader: 1, unlit: 1, occlusion: 1, alphaToCoverage: 1, depthBias: 1, bump: 1, specular: 1, ior: 1, clearcoat: 1,
+  alphaCutoff: 1, doubleSided: 1, hook: 1, hookParams: 1, hookTextures: 1, shader: 1, unlit: 1, occlusion: 1, alphaToCoverage: 1, depthBias: 1, depthTest: 1, depthWrite: 1, bump: 1, specular: 1, ior: 1, clearcoat: 1,
   impostor: 1, glass: 1, fog: 1, sheen: 1, diffuseRoughness: 1, iridescence: 1, anisotropy: 1, colorTexture: 1, normalTexture: 1, ormTexture: 1, emissiveTexture: 1, wrap: 1, sampler: 1,
   uvScaleOffset: 1, normalUv: 1, ormUv: 1, emissiveUv: 1, uvBaked: 1, secondaryUv: 1, animatedUv: 1, colorUv: 1, reactive: 1,
 } satisfies Record<keyof MaterialDesc, 1>;
@@ -117,8 +117,8 @@ export function validateMaterial(m: ResolvedMaterial, i: number, textureCount: n
     numbers(a, 3, key);
   };
   if (typeof m.alpha !== 'number' || !(m.alpha >= 0 && m.alpha <= 1)) fail(`${where}: alpha must be a number from 0 to 1, not ${String(m.alpha)}`);
-  if (m.alphaMode !== 'opaque' && m.alphaMode !== 'mask' && m.alphaMode !== 'blend' && m.alphaMode !== 'additive') {
-    fail(`${where}: bad alphaMode ${String(m.alphaMode)} (opaque, mask, blend or additive)`);
+  if (!['opaque', 'mask', 'blend', 'additive', 'multiply', 'premultiplied'].includes(m.alphaMode)) {
+    fail(`${where}: bad alphaMode ${String(m.alphaMode)} (opaque, mask, blend, additive, multiply or premultiplied)`);
   }
   if (m.unlit !== undefined && typeof m.unlit !== 'boolean') fail(`${where}: unlit must be a boolean`);
   if (m.fog !== undefined && typeof m.fog !== 'boolean') fail(`${where}: fog must be a boolean`);

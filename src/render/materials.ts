@@ -230,7 +230,7 @@ export const optional: { m?: import('./material-family.ts').MaterialFamily } = {
  * Whether a material has a field of the optional family, on or off: its checks need the family's code. A later field of
  * the family is a name here.
  */
-export const declaresOptional = (m: MaterialDesc): boolean => !!(m?.sheen || m?.diffuseRoughness || m?.iridescence || m?.anisotropy || m?.occlusion || m?.bump || m?.alphaToCoverage || m?.depthBias);
+export const declaresOptional = (m: MaterialDesc): boolean => !!(m?.sheen || m?.diffuseRoughness || m?.iridescence || m?.anisotropy || m?.occlusion || m?.bump || m?.alphaToCoverage || m?.depthBias || (m?.depthTest ?? m?.depthWrite) !== undefined || m?.alphaMode === 'multiply' || m?.alphaMode === 'premultiplied');
 
 /**
  * The second word of a material's half (see the layout above): new material features take their bits here, from bit
@@ -473,7 +473,8 @@ export function materialPlacement(m: MaterialDesc): MaterialPlacement {
 
 /** ALPHA_* class of a material. An additive material is blended: its feature word (FEATURE_ADDITIVE) says how. */
 export function alphaClass(m: MaterialDesc, glassFallback = false): number {
-  return (glassFallback && hasGlass(m)) || m.alphaMode === 'blend' || m.alphaMode === 'additive' ? ALPHA_BLEND : m.alphaMode === 'mask' ? ALPHA_MASK : ALPHA_OPAQUE;
+  const mode = m.alphaMode ?? 'opaque';
+  return mode === 'mask' ? (glassFallback && hasGlass(m) ? ALPHA_BLEND : ALPHA_MASK) : mode !== 'opaque' || (glassFallback && hasGlass(m)) ? ALPHA_BLEND : ALPHA_OPAQUE;
 }
 
 /** A material's sampler state with every field resolved (MaterialDesc.sampler over MaterialDesc.wrap over the defaults). */
@@ -650,7 +651,7 @@ const PLAIN: Readonly<Record<string, number>> = {
   unlit: 1, fog: 1, colorTexture: 2, normalTexture: 2, ormTexture: 2, emissiveTexture: 2, color: 3, emissive: 3, uvScaleOffset: 4,
   alpha: 5, alphaMode: 6, specular: 7, glass: 7,
 } satisfies Partial<Record<keyof MaterialDesc, number>>;
-const ALPHA_MODES: readonly unknown[] = ['opaque', 'mask', 'blend', 'additive'];
+const ALPHA_MODES: readonly unknown[] = ['opaque', 'mask', 'blend', 'additive', 'multiply', 'premultiplied'];
 
 /**
  * Whether the material tables need nothing of the options' code for `m`: it has only PLAIN's fields, each with a value
