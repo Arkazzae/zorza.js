@@ -22,6 +22,7 @@ The options of `engine.createScene(content, options)` and the scene's fog, expor
 | `stretch` | none | Set `stretch: true` on individual meshes or pass `true` here to enable per-axis scale and mirrors on dynamic instances. Use `'static'` for per-axis placement at load time with uniform-scale spawns. This lets fixed scenes skip unused variants on both backends. Editable scenes retain the full variant set. |
 | `groups` | `false` | `true` loads [groups and tags](scene.md#groups-and-tags) with the scene. |
 | `lines` | `false` | `true` makes what points and lines draw with (WebGPU pipelines, WebGL 2 programs) while the scene loads and enables `scene.createLines`. See [Points and lines](scene.md#points-and-lines) |
+| `lineHooks` | none | Names of `hooks` whose `fn vertex` the sets of `createLines` may use. Needs `lines`. See [Point and line hooks](shaders-and-hooks.md#point-and-line-hooks) |
 | `pickUv` | `true` | `false` keeps no uv0 in the picking copies, and `MeshHit.uv` is 0, 0. From 0.9.0. See [Mesh picking](scene.md#mesh-picking) |
 | `hooks` | none | `HookDesc[]`: portable shader hooks the scene's materials may name (`MaterialDesc.hook`). See [Portable shader hooks](shaders-and-hooks.md#portable-shader-hooks) |
 | `shaders` | none | `ShaderDesc[]`: custom material definitions the scene's materials may name (`MaterialDesc.shader`). See [Custom material definitions](shaders-and-hooks.md#custom-material-definitions). WebGL 2 draws each with its `compat` stand-in |
