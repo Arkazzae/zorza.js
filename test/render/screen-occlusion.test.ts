@@ -4,6 +4,7 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
+import { textureBytes } from '../../src/gpu/resources-webgpu.ts';
 import { createEngine, lookAt, type Engine, type SceneContent, type ScreenPassDesc } from '../../src/index.ts';
 import { createDecals } from '../../src/decals/index.ts';
 import { ambientOcclusion, antialias, screenReflections } from '../../src/screen-effects/index.ts';
@@ -155,4 +156,105 @@ test('a frame set made after load, as decals make one, writes the extra targets 
     assert.deepEqual(fake.misuse, []);
     assert.equal(fake.live.size, 0);
   } finally { fake.restore(); }
+});
+
+// A wall and a screen that shows it from a second camera: a view into a texture, with no volume to size its targets for.
+function watched(): SceneContent {
+  const wall = buildMesh({ name: 'wall', positions: [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], uvs: [0, 1, 1, 1, 1, 0, 0, 0], indices: [0, 1, 2, 0, 2, 3] });
+  return {
+    meshes: [wall, { ...wall, name: 'screen', submeshes: wall.submeshes.map((m) => ({ ...m, material: 1 })) }],
+    textures: [{ name: 'view', usage: 'color', target: { width: 64, height: 32 } }],
+    materials: [{ name: 'wall' }, { name: 'screen', unlit: true, colorTexture: 0 }],
+    statics: [{ mesh: 0, visibility: 1 }, { mesh: 1, position: [2, 0, 0], visibility: 2 }],
+  } as unknown as SceneContent;
+}
+
+/** Makes and destroys five view lists; returns the texture view's passes and composites and the textures left each time. */
+async function viewed(tier: 'low' | 'medium' | 'high', screen: ScreenPassDesc[]): Promise<{ passes: string[]; composites: string[]; left: number[] }> {
+  const fake = installFakeWebGpu();
+  try {
+    const engine = await createEngine(fake.canvas, { tier });
+    const device = fake.device()!;
+    const unreadable: string[] = [], log: { pass: string; pipeline?: string }[] = [];
+    const bind = device.createBindGroup.bind(device), make = device.createCommandEncoder.bind(device);
+    device.createBindGroup = (d) => {
+      if (d.label?.startsWith('screen ')) for (const e of d.entries) {
+        const texture = (e.resource as unknown as { texture?: { usage: number; label: string } }).texture;
+        if (texture !== undefined && (texture.usage & GPUTextureUsage.TEXTURE_BINDING) === 0) unreadable.push(`${d.label}: ${texture.label}`);
+      }
+      return bind(d);
+    };
+    device.createCommandEncoder = (d) => {
+      const encoder = make(d), begin = encoder.beginRenderPass.bind(encoder);
+      encoder.beginRenderPass = (p) => {
+        const pass = begin(p), set = pass.setPipeline.bind(pass);
+        log.push({ pass: p.label! });
+        pass.setPipeline = (x) => { log.push({ pass: p.label!, pipeline: x.label }); set(x); };
+        return pass;
+      };
+      return encoder;
+    };
+    const eye = engine.createCamera(), other = engine.createCamera();
+    lookAt(eye, 0, 0, 5, 0, 0, 0);
+    lookAt(other, 1, 0, 5, 0, 0, 0);
+    const scene = await engine.createScene(watched(), { keepMergedSources: true, screen });
+    const specs = [{ camera: other, destination: 0, mask: 1 }, { camera: eye, mask: 3 }];
+    let time = 0;
+    for (let f = 0; f < 3; f++) engine.frame(scene, eye, time += 16);
+    const left: number[] = [];
+    for (let round = 0; round < 5; round++) {
+      const list = await engine.prepareViews(scene, specs);
+      for (let f = 0; f < 3; f++) engine.frameViews(scene, list, time += 16);
+      list.release();
+      engine.frame(scene, eye, time += 16);
+      left.push([...fake.live].filter((r) => r.kind === 'texture').length);
+    }
+    const list = await engine.prepareViews(scene, specs);
+    log.length = 0;
+    engine.frameViews(scene, list, time += 16);
+    // The texture view is the first of the list: it ends where the canvas view's main pass begins.
+    const view = log.slice(0, log.map((c) => c.pass).lastIndexOf('forward A'));
+    list.release();
+    scene.destroy();
+    engine.destroy();
+    assert.deepEqual(unreadable, []);
+    assert.deepEqual(fake.misuse, []);
+    assert.equal(fake.live.size, 0);
+    return {
+      passes: view.filter((c) => c.pipeline === undefined).map((c) => c.pass),
+      composites: view.filter((c) => c.pass === 'screen effects composite' && c.pipeline !== undefined).map((c) => c.pipeline!),
+      left,
+    };
+  } finally { fake.restore(); }
+}
+
+test('a view that runs no effect binds none of its depth and leaves no target behind, on every tier', async () => {
+  for (const tier of ['low', 'medium', 'high'] as const) {
+    for (const screen of [ambientOcclusion(), screenReflections()]) {
+      const { passes: seen, composites, left } = await viewed(tier, screen);
+      assert.deepEqual([composites, seen.filter((l) => l.startsWith('screen '))], [[], []], tier);
+      assert.equal(new Set(left).size, 1, `${tier}: ${left}`);
+    }
+  }
+});
+
+test('a view into a texture runs the effects that asked for those views, and no other', async () => {
+  const run = async (occlusion: boolean, reflections: boolean): Promise<{ passes: string; composites: string }> => {
+    const { passes: seen, composites, left } = await viewed('low', [...ambientOcclusion({ textureViews: occlusion }), ...screenReflections({ textureViews: reflections })]);
+    assert.equal(new Set(left).size, 1, String(left));
+    return {
+      passes: seen.filter((l) => l.startsWith('screen ')).join(),
+      composites: composites.map((l) => /screen\.inputs\.[\d.]+\.([a-z.]+)\./.exec(l)?.[1] ?? l).join(),
+    };
+  };
+  assert.deepEqual(await run(true, false), { passes: 'screen occlusion,screen occlusion blur,screen effects composite', composites: 'take.occlusion' });
+  // Reflections alone composite without an occlusion that was never drawn for this view.
+  assert.deepEqual(await run(false, true), { passes: 'screen reflection trace,screen effects composite', composites: 'take.alone,give.alone' });
+  assert.deepEqual(await run(true, true), {
+    passes: 'screen occlusion,screen occlusion blur,screen reflection trace,screen effects composite', composites: 'take.occlusion,take.specular,give',
+  });
+});
+
+test('the targets the reflections write count eight bytes a sample', () => {
+  assert.equal(textureBytes({ format: 'rgba16uint', size: [4, 4], sampleCount: 4, usage: 0 }), 4 * 4 * 8 * 4);
 });
