@@ -323,7 +323,7 @@ export async function loadHookTools(): Promise<HookTools> {
 
 /** The loaded hook modules; only code that runs for content whose scene awaited loadHookTools may call it. */
 export function hookTools(): HookTools {
-  if (tools === null) throw new EngineError('hook-tools.ts: the hook modules are used before loadHookTools');
+  if (tools === null) throw new EngineError('forward-variants.ts: the hook modules are used before loadHookTools');
   return tools;
 }
 

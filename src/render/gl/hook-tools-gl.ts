@@ -23,6 +23,6 @@ export async function loadGlHookTools(): Promise<GlHookTools> {
 
 /** The loaded WebGL 2 hook modules (after loadGlHookTools). */
 export function glHookTools(): GlHookTools {
-  if (glTools === null) throw new EngineError('hook-tools.ts: the WebGL 2 hook modules are used before loadGlHookTools');
+  if (glTools === null) throw new EngineError('hook-tools-gl.ts: the WebGL 2 hook modules are used before loadGlHookTools');
   return glTools;
 }
