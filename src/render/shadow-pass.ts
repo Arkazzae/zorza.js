@@ -242,6 +242,8 @@ export function encodeShadows(sys: ShadowSystem, encoder: GPUCommandEncoder): nu
     for (let i = sys.pageFirst[p]; i < sys.pageFirst[p + 1]; i++) {
       const v = sys.pageViews[i];
       if (sys.liveValid[v] === 0 || sys.lists[v].count === 0) continue;
+      // The copy took an unseen view's casters off its tile. They go back only for the other cameras of a view list.
+      if (sys.away[v] > sys.others) { sys.liveValid[v] = 0; continue; }
       setTile(pass, sys, v);
       encodeDraws(pass, sys.lists[v], 0, sys.lists[v].count, sys.resources[v]);
       sys.draws += sys.lists[v].count;

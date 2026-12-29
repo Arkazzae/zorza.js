@@ -99,6 +99,10 @@ export interface ShadowViews {
   readonly paramData: Float32Array;
   readonly staticValid: Uint8Array;
   readonly liveValid: Uint8Array;
+  /** Per view: the prepares in a row that found its light out of sight (up to 255). */
+  readonly away: Uint8Array;
+  /** Cameras of the view list being drawn besides one (views-webgpu.ts); 0 for a single camera. */
+  others: number;
   readonly dynCount: Int32Array;
   /** Views of each page: pageViews[pageFirst[p] … pageFirst[p + 1]). */
   readonly pageFirst: Int32Array;
@@ -182,7 +186,7 @@ export function createShadowViews(knobs: QualityKnobs, lights: LightList, frame:
     ...layout, frame, pageSize: knobs.shadowMapSize,
     pose: new Float64Array(Math.max(1, V) * POSE),
     rectData: new Float32Array(Math.max(1, V) * 4), paramData: new Float32Array(Math.max(1, V) * 4),
-    staticValid: new Uint8Array(V), liveValid: new Uint8Array(V), dynCount: new Int32Array(V),
+    staticValid: new Uint8Array(V), liveValid: new Uint8Array(V), away: new Uint8Array(V), others: 0, dynCount: new Int32Array(V),
     splits: new Float32Array(MAX_CASCADES),
     staticList: new Int32Array(Math.max(1, V)), staticCount: 0, updateList: new Int32Array(Math.max(1, V)), updateCount: 0,
     pageUpdates: new Int32Array(Math.max(1, pages)), pageStatic: new Int32Array(Math.max(1, pages)),
