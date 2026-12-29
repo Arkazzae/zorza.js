@@ -660,6 +660,8 @@ export interface LayerRuntime {
   /** Current (target) state and its normalised phase. */
   state: number;
   phase: number;
+  /** The phase was set and nothing has advanced it: a clip event exactly there is still to be sent. */
+  fresh: boolean;
   /** Transition source: FROM_NONE, FROM_SNAPSHOT or a state index. */
   from: number;
   fromPhase: number;
@@ -721,7 +723,7 @@ export function createGraphInstance(graph: AnimGraph, out: Pose): GraphInstance 
     for (let k = 0; k < m; k++) slots.push(li === 0 && k === 0 ? out : createPose(n, nw));
     return {
       // −0: double-represented fields from the start (see GraphInstance.scratch).
-      state: l.initial, phase: -0, from: FROM_NONE, fromPhase: -0, elapsed: -0, duration: -0, easing: EASE_LINEAR, interruptible: true,
+      state: l.initial, phase: -0, fresh: true, from: FROM_NONE, fromPhase: -0, elapsed: -0, duration: -0, easing: EASE_LINEAR, interruptible: true,
       weight: 0.5, alpha: 0.5,
       snapshot: createPose(n, nw),
       count: 0, leaf: new Int32Array(m), w: new Float32Array(m), time: new Float32Array(m), slots,
@@ -904,6 +906,7 @@ export function startCrossfade(gi: GraphInstance, li: number, state: number, que
   }
   L.state = state;
   L.phase = gi.xfOffset;
+  L.fresh = true;
   L.elapsed = 0;
   L.duration = gi.xfDuration;
   L.easing = gi.xfEasing;
@@ -958,22 +961,30 @@ export function advanceGraphStep(gi: GraphInstance, queue: AnimEventQueue | null
     // Clip events of the current state.
     // In the order they were reached: forward from the first event past p0, backward from the last one before it,
     // so a frame that wraps sends the events before the wrap first.
+    // The place a state starts at counts as reached with the first step off it.
+    const fresh = L.fresh;
+    if (p1c !== p0) L.fresh = false;
     if (queue && p1c !== p0) {
-      const forward = p1c > p0, f0 = p0 - Math.floor(p0);
+      // A state played once stands at exactly 1 when it starts backwards, which is the clip's end and not its start.
+      const forward = p1c > p0, f0 = state.loop ? p0 - Math.floor(p0) : p0;
       for (let i = 0; i < state.leaves.length; i++) {
         if (!(state.leafW[i] > 0)) continue;
         const leafId = state.leaves[i], leaf = graph.leaves[leafId];
         const ne = leaf.eventPhase.length;
         let first = 0;
-        if (forward) { while (first < ne && leaf.eventPhase[first] <= f0) first++; }
-        else { first = ne - 1; while (first >= 0 && leaf.eventPhase[first] >= f0) first--; first += ne; }
+        if (forward) { while (first < ne && (leaf.eventPhase[first] < f0 || (leaf.eventPhase[first] === f0 && !fresh))) first++; }
+        else {
+          first = ne - 1;
+          while (first >= 0 && (leaf.eventPhase[first] > f0 || (leaf.eventPhase[first] === f0 && !fresh))) first--;
+          first += ne;
+        }
         for (let k = 0; k < ne; k++) {
           const e = forward ? (first + k) % ne : (first - k) % ne;
           const x = leaf.eventPhase[e];
           const crossings = p1c > p0
             ? (state.loop ? Math.floor(p1c - x) - Math.floor(p0 - x) : (p0 < x && x <= p1c ? 1 : 0))
             : (state.loop ? Math.ceil(p0 - x) - Math.ceil(p1c - x) : (p1c <= x && x < p0 ? 1 : 0));
-          if (crossings > 0 && !(state.leafGroup[i] >= 0 && sentByHeavier(state, graph.leaves, i, leaf.eventId[e]))) {
+          if ((crossings > 0 || (fresh && x === p0)) && !(state.leafGroup[i] >= 0 && sentByHeavier(state, graph.leaves, i, leaf.eventId[e]))) {
             const slot = pushEvent(queue, EVENT_CLIP, leaf.eventId[e], instanceId, li);
             if (slot >= 0) queue.time[slot] = x * leaf.clip.duration;
           }
