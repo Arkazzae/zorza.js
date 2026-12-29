@@ -283,6 +283,51 @@ To receive [diffuse GI](../reference/api/gi.md#rendering-the-grid) on a lit opaq
 
 Hooks cannot be placed on glass materials, or on meshes with morph targets or a secondary UV set. See [portable shader hooks](../reference/api/shaders-and-hooks.md#portable-shader-hooks).
 
+### Cutting a surface at planes
+
+A material has no clip planes. A surface hook on a `'mask'` material can cut the picture at world planes by clearing the alpha beyond them. Each plane `[nx, ny, nz, d]` keeps `n·p + d >= 0`; a plane left unset cuts nothing.
+
+```ts
+const clip = {
+  name: 'clip',
+  params: { plane0: 'vec4f', plane1: 'vec4f', plane2: 'vec4f' },
+  wgsl: `fn surface(s: SurfaceHookIn) -> SurfaceHookIn {
+    var o = s;
+    let p = vec4f(s.world, 1.0);
+    if (dot(s.params.plane0, p) < 0.0 || dot(s.params.plane1, p) < 0.0 || dot(s.params.plane2, p) < 0.0) { o.alpha = 0.0; }
+    return o;
+  }`,
+} as const;
+const scene = await engine.createScene(
+  { ...content, materials: [{ name: 'pipe', hook: 'clip', alphaMode: 'mask', doubleSided: true, hookParams: { plane0: [-1, 0, 0, 0] } }] },
+  { hooks: [clip] },
+);
+scene.materials.pipe.params.plane0 = [-1, 0, 0, 2]; // move the cut
+```
+
+A hook has twelve parameter numbers, so three planes. For the six faces of a box along the world's axes, give two `vec3f`, the corners, and clear the alpha where `any(s.world < s.params.lo) || any(s.world > s.params.hi)`. Cut solids are hollow: no cap is drawn.
+
+**The cut is in the picture only.** Compared with a mesh that was really cut at the plane:
+
+| What | As a really cut mesh? | What a game can do |
+| --- | --- | --- |
+| The picture | Yes | |
+| Sun and lamp shadows | **No.** The whole mesh casts | `object.castShadows = false`, or cut the mesh itself where the plane does not move |
+| Motion under TAA and the upscaler of a mover cut open | **No.** The part cut away still gives motion to what shows through it | Cut the mesh itself, or accept the smear behind fast movers |
+| Outline | **No.** It goes round the whole mesh | Leave cut objects without one |
+| Picking | **No.** The part cut away is hit | Pick again from just past such a hit |
+| Occlusion culling | The picture stays right, but the material hides nothing, as no mask material does | |
+
+```ts
+let found = scene.pick(ray, hit);
+while (found && cutAway(hit.point)) {
+  for (let k = 0; k < 3; k++) ray[k] = hit.point[k] + ray[3 + k] * 1e-3;
+  found = scene.pick(ray, hit);
+}
+```
+
+[`examples/clip-hook-check`](../../examples/clip-hook-check/main.ts) checks these rows on both backends; occlusion is in `examples/occlusion-check`. To cut all that a camera draws into a texture, as for a mirror, use [`CameraView.clip`](../reference/api/camera-and-views.md#clip-a-view-at-a-plane) instead.
+
 ### Ready-made looks (`zorzajs/materials`)
 
 `zorzajs/materials` (experimental) ships three portable hook presets: `matcap`, `toon`, and `rim`.
