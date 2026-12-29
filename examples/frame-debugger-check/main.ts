@@ -7,7 +7,7 @@ import {
   createFrameDebugger, createTrace, diffMemory, inspectMemory, openOverlay, type CapturedAttachment, type FrameDraw,
   type FrameRecording,
 } from '../../src/devtools/index.ts';
-import { check, checks, fail, finishChecks, harness } from '../lifecycle/harness.ts';
+import { check, checks, cpuContext, fail, finishChecks, harness } from '../lifecycle/harness.ts';
 
 const params = new URLSearchParams(location.search);
 const backend = params.get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
@@ -31,7 +31,7 @@ function mesh(name: string, segments: number, material: number) {
 }
 
 async function picture(color: string): Promise<ImageBitmap> {
-  const canvas = new OffscreenCanvas(8, 8), g = canvas.getContext('2d')!;
+  const canvas = new OffscreenCanvas(8, 8), g = cpuContext(canvas);
   g.fillStyle = color;
   g.fillRect(0, 0, 8, 8);
   return createImageBitmap(canvas);

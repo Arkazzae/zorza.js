@@ -16,7 +16,7 @@ import {
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type Scene } from '../../src/engine.ts';
 import { lookAt } from '../../src/scene-contract/camera.ts';
-import { check, checks, fail, finishChecks, harness, readCanvas, rng } from '../lifecycle/harness.ts';
+import { check, checks, cpuContext, fail, finishChecks, harness, readCanvas, rng } from '../lifecycle/harness.ts';
 
 const SIZE = 512, STEP = 0.25, CAPACITY = { maxTriangles: 12000 };
 const BACKEND = new URLSearchParams(location.search).get('backend') === 'webgl2' ? 'webgl2' : 'webgpu';
@@ -75,7 +75,7 @@ async function main(): Promise<void> {
   let shown = 0;
   function keep(pixels: Uint8ClampedArray, label: string): void {
     const full = new OffscreenCanvas(SIZE, SIZE);
-    full.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(pixels), SIZE, SIZE), 0, 0);
+    cpuContext(full).putImageData(new ImageData(new Uint8ClampedArray(pixels), SIZE, SIZE), 0, 0);
     const column = shown % 4 * 256, row = Math.floor(shown++ / 4) * 272;
     sheet.drawImage(full, column, row, 256, 256);
     sheet.fillStyle = '#ddd';

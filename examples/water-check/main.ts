@@ -2,7 +2,7 @@
 import { createEngine, lookAt } from '../../src/index.ts';
 import { createWaters } from '../../src/water/index.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
-import { check, checks, fail, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
+import { check, checks, cpuContext, fail, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
 import { timer } from '../lifecycle/gpu-timer.ts';
 import { march } from './march.ts';
 import { W, H, panel, ppm } from '../weather-check/shared.ts';
@@ -187,7 +187,7 @@ async function run(tier: 'low' | 'medium'): Promise<void> {
     for (const image of [single, bent, angled]) {
       const result = document.createElement('canvas');
       result.width = W; result.height = H;
-      result.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(image), W, H), 0, 0);
+      cpuContext(result).putImageData(new ImageData(new Uint8ClampedArray(image), W, H), 0, 0);
       group.append(result);
     }
     if (tier === 'medium' && new URLSearchParams(location.search).has('profile')) {

@@ -42,7 +42,8 @@ export function record(variant: string, draw: (step: ReturnType<typeof pose>) =>
   const image = document.createElement('canvas');
   image.width = width;
   image.height = height;
-  const context = image.getContext('2d')!;
+  // On the CPU: an accelerated canvas reads as zeros under Chrome's Vulkan flags (docs/development/gpu-testing.md).
+  const context = image.getContext('2d', { willReadFrequently: true })!;
   const samples: Sample[] = [];
   for (let frame = -radius; frame <= radius; frame++) {
     const step = pose(frame);

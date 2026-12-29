@@ -3,7 +3,7 @@
 import { createEngine, lookAt } from '../../src/index.ts';
 import { createWaters, type Water } from '../../src/water/index.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
-import { check, harness, readCanvas } from '../lifecycle/harness.ts';
+import { check, cpuContext, harness, readCanvas } from '../lifecycle/harness.ts';
 import { W, H, panel, ppm } from '../weather-check/shared.ts';
 
 const query = new URLSearchParams(location.search);
@@ -229,7 +229,7 @@ export async function march(): Promise<void> {
   if (query.has('images')) {
     // The images main.ts shows, in page order: single, bent and angled for medium, then for low.
     const shown = [...document.querySelectorAll('section canvas')] as HTMLCanvasElement[];
-    shown.forEach((c, n) => keep(`shown ${n}`, c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data));
+    shown.forEach((c, n) => keep(`shown ${n}`, cpuContext(c).getImageData(0, 0, c.width, c.height).data));
   }
   for (const tier of ['medium', 'low'] as const) await trunk(tier);
   for (const tier of ['medium', 'low'] as const) await far(tier);

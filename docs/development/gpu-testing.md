@@ -177,4 +177,6 @@ Two Linux-specific quirks to watch for. The first: under gamescope with `--use-a
 
 The first quirk is Chrome's GPU canvas, not an upload. On the RTX 4070 SUPER (Chrome 158.0.8127.88, 2026-12-29) a page without the engine got zeros from `getImageData`, `createImageBitmap`, `VideoFrame` and `copyExternalImageToTexture` alike. It drew correctly without `--use-angle=vulkan`, with `--disable-accelerated-2d-canvas`, or with `willReadFrequently`. So a picture that is black only in these runs needs one of the three, and the engine needs no change.
 
+A page that hands a 2D picture on, or reads it back, takes its context from `cpuContext` in `examples/lifecycle/harness.ts`. A canvas that a benchmark measures stays accelerated, so its `canvas2d` mode cannot be read back with these flags.
+
 On the RTX 4070 SUPER, pages that draw with both backends in one page (`hook-check`, `post-check`, `exposure-check`) need `--enable-unsafe-webgpu --enable-features=Vulkan --use-angle=gl --ignore-gpu-blocklist`. ANGLE on Vulkan makes no WebGL 2 context there.

@@ -1,5 +1,5 @@
 import { buildMesh, createEngine, createSceneStreamTarget, createWorldStreamer, lookAt, updateCamera, type PackLevel } from '../../src/index.ts';
-import { fail, harness, readCanvas } from '../../examples/lifecycle/harness.ts';
+import { cpuContext, fail, harness, readCanvas } from '../../examples/lifecycle/harness.ts';
 import { readBake } from '../gi/bake.ts';
 import { digest } from '../cluster-lod/inputs.ts';
 import { inputsFor, type Manifest, type Mode } from './assets.ts';
@@ -11,7 +11,7 @@ async function decode(png: Uint8Array, size: number) {
     { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
   try {
     if (bitmap.width !== size || bitmap.height !== size) throw Error('Wrong texture dimensions');
-    const ctx = new OffscreenCanvas(size, size).getContext('2d')!;
+    const ctx = cpuContext(new OffscreenCanvas(size, size));
     ctx.drawImage(bitmap, 0, 0);
     return ctx.getImageData(0, 0, size, size);
   } finally { bitmap.close(); }

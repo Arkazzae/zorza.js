@@ -24,7 +24,7 @@ import { impostorTileBasis, impostorTileDirection, selectImpostorTiles } from '.
 import { createEngine, type Engine, type SceneContent } from '../../src/engine.ts';
 import { createLodPolicy, projectedHeight, selectLevel, LOD_UNSET } from '../../src/scene/lod.ts';
 import { createCamera, lookAt } from '../../src/scene-contract/camera.ts';
-import { check as harnessCheck, finishChecks, readCanvas } from '../lifecycle/harness.ts';
+import { check as harnessCheck, cpuContext, finishChecks, readCanvas } from '../lifecycle/harness.ts';
 
 /** Every check's measurements also go to __zorza.stats.measured, passing or not (the tolerances are stated from them). */
 function check(name: string, pass: boolean, measured: Record<string, string | number | boolean>): void {
@@ -108,7 +108,7 @@ async function shot(s: Shot): Promise<Uint8ClampedArray> {
     if (KEEP) {
       const c2 = document.createElement('canvas');
       c2.width = W; c2.height = H;
-      c2.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(pixels!), W, H), 0, 0);
+      cpuContext(c2).putImageData(new ImageData(new Uint8ClampedArray(pixels!), W, H), 0, 0);
       const fig = document.createElement('figure');
       fig.style.cssText = 'display:inline-block;margin:2px;color:#fff;font:12px sans-serif';
       const img = document.createElement('img');
