@@ -493,7 +493,7 @@ async function prepareGlMaterials(
     groups.push({ fullKey, index: freeGroups.pop() ?? nextGroup++, group: makeGlMaterialGroup(host, m, tables.featuresOf[i], textures, formats, textureDescs, edits.hooks) });
   }
   // What holds texture units (decals, reflection probes) moves off what these bind, or the edit is refused unchanged.
-  scene.moveUnits?.(`scene edit: materials ${first} to ${first + descs.length - 1}`, groups.map((g) => g.group));
+  scene.moveUnits?.(`scene edit: materials ${first} to ${first + descs.length - 1}`, groups.map((g) => g.group), slots.map((i) => tables.hookOf[i]));
   if (nextGroup > 1 << KEY_BIND_GROUP_BITS) fail(`scene edit: the live materials would need more than the ${1 << KEY_BIND_GROUP_BITS} texture sets a scene draws`);
   return { indices: slots, free, freeGroups, descs: resolved, tables, n, count, regions, fullKeys, groups };
 }

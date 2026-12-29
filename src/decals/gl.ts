@@ -74,7 +74,7 @@ async function attachNow(host: GlParticleHost, scene: GlRenderScene, time: Frame
   }
 
   // Its data's unit, then its pictures' (free-units.ts).
-  const held = holdUnits(gl, scene, DECAL_HOLDER, 'the decals', [DECAL_DATA_UNIFORM, DECAL_MAPS_UNIFORM], 'createDecals');
+  const held = holdUnits(gl, scene, programs.hooks.list, DECAL_HOLDER, 'the decals', [DECAL_DATA_UNIFORM, DECAL_MAPS_UNIFORM], 'createDecals');
   const [dataUnit, mapsUnit] = held.units;
   const rows = pool.data.length / (DECAL_DATA_WIDTH * 4);
   gl.activeTexture(gl.TEXTURE0 + dataUnit);
@@ -103,9 +103,8 @@ async function attachNow(host: GlParticleHost, scene: GlRenderScene, time: Frame
   const tellLayer = (): void => { scene.decalData = { unit: held.units[0], texture: data }; };
   tellLayer();
   held.moved = tellLayer;
-  scene.decals = (camera, view) => {
-    pool.prepare(camera, time.time, view?.mask);
-    pointUnits(gl, scene);
+  // The data last: its unit stays the active one, for the upload below.
+  held.bind = () => {
     const dataUnit = held.units[0], mapsUnit = held.units[1];
     gl.activeTexture(gl.TEXTURE0 + mapsUnit);
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, maps);
@@ -113,6 +112,11 @@ async function attachNow(host: GlParticleHost, scene: GlRenderScene, time: Frame
     gl.activeTexture(gl.TEXTURE0 + dataUnit);
     gl.bindTexture(gl.TEXTURE_2D, data);
     gl.bindSampler(dataUnit, null);
+  };
+  scene.decals = (camera, view) => {
+    pool.prepare(camera, time.time, view?.mask);
+    pointUnits(gl, scene);
+    held.bind!();
     const from = pool.changed[0], to = pool.changed[1];
     if (to <= from) return;
     // Whole rows: the pool's buffer is a whole number of them.

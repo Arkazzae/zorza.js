@@ -130,6 +130,8 @@ export class GlLayer {
     const gl = this.record.gl, c = scene.dynamic.list.count, glass = c + core.glassStart;
     gl.bindBufferBase(gl.UNIFORM_BUFFER, FRAME_BINDING, this.frameBuffer.handle);
     gl.depthRange(LAYER_FROM, 1);
+    // The particles bound over units that decals and probes hold.
+    scene.rebind?.();
     const decals = scene.decalData;
     if (decals !== undefined) host.bindUnit(decals.unit, this.noDecals.handle, null);
     host.drawList(scene, c, glass);

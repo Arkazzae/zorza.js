@@ -11,7 +11,7 @@ import { COUNT_NONE, record } from '../gpu/resources.ts';
 import { createGlTexture } from '../gpu/resources-gl.ts';
 import { glBakedMaps } from '../render/gl/environment-bake.ts';
 import {
-  dropVariants, ensureVariant, finishVariants, fragmentSamplers, GL_IRRADIANCE_GRID, GL_REFLECTIONS, glVariantTable, planVariant, startVariants,
+  dropVariants, ensureVariant, finishVariants, fragmentSamplers, GL_IRRADIANCE_GRID, hookSamplers, GL_REFLECTIONS, glVariantTable, planVariant, startVariants,
   type GlPrograms,
 } from '../render/gl/programs.ts';
 import type { FeatureTable } from '../render/forward-variants.ts';
@@ -34,7 +34,7 @@ function checkSamplers(programs: GlPrograms, features: FeatureTable, scene: GlRe
     const { forward, hook } = planVariant(programs, features, v, 'createReflectionProbes', scene.environment.ggx, scene.forwardMode | GL_REFLECTIONS);
     // The irradiance grid's sampler is not in the count: the grid adds it beside (render/gl/irradiance-grid.ts).
     const grid = (forward.irradianceGrid! & GL_IRRADIANCE_GRID) !== 0 ? 1 : 0;
-    const taken = fragmentSamplers(forward, hook?.textures.length ?? 0) + grid;
+    const taken = fragmentSamplers(forward, hookSamplers(hook)) + grid;
     if (taken > limit) {
       fail(`createReflectionProbes: probes add 2 fragment texture units, and a material of the scene would then take ${taken} of this WebGL 2 context's ${limit}`);
     }
@@ -101,7 +101,7 @@ async function attachNow(backend: GlBackend, scene: GlRenderScene, attach: Refle
   const { size, max } = attach, levels = reflectionLevels(size);
   const rows = Math.ceil(attach.floats / (ROOM_DATA_WIDTH * 4));
   // Its table's unit, then its probes' (free-units.ts).
-  const held = holdUnits(gl, scene, PROBE_HOLDER, 'the reflection probes', [ROOM_DATA_UNIFORM, ROOM_PROBES_UNIFORM], 'createReflectionProbes');
+  const held = holdUnits(gl, scene, programs.hooks.list, PROBE_HOLDER, 'the reflection probes', [ROOM_DATA_UNIFORM, ROOM_PROBES_UNIFORM], 'createReflectionProbes');
   gl.activeTexture(gl.TEXTURE0 + held.units[0]);
   const table = createGlTexture(context, scene.mem, { label: 'reflection probe table', width: ROOM_DATA_WIDTH, height: rows, internalFormat: gl.RGBA32F, bytesPerTexel: 16 }, 'buffer').handle;
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
@@ -142,8 +142,7 @@ async function attachNow(backend: GlBackend, scene: GlRenderScene, attach: Refle
   const roomed = glVariantTable(programs, custom, mode);
   Object.assign(scene, { forwardMode: mode, variants: roomed });
   Object.assign(scene.dynamicResources, { pipelines: roomed });
-  scene.reflections = (): void => {
-    pointUnits(gl, scene);
+  held.bind = () => {
     const tableUnit = held.units[0], probesUnit = held.units[1];
     gl.activeTexture(gl.TEXTURE0 + probesUnit);
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, probes);
@@ -151,6 +150,10 @@ async function attachNow(backend: GlBackend, scene: GlRenderScene, attach: Refle
     gl.activeTexture(gl.TEXTURE0 + tableUnit);
     gl.bindTexture(gl.TEXTURE_2D, table);
     gl.bindSampler(tableUnit, null);
+  };
+  scene.reflections = (): void => {
+    pointUnits(gl, scene);
+    held.bind!();
   };
 
   const uniform = new Float32Array(16);

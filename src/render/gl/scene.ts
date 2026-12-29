@@ -226,7 +226,9 @@ export interface GlRenderScene {
    * Set where entries hold texture units (free-units.ts): moves them off what the groups an edit adds would bind, or
    * refuses the edit.
    */
-  moveUnits?: (where: string, added: readonly GlMaterialGroup[]) => void;
+  moveUnits?: (where: string, added: readonly GlMaterialGroup[], addedHooks: readonly number[]) => void;
+  /** Set with what holds texture units: binds their textures again, for draws after a pass that bound over them. */
+  rebind?: () => void;
   /** Set by createReflectionProbes (zorzajs/reflection-probes): binds its textures before the draws. */
   reflections?: () => void;
   /** Set for a scene with a hook that reads the scene depth: whether this frame's blended draws call for it. */

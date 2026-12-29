@@ -8,19 +8,19 @@ import {
   UNIT_CLEARCOAT_NORMAL, UNIT_HOOK_TEXTURES, UNIT_MORPH_BLOCKS, UNIT_MORPH_DELTAS, UNIT_SPECULAR, UNIT_SPECULAR_COLOR,
   UNIT_THICKNESS, UNIT_TRANSMISSION, UNIT_VOLUME_COLOR,
 } from '../../../shaders/gl/forward-units.glsl.ts';
-import {
-  UNIT_PARTICLE_DEPTH, UNIT_PARTICLE_ORDER, UNIT_PARTICLE_RECORDS, UNIT_PARTICLE_SPRITE,
-} from '../../../shaders/gl/particle-units.glsl.ts';
+import type { HookDef } from '../hook-core.ts';
 import type { GlVariant } from './programs.ts';
 import type { GlMaterialGroup, GlRenderScene } from './scene.ts';
 
 /**
- * The units a holder may take, in the order they are tried: the hook textures' from the last, then those of maps a scene
- * may not have. Not the split frame's opaque colour, which glass reads, not the custom environment's BRDF table, and not
- * 31 (the irradiance grid, the volumes' interval).
+ * The units a holder may take, in the order they are tried: the hook textures' last four, then those of maps a scene may
+ * not have. Not 23 to 26, where waters, a background and volume hooks bind their own in the middle of a frame; not the
+ * split frame's opaque colour, which glass reads, the custom environment's BRDF table, or 31 (the irradiance grid, the
+ * volumes' interval). Particles bind over 27 to 30, after which only the first-person layer draws: it binds the holders
+ * again (GlRenderScene.rebind).
  */
 const UNITS: readonly number[] = [
-  30, 29, 28, 27, 26, 25, 24, UNIT_HOOK_TEXTURES, UNIT_VOLUME_COLOR, UNIT_THICKNESS, UNIT_TRANSMISSION, UNIT_SPECULAR_COLOR,
+  30, 29, 28, 27, UNIT_VOLUME_COLOR, UNIT_THICKNESS, UNIT_TRANSMISSION, UNIT_SPECULAR_COLOR,
   UNIT_SPECULAR, UNIT_MORPH_BLOCKS, UNIT_MORPH_DELTAS,
 ];
 
@@ -36,18 +36,27 @@ export interface UnitHolder {
   readonly uniforms: readonly [string, string];
   /** The two units now: a holder reads them at every bind, since an edit may move them. */
   readonly units: [number, number];
+  /** Binds its textures and samplers on those units. The keeper calls it again wherever the frame bound over them. */
+  bind?: () => void;
   /** Told after a move. */
   moved?: () => void;
 }
 
 const holders = new WeakMap<GlRenderScene, (UnitHolder | undefined)[]>();
 
-/** The units from 14 up that the scene's materials, and `added` ones, bind before their draws. */
-function boundUnits(scene: GlRenderScene, added: readonly GlMaterialGroup[]): Set<number> {
+/** The units from 14 up that the draws of the scene's materials, and of `added` ones, read: none of them is a holder's. */
+function boundUnits(
+  scene: GlRenderScene, hooks: readonly (HookDef | null | undefined)[], added: readonly GlMaterialGroup[], addedHooks: readonly number[],
+): Set<number> {
   const used = new Set<number>();
   if (scene.volumes !== undefined) used.add(UNIT_VOLUME_COLOR);
-  // A scene's particles bind theirs after the blended items, over whatever a holder left there for a later pass.
-  if (scene.effects !== null) used.add(UNIT_PARTICLE_RECORDS).add(UNIT_PARTICLE_ORDER).add(UNIT_PARTICLE_SPRITE).add(UNIT_PARTICLE_DEPTH);
+  // A hook's sceneDepthAt reads the unit after the hook's own textures.
+  const depth = (id: number): void => {
+    const hook = hooks[id];
+    if (hook?.sceneDepth) used.add(UNIT_HOOK_TEXTURES + hook.textures.length);
+  };
+  scene.materials.hookOf?.forEach(depth);
+  addedHooks.forEach(depth);
   if (scene.morph !== null) used.add(UNIT_MORPH_DELTAS).add(UNIT_MORPH_BLOCKS);
   const take = (group: GlMaterialGroup | undefined): void => {
     if (group === undefined) return;
@@ -89,19 +98,23 @@ function choose(held: readonly (readonly number[])[], used: ReadonlySet<number>,
  * From here on an edit moves them or is refused (GlRenderScene.moveUnits).
  */
 export function holdUnits(
-  gl: WebGL2RenderingContext, scene: GlRenderScene, slot: number, name: string, uniforms: readonly [string, string], who: string,
+  gl: WebGL2RenderingContext, scene: GlRenderScene, hooks: readonly (HookDef | null | undefined)[], slot: number, name: string,
+  uniforms: readonly [string, string], who: string,
 ): UnitHolder {
   let slots = holders.get(scene);
   if (slots === undefined) holders.set(scene, slots = []);
   const limit = gl.getParameter(gl.MAX_COMBINED_TEXTURE_IMAGE_UNITS) as number;
   const others = slots.filter((h) => h !== undefined);
-  const chosen = choose([...others.map((h) => h.units), []], boundUnits(scene, []), limit)
+  const chosen = choose([...others.map((h) => h.units), []], boundUnits(scene, hooks, [], []), limit)
     ?? fail(`${who}: the scene's materials leave no two texture units free on WebGL 2`);
   const holder: UnitHolder = { name, uniforms, units: chosen[others.length] };
   slots[slot] = holder;
-  scene.moveUnits = (where, added) => {
+  scene.rebind ??= () => {
+    for (let h = 0; h < slots.length; h++) slots[h]?.bind!();
+  };
+  scene.moveUnits = (where, added, addedHooks) => {
     const now = slots.filter((h) => h !== undefined);
-    const next = choose(now.map((h) => h.units), boundUnits(scene, added), limit)
+    const next = choose(now.map((h) => h.units), boundUnits(scene, hooks, added, addedHooks), limit)
       ?? fail(`${where}: its materials leave no two texture units free on WebGL 2 for ${now.map((h) => `${h.name} (units ${h.units[0]} and ${h.units[1]})`).join(' and ')}`);
     now.forEach((h, i) => {
       if (next[i][0] === h.units[0] && next[i][1] === h.units[1]) return;
