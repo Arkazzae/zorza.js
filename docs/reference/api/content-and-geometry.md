@@ -151,7 +151,7 @@ One sampler serves all of a material's textures and the alpha test of its base c
 | `roughnessTexture` | none | Index of a linear texture; the roughness is read from green |
 | `normalTexture` | geometry normal | Index of a `'normal'` texture for the coat alone |
 | `normalScale` | `1` | Scale of the coat normal map |
-| `uv` | primary placement | Placement of the three coat textures. The normal map ignores a rotation or mirror in it |
+| `uv` | primary placement | Placement of the three coat textures. The bumps of the normal map do not turn with a rotation or mirror in it |
 
 <!-- members: zorzajs MaterialGlass -->
 | `MaterialGlass` field | When left out | Meaning |

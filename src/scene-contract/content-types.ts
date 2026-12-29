@@ -570,8 +570,8 @@ export interface MaterialDesc {
    * A portable shader hook the scene registers (SceneOptions.hooks, src/render/hooks.ts), by name: its vertex
    * function moves this material's vertices, in the forward and (with castShadows) the shadow passes, and its surface
    * function changes the surface before lighting. Drawn with pipelines of its own, numbered in the custom range
-   * (ARCHITECTURE §20). Not yet with additive blending, glass, morph targets, per-axis instance scale or a
-   * secondary UV set, and only on WebGPU.
+   * (ARCHITECTURE §20). Not yet with glass or on a mesh with morph targets, nor with a map of its own in `secondaryUv`
+   * on a mesh that has a second UV set.
    */
   readonly hook?: string;
   /**
@@ -586,7 +586,7 @@ export interface MaterialDesc {
    * A custom material definition the scene registers (SceneOptions.shaders, src/render/material-shaders.ts; RFC 20
    * rung 2), by name: its vertex and fragment programs draw this material, which takes the definition's blend and cull
    * (a masked definition's coverage meets this material's alphaCutoff); hookParams and hookTextures give its parameters
-   * and textures. Not with `hook`, engine textures or extensions, and only on WebGPU so far.
+   * and textures. Not with `hook`, engine textures or extensions. WebGL 2 draws the definition's `compat` in its place.
    */
   readonly shader?: string;
   /**
@@ -892,8 +892,7 @@ export type LightDesc = LightOptions & (
 );
 
 /**
- * Baked indirect light, one layer per light layer (provisional: the bake
- * pipeline does not exist yet; the shape may grow but these fields stay).
+ * Baked indirect light, one layer per light layer. The shape may grow, but these fields stay.
  */
 export interface LightmapSetDesc {
   readonly width: number;
