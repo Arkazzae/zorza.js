@@ -46,7 +46,7 @@ const SUPPORTED = TEX_ALL | UVX_ALL | UNLIT | FEATURE_COLORS | FEATURE_STRETCH |
   | FEATURE_DISPERSION | FEATURE_GLASS_FALLBACK | FEATURE_CLEARCOAT_ALL | FEATURE_IMPOSTOR | FEATURE_VOLUME_FADE;
 
 /** Second-word bits they draw (materials.ts materialFeatures2). */
-const SUPPORTED2 = 0xf8f1ff;
+const SUPPORTED2 = 0x2f8f1ff;
 
 /**
  * What the WebGL 2 renderer cannot draw yet in a forward feature word, as words for an error message, or null

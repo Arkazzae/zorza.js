@@ -1,8 +1,9 @@
 // The GLSL of the material states, as ../material-states.wgsl.ts is on WebGPU: edits of the forward fragment text.
 import { editText, type ShaderEdit } from '../edit-text.ts';
+import { withOrderedDither } from './ordered-dither.glsl.ts';
 import { materialFloatsWgsl } from '../../src/render/material-layout.ts';
 import {
-  AO_UNIT, BUMP_UNIT, FEATURE_AO, FEATURE_AO_UV1, FEATURE_BUMP, FEATURE_COVERAGE, ME_AO_LINEAR, ME_AO_OFFSET, ME_BUMP_FACTOR, ME_BUMP_LINEAR, ME_BUMP_OFFSET,
+  AO_UNIT, BUMP_UNIT, FEATURE_AO, FEATURE_AO_UV1, FEATURE_BUMP, FEATURE_COVERAGE, FEATURE_HASH, ME_AO_LINEAR, ME_AO_OFFSET, ME_BUMP_FACTOR, ME_BUMP_LINEAR, ME_BUMP_OFFSET,
   REGION_STATES,
 } from '../../src/render/state-layout.ts';
 import { UNIT_HOOK_TEXTURES } from './forward-units.glsl.ts';
@@ -38,8 +39,13 @@ export function forwardStatesGlsl(fragment: string, word2: number, multisampled?
       ['  fragColor = vec4(color, 1.0);', '  fragColor = vec4(color, min(edge, 1.0));', 1],
     );
   }
+  // Alpha hash, as material-states.wgsl.ts has it.
+  if ((word2 & FEATURE_HASH) !== 0) {
+    edits.push(['  if (s.alpha < readMaterial(v_ids.x).emissive.w) { discard; }', '  if (s.alpha + orderedDither(gl_FragCoord.xy) < 1.0) { discard; }', 1]);
+  }
   if (mode !== 0) edits.push(...blendModeEdits(mode));
-  return editText(fragment, edits, 'material states');
+  const text = editText(fragment, edits, 'material states');
+  return (word2 & FEATURE_HASH) !== 0 ? withOrderedDither(text) : text;
 }
 
 /** As material-states.wgsl.ts MODE_EDITS, in the fragment's main; `mode` 1 multiply, 2 premultiplied. */

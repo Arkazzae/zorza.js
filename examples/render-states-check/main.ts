@@ -118,6 +118,28 @@ async function main(): Promise<void> {
   check('a white multiplier changes nothing under fog', near(through, bare) && at(bare, ...centre)[2] > at(bare, ...centre)[0],
     { through: String(at(through, ...centre)), bare: String(at(bare, ...centre)) });
 
+  // Alpha hash: a sheet that fills a square of pixels, in white over black.
+  const hashed = (alpha: number): SceneContent => ({
+    textures: [], meshes: [quad], lights: [],
+    materials: [{ name: 'hair', unlit: true, color: [1, 1, 1], alphaMode: 'mask', alphaHash: true, alpha }],
+    statics: [{ mesh: 0, materials: [0], scale: [0.8, 0.8, 1] }],
+  }) as unknown as SceneContent;
+  /** The share of white in an 80 px square about the middle. */
+  const share = (a: Shot): number => {
+    let n = 0;
+    for (let y = H / 2 - 40; y < H / 2 + 40; y++) for (let x = W / 2 - 40; x < W / 2 + 40; x++) if (a.pixels[(y * W + x) * 4] > 128) n++;
+    return n / 6400;
+  };
+  const shares: number[] = [];
+  for (const alpha of [0, 0.25, 0.75, 1]) shares.push(share(await take(hashed(alpha))));
+  check('as many pixels remain as the alpha says', shares[0] === 0 && Math.abs(shares[1] - 0.25) < 0.02 && Math.abs(shares[2] - 0.75) < 0.02 && shares[3] === 1,
+    { shares: String(shares) });
+  // With a fading cutoff, which dithers by the same function: the sheet, about 150 px high, is half gone.
+  const fade = { cutoff: { size: { hideBelow: 100, showAbove: 204 }, fade: true } } as unknown as SceneOptions;
+  const faded: number[] = [];
+  for (const alpha of [0.25, 1]) faded.push(share(await take(hashed(alpha), fade)));
+  check('with a fading cutoff the smaller share remains', Math.abs(faded[0] - 0.25) < 0.02 && faded[1] > 0.3 && faded[1] < 0.7, { faded: String(faded) });
+
   check('no late compiles or GPU errors', shots.every(s => s.late === 0 && s.errors === 0), { errors: shots.map(s => s.errors).join(''), late: shots.map(s => s.late).join('') });
   let refusal = '';
   try {

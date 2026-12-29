@@ -22,6 +22,9 @@ export const FEATURE_COVERAGE = 1 << 15;
 /** The group bit of a layout with the height map and its sampler: the one bit above a hook's texture shape id. */
 export const GROUP_BUMP = 1 << 31;
 
+/** Second word: a mask material cuts against the 4 × 4 ordered dither of the screen instead of alphaCutoff (MaterialDesc.alphaHash). */
+export const FEATURE_HASH = 1 << 25;
+
 /** Second word: the id of the material's render state (render-states.ts), 0 for the default one. */
 export const STATE_ID_SHIFT = 19;
 export const STATE_ID = 31 << STATE_ID_SHIFT;

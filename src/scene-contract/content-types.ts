@@ -687,6 +687,12 @@ export interface MaterialDesc {
    */
   readonly alphaToCoverage?: boolean;
   /**
+   * With alphaMode 'mask': each pixel is cut against a threshold of a 4 × 4 ordered dither of the screen, in place of
+   * `alphaCutoff`. About as many pixels remain as the alpha says, in sixteen steps, so hair and fading foliage keep their
+   * density far away, at the price of a visible pattern. Shadows and outlines keep the plain cut-off.
+   */
+  readonly alphaHash?: boolean;
+  /**
    * Moves the surface in the depth test only, so that paint or a stamp lying on another surface draws over it. A number
    * is `constant`, in steps of the depth buffer: each is about 1.2e-7 of the distance. `slope` adds that many times the
    * triangle's depth change over a pixel. Positive is toward the viewer. Shadows do not move. Picking moves by

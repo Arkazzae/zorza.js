@@ -1,7 +1,7 @@
 // GLSL ES 3.00 twin of ../cutoff-fade.wgsl.ts: edits of a forward program's two composed texts.
 
 import { editText } from '../edit-text.ts';
-import { ORDERED_DITHER_GLSL } from './ordered-dither.glsl.ts';
+import { withOrderedDither } from './ordered-dither.glsl.ts';
 
 const GONE = `float cutGone(Instance inst, vec4 ps, vec4 q) {
   vec3 center = ps.xyz + quatRotate(q, (inst.posOffset.xyz + 0.5 * inst.posScale.xyz) * ps.w);
@@ -29,8 +29,8 @@ export function cutFadeGlsl(vertex: string, fragment: string): { vertex: string;
       [main, `${GONE}${main}`, 1],
       ['f.inst.lightMask, 0u);', 'f.inst.lightMask, floatBitsToUint(cutGone(f.inst, f.ps, f.q)));', 1],
     ], 'cutoff fade vertex'),
-    fragment: editText(block(fragment), [
-      [main, `${ORDERED_DITHER_GLSL}${main}  if (uintBitsToFloat(v_ids.w) > orderedDither(gl_FragCoord.xy)) { discard; }\n`, 1],
-    ], 'cutoff fade fragment'),
+    fragment: withOrderedDither(editText(block(fragment), [
+      [main, `${main}  if (uintBitsToFloat(v_ids.w) > orderedDither(gl_FragCoord.xy)) { discard; }\n`, 1],
+    ], 'cutoff fade fragment')),
   };
 }

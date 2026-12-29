@@ -47,7 +47,7 @@ function snapshot<T extends object>(source: T, keys: readonly (keyof T)[]): T {
 }
 
 const materialFields: readonly (keyof MaterialDesc)[] = [
-  'name', 'color', 'alpha', 'emissive', 'roughness', 'metallic', 'normalScale', 'occlusionStrength', 'occlusion', 'bump', 'alphaMode', 'alphaToCoverage', 'depthBias', 'depthTest', 'depthWrite',
+  'name', 'color', 'alpha', 'emissive', 'roughness', 'metallic', 'normalScale', 'occlusionStrength', 'occlusion', 'bump', 'alphaMode', 'alphaToCoverage', 'alphaHash', 'depthBias', 'depthTest', 'depthWrite',
   'volumeFade', 'alphaCutoff', 'doubleSided', 'hook', 'hookParams', 'hookTextures', 'shader', 'unlit', 'specular',
   'ior', 'clearcoat', 'sheen', 'diffuseRoughness', 'iridescence', 'anisotropy', 'impostor', 'glass', 'fog', 'colorTexture', 'normalTexture', 'ormTexture', 'emissiveTexture',
   'wrap', 'sampler', 'uvScaleOffset', 'normalUv', 'ormUv', 'emissiveUv', 'uvBaked', 'secondaryUv', 'animatedUv', 'colorUv',

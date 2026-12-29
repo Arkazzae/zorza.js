@@ -5,10 +5,11 @@
 // formula (glTF 2.0 § 3.9.3). A height map (EXT_materials_bump) bends the shading normal (bumpEdits below).
 import { countShaderAnchor, editText, type ShaderEdit } from './edit-text.ts';
 import { fail } from '../src/core/assert.ts';
+import { withOrderedDither } from './ordered-dither.wgsl.ts';
 import { bindingsWgsl } from '../src/render/bindings.ts';
 import { materialFloatsWgsl } from '../src/render/material-layout.ts';
 import {
-  AO_BINDINGS, BUMP_BINDINGS, FEATURE_AO, FEATURE_AO_UV1, FEATURE_BUMP, FEATURE_COVERAGE, ME_AO_LINEAR, ME_AO_OFFSET, ME_BUMP_FACTOR, ME_BUMP_LINEAR,
+  AO_BINDINGS, BUMP_BINDINGS, FEATURE_AO, FEATURE_AO_UV1, FEATURE_BUMP, FEATURE_COVERAGE, FEATURE_HASH, ME_AO_LINEAR, ME_AO_OFFSET, ME_BUMP_FACTOR, ME_BUMP_LINEAR,
   ME_BUMP_OFFSET, REGION_STATES,
 } from '../src/render/state-layout.ts';
 
@@ -134,6 +135,12 @@ export function forwardStatesWgsl(base: string, word2: number, mode = 0): string
   }
   if ((word2 & FEATURE_BUMP) !== 0) edits.push(...bumpEdits(base));
   if ((word2 & FEATURE_COVERAGE) !== 0) edits.push(...coverageEdits());
-  const text = editText(base, edits, 'material states');
+  // Alpha hash. Against one minus the threshold, so that with the cutoff's fade, which drops the low thresholds, a
+  // surface keeps the smaller of the two shares and not none.
+  if ((word2 & FEATURE_HASH) !== 0) {
+    edits.push(['  if (s.alpha < materials[in.ids.x].emissive.w) { discard; }', '  if (s.alpha + orderedDither(in.clip.xy) < 1.0) { discard; }', 1]);
+  }
+  let text = editText(base, edits, 'material states');
+  if ((word2 & FEATURE_HASH) !== 0) text = withOrderedDither(text);
   return mode !== 0 ? blendModeWgsl(text, mode) : text;
 }

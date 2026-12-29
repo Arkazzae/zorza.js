@@ -2,6 +2,9 @@
 // frame, so a surface thrown away by it does not flicker under the temporal resolve. A part that draws only a share of
 // its pixels keeps those whose threshold lies above the share it loses. The GLSL twin is in gl/ordered-dither.glsl.ts.
 
+/** `text` with the function, unless it has it: the cutoff's fade and the alpha hash both call it. */
+export const withOrderedDither = (text: string): string => (text.includes(ORDERED_DITHER_WGSL) ? text : text + ORDERED_DITHER_WGSL);
+
 export const ORDERED_DITHER_WGSL: string = /* wgsl */ `
 fn orderedDither(pixel: vec2f) -> f32 {
   let p = vec2u(pixel);
