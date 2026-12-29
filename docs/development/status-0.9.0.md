@@ -311,6 +311,13 @@ Needs found while two games were built on the engine. In scope for 0.9.0 by the 
 | G47 Emitters shown to chosen views | addition | done | [`visibility`](../reference/api/particles.md) of an emitter, set at `addEmitter` or live, chooses the camera views that draw it. It is simulated all the same: [check page](../../examples/views-particles-check/main.ts). |
 | G48 Culling while a world loads | addition | absent | [The culling](../../src/render/occlusion.ts) can release a buffer that its open encoder uses, and that frame's boxes are lost. |
 | G49 A pixel that is not a number | addition | absent | [Temporal antialiasing](../../shaders/taa.wgsl.ts) keeps one for good, and a moving camera spreads it. |
+| G51 A volume that is a function | addition | absent | [A box](../../src/render/volume-fields.ts) is a grid of density with one colour; flames, gas and veils need density, colour and glow at each point. |
+| G52 Lamps on particles | addition | absent | [`lit` particles](../reference/api/particles.md) take ambient light and the first directional light, so steam stays dark beside a lamp. |
+| G53 Decals on the live world | addition | absent | [Mesh decals](../reference/api/content-and-geometry.md) are cut out of geometry arrays into a new mesh; nothing lays a mark on placed statics while the game runs. |
+| G54 Several waters | addition | absent | [Water](../../src/materials/index.ts) is one rectangle a scene with reflections from the screen only. |
+| G55 Which lamps cast shadows | addition | absent | [Shadow slots](../reference/api/lights.md) move a shadow when told; the choice among many lamps is left to the game. |
+| G56 Cloth | addition | absent | [The physics](../../src/physics/index.ts) has none; only bones have [springs](../../src/anim/springs.ts). |
+| G57 Sound in rooms | addition | absent | [Audio](../../src/audio/types.ts) has one reverb for the mix and no filter or gain for a source behind a wall. |
 | G58 Instance fields with per-axis scale | addition | absent | The same need as row S5: [dynamic draws](../../src/render/dynamic-draws.ts) refuse the two together. |
 | G59 A camera view without the volumes | addition | absent | [A view](../../src/scene-contract/views.ts) chooses instances by its mask and always draws the volumes, so a mirror's picture gets the mist twice. |
 | G60 A fourth value from a screen pass | addition | absent | [`grade`](../../src/render/screen-chain.ts) returns three numbers, and a pass with an output stores alpha 1. |
