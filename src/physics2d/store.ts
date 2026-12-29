@@ -1,5 +1,6 @@
 import { fail } from '../core/assert.ts';
-import { handleSplit, nextGeneration } from '../core/handle.ts';
+import { handleSplit } from '../core/handle.ts';
+import { nextGeneration } from '../core/handle-slots.ts';
 import { sinCosInto } from '../core/math/deterministic-angle.ts';
 import { MAX_POLYGON_VERTICES_2D } from './shapes.ts';
 

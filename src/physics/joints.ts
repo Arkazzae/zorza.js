@@ -15,7 +15,8 @@
 // arithmetic-only atan2 in math.ts, so joints stay bit-reproducible.
 
 import { fail } from '../core/assert.ts';
-import { nextGeneration, type HandleSplit } from '../core/handle.ts';
+import type { HandleSplit } from '../core/handle.ts';
+import { nextGeneration } from '../core/handle-slots.ts';
 import { SINGULAR, atan2Into, quatMul, quatMulConjA, quatNormalize, quatRotate, quatRotateInv, solveSym, solveSymLocked } from './math.ts';
 import { StateRegistry } from './state.ts';
 import { BF_AWAKE, BODY_DYNAMIC } from './store.ts';

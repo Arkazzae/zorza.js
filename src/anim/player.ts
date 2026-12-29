@@ -29,7 +29,7 @@ import {
 } from './graph.ts';
 import type { Skeleton } from './skeleton.ts';
 import { createAnimWorld, type AnimInstance, type AnimWorld, type JointSink } from './world.ts';
-import { SMALL_SLOT_MASK } from '../core/handle.ts';
+import { SMALL_SLOT_MASK } from '../core/handle-slots.ts';
 
 /** The rest state's (and clip's) name: no clip of a pack starts with a NUL. */
 const REST = '\u0000rest';

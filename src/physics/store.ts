@@ -10,7 +10,8 @@
 // Everything inside the module, the step included, works on slots.
 
 import { fail } from '../core/assert.ts';
-import { nextGeneration, type HandleSplit } from '../core/handle.ts';
+import type { HandleSplit } from '../core/handle.ts';
+import { nextGeneration } from '../core/handle-slots.ts';
 import type { StateArray, StateRegistry } from './state.ts';
 
 export const BODY_STATIC = 0;

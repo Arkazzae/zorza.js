@@ -30,7 +30,7 @@
 // A removed instance object is inert: every world call with it is a no-op.
 
 import { fail } from '../core/assert.ts';
-import { nextGeneration, SMALL_SLOT_MASK, SMALL_SPLIT } from '../core/handle.ts';
+import { nextGeneration, SMALL_SLOT_MASK, SMALL_SPLIT } from '../core/handle-slots.ts';
 import type { Skeleton } from './skeleton.ts';
 import { copyPose, createPoseIn, restPose, POSE_FLOATS_PER_JOINT, type Pose } from './pose.ts';
 import { computeModel, computeModelRange, writeSkin, writeSkinChanged } from './skinning.ts';
