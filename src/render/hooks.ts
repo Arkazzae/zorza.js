@@ -297,7 +297,8 @@ export function checkHookDesc(d: HookDesc, engineNames: ReadonlySet<string>): Om
   }
   return {
     name: d.name, wgsl: d.wgsl, surfaceFrame, adjustUv: adjust !== undefined, vertex: vertex !== undefined, surface: surface !== undefined, light: lightFn !== undefined, maxDisplacement,
-    castShadows: d.castShadows === true, receiveIrradianceGrid: d.receiveIrradianceGrid === true,
+    // A hook that moves nothing casts its meshes' own shadows; one that moves them says so (HookDesc.castShadows).
+    castShadows: d.castShadows ?? vertex === undefined, ...(d.castShadows === undefined && vertex !== undefined ? { quiet: true } : {}), receiveIrradianceGrid: d.receiveIrradianceGrid === true,
     params, attributes, attributeStride: attributes.reduce((n, a) => n + attributeElementBytes(a.width, dataFormat(a.format)), 0), instance, instanceBlocks, textures,
     // Only a surface function writes them; absent otherwise, so such a hook's record is what it was.
     ...(surface !== undefined ? Object.fromEntries(outputs.map((n) => [n, true])) : {}),

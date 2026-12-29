@@ -171,7 +171,12 @@ export interface HookDesc {
    * value the scene gives the hook (nothing checks that). Required with a vertex hook.
    */
   readonly maxDisplacement?: number;
-  /** Whether hooked meshes cast shadows, deformed as drawn (default false, RFC 19). */
+  /**
+   * Whether hooked meshes cast shadows, deformed as drawn. From 0.9.0 the default is true for a hook without
+   * `fn vertex`, which moves nothing, so its meshes cast the shadows they would without it (a mask material keeps the
+   * cut of its own base colour texture: what `surface` writes to `alpha` does not reach the shadow). With `fn vertex`
+   * the default is false (RFC 19), and the development build warns once when a material uses such a hook.
+   */
   readonly castShadows?: boolean;
   /**
    * Add the scene's irradiance grid to diffuse lighting after this hook shades a lit opaque or masked surface.
@@ -233,6 +238,8 @@ export interface HookDef {
   readonly reflection?: boolean;
   readonly maxDisplacement: number;
   readonly castShadows: boolean;
+  /** It moves vertices and its description says nothing of shadows, which the development build warns about once. */
+  readonly quiet?: boolean;
   /** Only a portable hook can opt into the stock diffuse receiver. */
   readonly receiveIrradianceGrid?: boolean;
   /** The declared parameters, packed (empty: the hook has none, and its materials no hook block). */

@@ -19,7 +19,7 @@ import { installFakeWebGpu } from './fakes.ts';
 const flag = buildMesh({ name: 'flag', positions: [0, 0, 0, 1, 0, 0, 0, 1, 0], uvs: [0, 0, 1, 0, 0, 1], indices: [0, 1, 2], material: 1 });
 const ground = buildMesh({ name: 'ground', positions: [-1, 0, -1, 1, 0, -1, 1, 0, 1, -1, 0, 1], indices: [0, 2, 1, 0, 3, 2] });
 const SWAY: HookDesc = { name: 'sway', wgsl: 'fn vertex(v: VertexHookIn) -> VertexHookOut { return VertexHookOut(v.position + vec3f(0.0, 0.1 * v.time, 0.0), v.normal, v.tangent); }', maxDisplacement: 1, castShadows: true };
-const QUIET: HookDesc = { name: 'quiet', wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = vec3f(1.0); return o; }' };
+const QUIET: HookDesc = { name: 'quiet', wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = vec3f(1.0); return o; }', castShadows: false };
 
 function content(flagMaterial: Record<string, unknown> = {}, extra: Partial<SceneContent> = {}): SceneContent {
   return {
