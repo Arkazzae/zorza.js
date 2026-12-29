@@ -40,7 +40,8 @@ export interface SnapshotVariants {
 export interface SnapshotOmission {
   readonly what:
     | 'follow' | 'joint attachment' | 'attachment' | 'listeners' | 'animation' | 'placement node'
-    | 'particles' | 'lines' | 'volumes' | 'water' | 'irradiance grid' | 'labels' | 'shaped light';
+    | 'particles' | 'particle forces' | 'lines' | 'volumes' | 'water' | 'irradiance grid' | 'labels' | 'shaped light'
+    | 'decals' | 'background' | 'reflection probes' | 'first-person layer';
   /** How many there are. */
   readonly count: number;
   /**
@@ -110,6 +111,13 @@ const moved = (at: Float64Array): boolean => at[3] > 0
 
 /** One number when the three are equal. */
 const uniform = (x: number, y: number, z: number): number | number[] => (x === y && y === z ? x : [x, y, z]);
+
+/** What load steps of optional entries leave on a scene's core: the entries themselves stay out of this file's imports. */
+type Features = SceneCore & {
+  readonly decalPool?: { readonly count: number };
+  readonly probeSet?: { readonly count: number };
+  readonly firstPerson?: object;
+};
 
 /** The parts of a live scene that a snapshot reads. */
 export interface Inspected {
@@ -540,16 +548,24 @@ export function saveScene(scene: Scene, options: SaveOptions = {}): SceneSnapsho
 
   // What lives in the scene and has no record here. Streaming, atmospheres and joint ranges leave no trace to count.
   omit('particles', undefined, scene.particles?.emitters ?? 0);
+  // Eight floats a force (fx/particle-forces.ts); one with no reach or strength does nothing.
+  const forces = (scene.particles?.forces as { readonly data?: Float32Array } | null | undefined)?.data;
+  for (let at = 0; at < (forces?.length ?? 0); at += 8) if (forces![at + 3] > 0 && forces![at + 7] !== 0) omit('particle forces');
+  const features = core as Features;
+  omit('decals', undefined, features.decalPool?.count ?? 0);
+  omit('background', undefined, core.dynamic.sky === undefined ? 0 : 1);
+  omit('reflection probes', undefined, features.probeSet?.count ?? 0);
+  omit('first-person layer', undefined, features.firstPerson === undefined ? 0 : 1);
   omit('lines', undefined, core.lines?.sets.length ?? 0);
   omit('volumes', undefined, core.volumes?.fields.length ?? 0);
   omit('water', undefined, core.water ? 1 : 0);
   omit('irradiance grid', undefined, core.irradianceGrid ? 1 : 0);
   omit('labels', undefined, scene.labelHost.labels?.count ?? 0);
 
-  const screen = screenPasses(state).map(({ name, params }) => {
+  const screen = screenPasses(state).filter(p => p.params.length > 0 || p.rests).map(({ name, params, rests }) => {
     const values: Record<string, number | readonly number[]> = {};
     for (const p of params) values[p] = scene.screen!.pass(name).params[p];
-    return { name, params: values };
+    return { name, params: values, ...(rests ? { enabled: false as const } : {}) };
   });
 
   const blocks = state.blocks.filter(b => b.alive).map(b => ({
@@ -587,11 +603,10 @@ function fieldValues(dyn: DynamicSet, slot: number): SnapshotParams {
   return out;
 }
 
-/** The screen passes whose parameters a game may set (Scene.screen), with their parameters' names. */
-export function screenPasses(state: Inspected): { name: string; params: string[] }[] {
+/** The scene's screen passes (Scene.screen), with their parameters' names and whether a pass of a list rests. */
+export function screenPasses(state: Inspected): { name: string; params: string[]; rests: boolean }[] {
   const chain = state.core.chain, single = state.core.screen?.values;
-  const passes = chain ? chain.plan.passes.map(p => ({ name: p.name, values: p.values })) : single ? [{ name: single.def.name, values: single }] : [];
-  return passes
-    .filter(p => p.values.def.params.length > 0)
-    .map(p => ({ name: p.name, params: p.values.def.params.map(d => d.name) }));
+  const passes = chain ? chain.plan.passes.map((p, i) => ({ name: p.name, values: p.values, rests: chain.rests.off[i] !== 0 }))
+    : single ? [{ name: single.def.name, values: single, rests: false }] : [];
+  return passes.map(p => ({ name: p.name, params: p.values.def.params.map(d => d.name), rests: p.rests }));
 }

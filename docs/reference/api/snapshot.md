@@ -142,7 +142,9 @@ Both refuse the following and name the path:
 
 Groups and their tree, ids, names, `data` and tags. Mesh and model instances with their pose, visibility, tint, material of each submesh, UV transform and user values. Their instance fields, morph weights, shadow casting, visibility mask and light mask. Where a pack gives a model's nodes flags of their own (`PackInput.statics`), these three are kept for each part, in `parts` of its node. A snapshot without `parts`, as made before 0.9.0, restores too.
 
-`addMany` blocks, lights, the cameras you name and packed placements. Live material values and hook parameters, and screen pass parameters. Exposure, environment intensity, clear colour, layer intensities, light culling, fog, ambient light and, on request, the post settings.
+`addMany` blocks, lights, the cameras you name and packed placements. Live material values and hook parameters, screen pass parameters, and which passes of a `screen` list rest. Exposure, environment intensity, clear colour, layer intensities, light culling, fog, ambient light and, on request, the post settings.
+
+A snapshot made before passes could rest, or of a scene where none rests, restores with every pass awake.
 
 A packed node that a group has moved also saves that movement, `at`: translation, scale and rotation quaternion, from what the file baked. A restored node is then linked and moved as the saved one would be. Nodes no group has moved have no `at`, and neither does a node moved to scale 0.
 
@@ -165,15 +167,24 @@ Numbers come back equal within float32.
 - `animation`: a model's clip, state graph, parameters and layers;
 - `placement node`: a packed node outside the subtree, of a placement the subtree saves; its copy is where the model puts it;
 - `particles` (emitters), `lines` (line sets, guides among them), `volumes`, `water`, `irradiance grid` and `labels`;
+- `particle forces`: forces set on `scene.particles.forces` that move something;
+- `decals`: the live decals of [`zorzajs/decals`](decals.md);
+- `background`: a background of [`zorzajs/background`](background.md);
+- `reflection probes`: the live probes of [`zorzajs/reflection-probes`](reflection-probes.md);
+- `first-person layer`: the layer of [`zorzajs/first-person`](first-person.md). Its instances are saved, with their `visibility`;
 - `shaped light`: a light of [`zorzajs/lights`](lights.md), saved as a plain spot light without its size, profile or picture. `ids` holds its name, or its slot in `scene.lights`.
 
-A subtree reports the object kinds only.
+For the last five, call the function that made them again after a restore. A subtree reports the object kinds only.
 
-These are left out without a report, because the engine cannot see them or cannot compare them with the content:
+These are left out without a report, because the engine cannot see them or cannot compare them with the content. Set up what you need again after a restore:
 
 - shadow views moved and strengths set with [`zorzajs/shadow-slots`](shadow-slots.md): the lights are saved with the `castShadows` they were loaded with, or `false` where you have turned it off since on a light that was loaded with shadows and holds its views;
 - geometry, textures, code and GPU resources, which come from your assets and options;
-- world streaming, atmospheres (their volume is counted), and views and render targets;
+- world streaming, atmospheres (their volume is counted), and views with their clip planes, and render targets;
+- what you attach to a scene or the engine: [outlines](editing.md), [occlusion culling](occlusion.md), [upscalers](upscale.md), [video textures](video.md) and the colour table of `engine.setColorLut`;
+- [CSS3D panels](css3d.md) and [navigation](navigation.md), which belong to your own code;
+- texels you wrote with [`zorzajs/texels`](texels.md);
+- the net of a [cloth](cloth.md). Its object is saved as a plain instance, so remove the cloth before you save, or there are two after you make it again;
 - [compute passes](compute.md) and their buffers: call `createCompute` again after a restore (their line sets are counted under `lines`);
 - joints from `allocateJoints`, and animations you drive through `zorzajs/anim` yourself;
 - texture transforms of materials that you changed;

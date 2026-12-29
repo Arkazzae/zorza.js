@@ -332,9 +332,11 @@ function apply(engine: Engine, scene: Scene, s: SceneSnapshot, target: Target, m
     if (params) Object.assign(live.params, params);
   }));
   const passes = screenPasses(state());
-  s.screen.forEach(({ name, params }, i) => at(`snapshot.screen[${i}]`, () => {
-    if (!passes.some(p => p.name === name)) fail(`no screen pass '${name}' with parameters`);
-    Object.assign(scene.screen!.pass(name).params, params);
+  s.screen.forEach(({ name, params, enabled }, i) => at(`snapshot.screen[${i}]`, () => {
+    if (!passes.some(p => p.name === name && (enabled === false || p.params.length > 0))) fail(`no screen pass '${name}' with parameters`);
+    const pass = scene.screen!.pass(name);
+    Object.assign(pass.params, params);
+    if (enabled === false) pass.enabled = false;
   }));
 
   // Lights of the content that the snapshot keeps are set; of a whole scene the others go. A live scene's stay as they are.

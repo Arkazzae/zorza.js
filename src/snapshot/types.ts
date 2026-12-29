@@ -203,8 +203,8 @@ export interface SceneSnapshot {
   readonly placements: readonly SnapshotPlacement[];
   readonly blocks: readonly SnapshotBlock[];
   readonly materials: readonly SnapshotMaterial[];
-  /** Parameters of screen passes. */
-  readonly screen: readonly { readonly name: string; readonly params: SnapshotParams }[];
+  /** Parameters of screen passes, and which passes of a list rest (`enabled: false`). */
+  readonly screen: readonly { readonly name: string; readonly params: SnapshotParams; readonly enabled?: false }[];
   /** The scene's own values; absent in a snapshot of a subtree. */
   readonly settings?: SnapshotSettings;
   /** The id of the node a subtree snapshot starts at (SaveOptions.root); absent in a snapshot of a whole scene. */

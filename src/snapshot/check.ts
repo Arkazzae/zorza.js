@@ -152,7 +152,7 @@ const snapshot = record({
     material: ref, color: vec(3), alpha: num(0, 1), 'emissive?': vec(3), 'metallic?': num(0, 1), 'roughness?': num(0, 1),
     'normalScale?': num(), 'occlusionStrength?': num(0, 1), 'params?': params, 'variantOnly?': bool,
   })),
-  screen: list(record({ name: id, params })),
+  screen: list(record({ name: id, params, 'enabled?': oneOf(false) })),
   'root?': id,
   'settings?': record({
     exposure: num(0), envIntensity: num(0), clearColor: list(num()), layers: list(num()),
