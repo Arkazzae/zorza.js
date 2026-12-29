@@ -9,6 +9,7 @@ import { createEngine, type LightDesc, type SceneContent, type SceneOptions } fr
 import { CLUSTER_THRESHOLD } from '../../src/render/backend.ts';
 import { buildClusters, clusterSlice, createClusterGrid, CLUSTER_CELLS, CLUSTER_X, CLUSTER_Y } from '../../src/render/cluster-grid.ts';
 import { LIGHT_FLOATS } from '../../src/render/lights.ts';
+import { F_CLUSTER_DIMS, FRAME_FLOATS } from '../../src/render/material-layout.ts';
 import { lookAt } from '../../src/scene-contract/camera.ts';
 import { createFakeGl, FakeCanvas, type FakeGl } from '../gpu/fake-gl.ts';
 
@@ -227,3 +228,31 @@ test('webgl2 clusters: the march and the lit particles walk the froxel, with no 
     }
   }
 });
+
+/** frame.clusterDims.w of the frame block this frame uploaded. */
+function clusteredWord(fake: FakeGl): number {
+  const blocks = fake.named('bufferSubData').map(c => c[3]).filter((v): v is Float32Array => v instanceof Float32Array && v.length === FRAME_FLOATS);
+  assert.equal(blocks.length, 1);
+  return new Uint32Array(blocks[0].buffer)[F_CLUSTER_DIMS + 3];
+}
+
+for (const [name, lights, options] of [
+  ['with no cluster code', lamps(2), {}],
+  ["with lightCulling 'flat'", lamps(60), { lightCulling: 'flat' }],
+] as const) {
+  test(`webgl2 clusters: a scene ${name} drawn after a clustered one walks its own lamps, not the old table`, async () => {
+    const s = await start(lamps(20));
+    const next = await s.engine.createScene(content(lights), options);
+    const draw = (scene: typeof next) => {
+      s.fake.calls.length = 0;
+      s.engine.frame(scene, s.camera, 16);
+      return clusteredWord(s.fake);
+    };
+    assert.equal(draw(s.scene), 1);
+    assert.equal(draw(next), 0);
+    assert.equal(draw(s.scene), 1, 'and back');
+    // A change of level: the old scene is gone before the new one's next frame.
+    s.scene.destroy();
+    assert.equal(draw(next), 0);
+  });
+}

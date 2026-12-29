@@ -2,7 +2,7 @@
 // picture to the pixel with plain, metal, coated, glass, masked and skinned surfaces; point, spot, shadowed and shaped
 // lamps with light channels; a light hook; decals; volume-faded surfaces; a perspective, an orthographic and a
 // near-the-lamps camera; camera views with a mirror; lamps added at run time; volumes with lamps and lit particles;
-// and an index list that overflows.
+// a scene drawn after a clustered one; and an index list that overflows.
 //   node tools/build.ts && node tools/shot.ts --page examples/cluster-lamps-check/index.html --frames 3
 // ?backend=webgl2 runs it on WebGL 2.
 
@@ -251,6 +251,42 @@ async function media(): Promise<void> {
   WebGL2RenderingContext.prototype.shaderSource = source;
 }
 
+/**
+ * A change of level: the frame block is the engine's, so a scene with two lamps, a box with lamps and lit particles
+ * draws the same picture after a clustered scene as after one that walks flat.
+ */
+async function levelChange(): Promise<void> {
+  const size = { width: 4, height: 4, depth: 4 };
+  const next = content([
+    { kind: 'point', position: [-2, 1.5, 1], range: 7, intensity: 8, color: [1, 0.5, 0.2] },
+    { kind: 'point', position: [2, 1.5, 0], range: 7, intensity: 8, color: [0.2, 0.6, 1] },
+  ]);
+  const options: SceneOptions = {
+    volumes: [{ size, position: [0, 1.2, 0], halfSize: [6, 1.6, 6], localLights: true,
+      medium: { scattering: [0.9, 0.9, 0.9], extinction: 0.09 }, density: new Uint8Array(size.width * size.height * size.depth).fill(255) }],
+    particles: [{ name: 'steam', capacity: 16, maxEmitters: 4, life: 200, size: 1.2, color: [1, 1, 1, 0.6], blend: 'premultiplied', lit: true }],
+  };
+  const pictures = [];
+  // The first run's level before holds two lamps and walks flat; the second's holds twenty and is clustered.
+  for (const before of [2, 20]) {
+    const rig = await open(content(lamps(before)));
+    rig.engine.post.taa = false;
+    rig.engine.frame(rig.scene, rig.camera, rig.time += 16);
+    const clustered = rig.engine.stats.clustered;
+    const scene = await rig.engine.createScene(next, options);
+    rig.scene.destroy();
+    for (const x of [-4, -1, 2, 5]) scene.addEmitter('steam', { position: [x, 1.6, 1.5] }).burst(1);
+    for (let i = 0; i < 2; i++) rig.engine.frame(scene, rig.camera, rig.time += 16);
+    pictures.push({ pixels: readCanvas(rig.canvas), clustered, errors: rig.engine.stats.gpuErrors });
+    rig.close();
+  }
+  const [flat, after] = pictures;
+  const d = diffImages(after.pixels, flat.pixels, W, 0);
+  check('the level after a clustered one keeps its lamps in fog and smoke',
+    d.pixels === 0 && flat.clustered === 0 && after.clustered === 1 && flat.errors + after.errors === 0,
+    { pixels: d.pixels, maxDiff: d.maxDiff, at: d.at, flatBefore: flat.clustered, clusteredBefore: after.clustered, errors: after.errors });
+}
+
 /** Forty lamps that each reach every cell are more pairs than the index list holds: the frame walks flat. */
 async function overflow(): Promise<void> {
   // A box with lamps reads the same grid, so it walks flat with the surfaces.
@@ -267,7 +303,7 @@ async function overflow(): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  for (const run of [surfaces, orthographic, views, hooked, faded, media, overflow]) await run();
+  for (const run of [surfaces, orthographic, views, hooked, faded, media, levelChange, overflow]) await run();
   finishChecks();
   harness.ready = true;
   const tick = (): void => { harness.frame++; requestAnimationFrame(tick); };
