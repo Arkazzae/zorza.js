@@ -35,9 +35,9 @@ The solver is extended position based dynamics (Macklin, Müller and Chentanez, 
 | `add(def)` | Returns a new `Cloth`, at rest in its shape |
 | `addCapsule(a, b, radius)` | Returns a `ClothCapsule` every cloth gives way to. `a` equal to `b` makes a sphere |
 | `setWind(x, y, z)` | Changes the wind, m/s, and wakes every cloth |
-| `step(dt)` | Advances by `dt` seconds in fixed steps. Allocates nothing |
+| `step(dt)` | Advances by `dt` seconds in fixed steps. A `dt` that is not a finite number of 0 or more is ignored. Allocates nothing |
 | `fixedStep()` | Runs one step, for a game that keeps the time itself |
-| `write()` | Writes the joints of the drawn cloths, between the last two steps. Allocates nothing |
+| `write()` | Writes the joints of the drawn cloths, between the last two steps. A cloth whose object was removed is left out, from 0.9.0. Allocates nothing |
 | `wake()` | Wakes every cloth |
 | `cloths`, `timestep`, `substeps` | The cloths in the order added, and the step's settings |
 

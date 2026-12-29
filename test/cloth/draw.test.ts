@@ -97,3 +97,24 @@ test('write shows the last step of fixedStep(), and between the two steps after 
   world.write();
   assert.ok(Math.abs(scene.object.position.y - (before + 0.25 * (centre() - before))) < 1e-6);
 });
+
+test('a removed object leaves the other cloths written, and a step that is not finite is left out', () => {
+  // One stand-in scene each, so that one object can go without the other.
+  const gone = fakeScene(), kept = fakeScene(), world = createClothWorld();
+  world.add({ ...shape }).draw(gone, 0);
+  const second = world.add({ ...shape, position: [3, 0, 0] });
+  second.draw(kept, 0);
+  gone.object.remove();
+  // What the engine does with a removed object's pose.
+  gone.object.position.set = () => { throw new Error('instance: the object was removed'); };
+  const marks = kept.marks;
+  second.wake();
+  world.step(1 / 60);
+  world.write();
+  assert.ok(kept.marks > marks);
+  world.step(Infinity);
+  world.step(1 / 60);
+  world.write();
+  assert.ok(second.positions.every(Number.isFinite));
+  assert.ok(Number.isFinite(kept.object.position.x));
+});

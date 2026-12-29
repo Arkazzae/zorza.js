@@ -902,7 +902,7 @@ export class ClothWorld {
 
   /** Advances by `dt` seconds of real time in fixed steps; time past `maxStepsPerCall` steps is dropped. */
   step(dt: number): void {
-    if (!(dt >= 0)) return;
+    if (!(dt >= 0 && dt < Infinity)) return;
     const c = this.clock, h = this.timestep;
     c[0] += dt;
     for (let n = 0; c[0] >= h && n < this.maxSteps; n++) {
@@ -932,7 +932,7 @@ export class ClothWorld {
     const alpha = this.clock[2];
     for (let i = 0; i < this.cloths.length; i++) {
       const cloth = this.cloths[i], drawing = cloth.drawing;
-      if (drawing === null || ((cloth.sleeping || !cloth.active) && !drawing.stale)) continue;
+      if (drawing === null || !drawing.object.alive || ((cloth.sleeping || !cloth.active) && !drawing.stale)) continue;
       drawing.alpha[0] = cloth.sleeping ? 1 : alpha;
       drawing.writeBetween(cloth.stepStart, cloth.positions);
     }
