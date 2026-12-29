@@ -14,7 +14,7 @@ import { DEFAULT_MATERIALS } from './content-defaults.ts';
 import type { MaterialDesc, SceneContent } from '../scene-contract/content-types.ts';
 import type { FogSpace } from './fog.ts';
 import type { HookDef } from './hook-core.ts';
-import type { PairSet } from './material-pairs.ts';
+import type { Kinds } from './material-pairs.ts';
 import {
   ALPHA_BLEND, alphaClass, FEATURE_GLASS, FEATURE_IMPOSTOR, UNLIT, FEATURE_COLORS, FEATURE_LOW, FEATURE_MIRROR, FEATURE_MORPH, FEATURE_SECONDARY_UV, FEATURE_SPECULAR_SHIFT, FEATURE_STRETCH, FEATURE_TEXTURES,
   featureSpecular, geometryFeatures, materialFeatures, materialFeatures2, SPECULAR_STATES, TEX_ALL,
@@ -257,11 +257,11 @@ export function variantSpecular(variant: number): number {
  * unless the material opts out, on the twins as on the rest. A word with a bit above 11 gets its index from the
  * engine's table here, at load, so the static world and every spawn find it there; content with such a word needs
  * `fp`. `pairs` (SceneOptions.materialPairs, material-pairs.ts) gives each material the kinds it is asked for in
- * place of every kind, and takes back those it got a variant for.
+ * place of every kind.
  */
 export function forwardVariantsFor(
   content: SceneContent, fp: { readonly features: FeatureTable } | null = null, fog: FogSpace | null = null, twins?: ArrayLike<number>, glassFallback = false,
-  hookOf?: ArrayLike<number>, stretchMaterials?: Uint8Array, pairs?: PairSet,
+  hookOf?: ArrayLike<number>, stretchMaterials?: Uint8Array, pairs?: Kinds,
 ): Set<number> {
   // The geometry's half of the word with the layout in bit 0, which no geometry feature uses (bit 0 is TEX_BASE).
   const kinds = new Set<number>();
@@ -277,7 +277,7 @@ export function forwardVariantsFor(
   const out = new Set<number>();
   for (const [i, m] of (content.materials ?? DEFAULT_MATERIALS).entries()) {
     const features = materialFeatures(m, fog, glassFallback), word2 = materialFeatures2(m), hook = hookOf?.[i] ?? 0;
-    for (const k of pairs ? pairs.used.get(i) ?? [] : kinds) {
+    for (const k of pairs ? pairs.get(i) ?? [] : kinds) {
       if (stretchMaterials && (k & FEATURE_STRETCH) && !(stretchMaterials[i] & (k & FEATURE_MIRROR ? 2 : 1))) continue;
       // An impostor draws on impostor quads only (impostor-checks.ts), and its text replaces the vertex entry of a plain one.
       if ((features & FEATURE_IMPOSTOR) !== 0 && (k & (FEATURE_MORPH | FEATURE_SECONDARY_UV | LAYOUT_SKINNED)) !== 0) continue;
@@ -288,14 +288,12 @@ export function forwardVariantsFor(
         if (fp === null) fail('forwardVariantsFor: content with hooked materials needs the forward pipelines');
         if ((word & FEATURE_MORPH) !== 0 || (m.shader !== undefined && (word & FEATURE_STRETCH) !== 0) || ((word & FEATURE_SECONDARY_UV) !== 0 && m.secondaryUv?.length)) continue;
         out.add(variantOf(customIndex(fp.features, hook, word & ~FEATURE_SECONDARY_UV, `material ${i} (${m.name})`, word2), k & 1, alphaClass(m, glassFallback), m.doubleSided ? 1 : 0));
-        pairs?.add(i, k);
         continue;
       }
       const index = isOwnIndex(word, word2) ? word
         : fp !== null ? featureIndex(fp.features, word, `material ${i} (${m.name})`, word2)
           : fail('forwardVariantsFor: content with morph targets, fog, additive materials, glass or stretch twins needs the forward pipelines');
       out.add(variantOf(index, k & 1, alphaClass(m, glassFallback), m.doubleSided ? 1 : 0));
-      pairs?.add(i, k);
     }
   }
   return out;

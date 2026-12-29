@@ -450,7 +450,7 @@ export async function buildGlScene(
   tools?.streams.checkHookTextureBudget(content.materials, hookOf, host.programs.hooks.list, gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS),
     m => fragmentSamplers(optionsOf(materialFeatures(m, fog?.space ?? null, glassFallback), 0, 0, environment.ggx, 0, materialFeatures2(m))));
   const pairs = opts.materialPairs !== undefined && opts.materialPairs !== 'all' ? new (await import('../material-pairs.ts')).Pairs(opts.materialPairs, content, twins) : undefined;
-  const variants = [...forwardVariantsFor(content, host, fog?.space ?? null, twins, glassFallback, hookOf, stretchMaterials, pairs)];
+  const variants = [...forwardVariantsFor(content, host, fog?.space ?? null, twins, glassFallback, hookOf, stretchMaterials, pairs?.used)];
   const roughGlass = glassFallback ? null : roughGlassOf(content);
   const volumeMode = opts.volumes && !glassFallback && fog?.space !== 'srgb'
     ? (await import('./volume-pass.ts')).glVolumeMode(host, content.materials, opts, hookOf, environment.ggx) : 0;

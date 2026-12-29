@@ -858,7 +858,7 @@ async function buildRenderScene(
   tools?.streams.checkHookTextureBudget(content.materials, hookOf, r.forward.hooks.list, device.limits.maxSampledTexturesPerShaderStage ?? 16,
     tools.streams.gpuStockTextures(FRAME_GROUP, MATERIAL_GROUP, SPECULAR_TEXTURES, CLEARCOAT_TEXTURES, fogSpace, glassFallback, (volumeMode & FRAME_VOLUME_FADE) !== 0));
   const pairs = opts.materialPairs !== undefined && opts.materialPairs !== 'all' ? new (await import('./material-pairs.ts')).Pairs(opts.materialPairs, content, twins) : undefined;
-  const variants = forwardVariantsFor(content, r.forward, fogSpace, twins, glassFallback, hookOf, stretchMaterials, pairs);
+  const variants = forwardVariantsFor(content, r.forward, fogSpace, twins, glassFallback, hookOf, stretchMaterials, pairs?.used);
   // Meshes with morph targets add the morph group 2 layout and the morph depth pipelines (made once, by the
   // first such scene); content without them creates nothing more.
   const morphed = content.meshes.some(m => m.morph !== undefined);
