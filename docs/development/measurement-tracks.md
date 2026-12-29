@@ -168,3 +168,24 @@ The upscaler does not work on a multisampled engine (its reason is `multisampled
 ## Later gain: merged tiles that meet
 
 Static merging quantises positions again over the bounds of each chunk, so tiles that share their `ranges` meet only with `merge: false`, at a draw each ([recipe](../guides/custom-meshes.md#tiles-that-meet)). Merging on one lattice for the whole scene would let merged tiles meet. It is not built: it changes the encoding of every merged mesh.
+
+## WebGL 2 against WebGPU in the main pass, 2026-12-29
+
+A floor and 2,000 crates at 3840 × 2160, tier `high`, RTX 4070 SUPER. GPU time p50 in milliseconds, the range of two runs or more. The page is a scene of its own, not a game's.
+
+```sh
+node tools/build.ts && node tools/shot.ts --page examples/light-cost/index.html --url-params "backend=webgl2&lamps=64"
+```
+
+Set `backend` to `webgpu` for the other side, and add one of `lamps=64`, `lamps=64&flat=1`, `sun=1`, `tex=1` or `hook=1`.
+
+| Case | WebGL 2 | WebGPU |
+| --- | --- | --- |
+| Base | 0.86–0.91 | 0.49 |
+| 64 lamps | 2.08–2.14 | 0.92, with one run of 3.28 |
+| 64 lamps, no light clusters | as above | 1.72 |
+| Sun with shadows | 0.87–0.93 | 0.62 |
+| Three material textures | 1.13–1.21 | 0.53 |
+| Surface hook with 8 samples | 1.69–1.77 | 1.34–1.53 |
+
+The light list is the dearest part on WebGL 2, which walks every light in each fragment. Without clusters WebGPU pays the same, so ANGLE is not the cause.
