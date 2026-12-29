@@ -377,3 +377,19 @@ test('on tier low the maps\' size takes no memory, on either backend', async () 
     } finally { engine.destroy(); fake?.restore(); }
   }
 });
+
+test('shadowPoint and shadowLights refuse what they cannot be, naming it', async () => {
+  const r = await rig();
+  try {
+    const { scene, camera } = await populate(r.engine);
+    const layer = await createFirstPersonLayer(scene, { visibility: 2, fovY: 0.8, shadows: {} });
+    for (const [bad, named] of [[[], '[]'], [[Number.NaN, 0, 0], '[NaN, 0, 0]'], [[0, 0], '[0, 0]']] as const) {
+      assert.throws(() => { layer.shadowPoint = bad; }, (error: Error) => error.message.includes(`not ${named}`));
+    }
+    assert.throws(() => { layer.shadowLights = [undefined as never]; }, /shadowLights\[0\] is undefined/);
+    assert.throws(() => { layer.shadowLights = 'sun' as never; }, /not sun/);
+    layer.shadowPoint = [0, 0, -1];
+    layer.shadowLights = [null, scene.lights.near];
+    r.engine.frame(scene, camera, (time += 16));
+  } finally { r.close(); }
+});

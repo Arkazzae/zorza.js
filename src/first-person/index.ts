@@ -92,6 +92,16 @@ function checkFov(fovY: number): void {
   if (!(fovY > 0 && fovY < Math.PI)) fail(`createFirstPersonLayer: fovY must be over 0 and under π radians, not ${String(fovY)}`);
 }
 
+/** `shadowLights` as given: an array of lights and nulls. */
+function checkLights(value: unknown): void {
+  if (!Array.isArray(value)) fail(`first-person layer: shadowLights is an array of lights and nulls, or null, not ${String(value)}`);
+  // Not `every`, which passes over a hole.
+  for (let i = 0; i < value.length; i++) {
+    const light: unknown = value[i];
+    if (light !== null && !(typeof light === 'object' && '_list' in light)) fail(`first-person layer: shadowLights[${i}] is ${String(light)}, not a light or null`);
+  }
+}
+
 /**
  * Makes the instances of the given visibility bits a first-person layer of the scene: a canvas frame or view of a
  * perspective camera whose mask holds them draws them over the world with `fovY` and `near` of their own. A scene may
@@ -183,13 +193,19 @@ export async function createFirstPersonLayer(scene: Scene, options: FirstPersonO
       return (choices?.named ?? null) as readonly (Light | null)[] | null;
     },
     set shadowLights(value: readonly (Light | null)[] | null) {
-      own('shadowLights').named = value;
+      const choice = own('shadowLights');
+      if (value !== null) checkLights(value);
+      choice.named = value;
     },
     get shadowPoint() {
       return choices?.point ?? null;
     },
     set shadowPoint(value: ArrayLike<number> | null) {
-      own('shadowPoint').point = value;
+      const choice = own('shadowPoint');
+      if (value !== null && !(value.length === 3 && Number.isFinite(value[0]) && Number.isFinite(value[1]) && Number.isFinite(value[2]))) {
+        fail(`first-person layer: shadowPoint is three finite numbers or null, not [${Array.from(value).join(', ')}]`);
+      }
+      choice.point = value;
     },
     toWorld(out, point, camera) {
       layerToWorld(out, point, camera, state.fovY);

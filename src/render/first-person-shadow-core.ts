@@ -308,7 +308,8 @@ export class LayerShadowState {
     this.wantedCount = 0;
     for (let k = 0; k < named.length && this.wantedCount < this.lamps.length; k++) {
       const light = named[k];
-      if (light === null || light._list !== lights || !light.alive) continue;
+      // The game may rewrite the array's entries after it was checked: one that is no light takes no map.
+      if (!light || light._list !== lights || !light.alive) continue;
       const i = light.index;
       if (holds(lights, layers, i) && !this.isWanted(i) && this.reaches(lights, i)) this.wanted[this.wantedCount++] = i;
     }
