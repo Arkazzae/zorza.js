@@ -34,14 +34,14 @@ const ALL_PLANES = 31;
  * the flat loop's, which reads its items in order (bench/culling: the two meet at about a third).
  */
 const GROUP_SHARE = 0.25;
-/** Node and plane-mask pairs: a median-split tree is at most 32 deep, with one sibling waiting per level. */
+/** Node and plane-mask pairs: with no side under a quarter a tree is at most 50 deep, one sibling waiting per level. */
 const STACK = 128;
 
 const signF = SIGN_F, signI = SIGN_I, HI = SIGN_HI;
 
 /** A binary tree in preorder: node n's left child is n + 1, its right child right[n], and its entries [first, end). */
 interface Nodes {
-  count: number;
+  readonly count: number;
   readonly box: Float32Array;
   readonly first: Int32Array;
   readonly end: Int32Array;
@@ -49,60 +49,135 @@ interface Nodes {
   readonly parent: Int32Array;
 }
 
-/** Reorders ids[lo, hi) so that the entry at k has the k-th smallest key (quickselect, Hoare 1961). */
-function select(ids: Int32Array, keys: Float64Array, lo: number, hi: number, k: number): void {
-  let a = lo, b = hi - 1;
-  while (b > a) {
-    const pivot = keys[ids[(a + b) >> 1]];
-    let i = a, j = b;
-    while (i <= j) {
-      while (keys[ids[i]] < pivot) i++;
-      while (keys[ids[j]] > pivot) j--;
-      if (i <= j) { const t = ids[i]; ids[i] = ids[j]; ids[j] = t; i++; j--; }
-    }
-    if (k <= j) b = j; else if (k >= i) a = i; else return;
-  }
+/** What a sort along the curve works in: keys beside ids, the other half of each radix pass and its counts. */
+interface Scratch {
+  readonly keys: Uint32Array;
+  readonly keys2: Uint32Array;
+  readonly ids2: Int32Array;
+  readonly counts: Int32Array;
+}
+
+/** The ten low bits of v with two zeros after each: one axis of a 30-bit Morton key. */
+function spread(v: number): number {
+  v = (v | (v << 16)) & 0x030000ff;
+  v = (v | (v << 8)) & 0x0300f00f;
+  v = (v | (v << 4)) & 0x030c30c3;
+  return (v | (v << 2)) & 0x09249249;
 }
 
 /**
- * A median-split tree over ids[0, n), whose boxes are boxes[id * stride ..] (min xyz, max xyz; stride 3: points, min and
- * max alike). Reorders ids so that every node's entries are contiguous. `keys` is scratch of one double per id value.
+ * Orders ids[lo, hi) along the Z-order curve of their box centres (Morton 1966) and leaves their keys in s.keys[lo, hi).
+ * The grid is 1024 cells of the widest extent on every axis, so a flat world is not cut across its height. Entries with
+ * one centre in common keep their places and keys.
  */
-function buildNodes(ids: Int32Array, n: number, boxes: Float32Array, stride: 3 | 6, leaf: number, keys: Float64Array): Nodes {
-  const max = Math.max(1, 2 * Math.ceil(n / Math.max(1, leaf >> 1)));
-  const nodes: Nodes = {
-    count: 0, box: new Float32Array(max * 6), first: new Int32Array(max), end: new Int32Array(max), right: new Int32Array(max), parent: new Int32Array(max),
-  };
-  const hiAt = stride - 3;
-  const centres = [new Float64Array(keys.length), new Float64Array(keys.length), new Float64Array(keys.length)];
-  for (let i = 0; i < n; i++) {
-    const id = ids[i];
-    for (let k = 0; k < 3; k++) centres[k][id] = boxes[id * stride + k] + boxes[id * stride + hiAt + k];
+function zOrder(ids: Int32Array, boxes: Float32Array, stride: number, hiAt: number, lo: number, hi: number, s: Scratch): void {
+  let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+  for (let i = lo; i < hi; i++) {
+    const o = ids[i] * stride, x = boxes[o] + boxes[o + hiAt], y = boxes[o + 1] + boxes[o + hiAt + 1], z = boxes[o + 2] + boxes[o + hiAt + 2];
+    if (x < x0) x0 = x;
+    if (x > x1) x1 = x;
+    if (y < y0) y0 = y;
+    if (y > y1) y1 = y;
+    if (z < z0) z0 = z;
+    if (z > z1) z1 = z;
   }
-  const split = (lo: number, hi: number, parent: number): void => {
-    const node = nodes.count++, o = node * 6;
-    nodes.first[node] = lo; nodes.end[node] = hi; nodes.parent[node] = parent; nodes.right[node] = -1;
-    let axis = 0, widest = -1;
-    for (let k = 0; k < 3; k++) {
-      let min = Infinity, top = -Infinity, cmin = Infinity, cmax = -Infinity;
-      for (let i = lo; i < hi; i++) {
-        const id = ids[i], a = boxes[id * stride + k], b = boxes[id * stride + hiAt + k], c = centres[k][id];
-        if (a < min) min = a;
-        if (b > top) top = b;
-        if (c < cmin) cmin = c;
-        if (c > cmax) cmax = c;
-      }
-      nodes.box[o + k] = min; nodes.box[o + 3 + k] = top;
-      if (cmax - cmin > widest) { widest = cmax - cmin; axis = k; }
+  const extent = Math.max(x1 - x0, y1 - y0, z1 - z0);
+  if (!(extent > 0)) return;
+  const scale = 1023 / extent, counts = s.counts;
+  let from = s.keys, to = s.keys2, a = ids, b = s.ids2;
+  for (let i = lo; i < hi; i++) {
+    const o = ids[i] * stride;
+    from[i] = spread((boxes[o] + boxes[o + hiAt] - x0) * scale)
+      | (spread((boxes[o + 1] + boxes[o + hiAt + 1] - y0) * scale) << 1)
+      | (spread((boxes[o + 2] + boxes[o + hiAt + 2] - z0) * scale) << 2);
+  }
+  // Least significant digit first, three passes of ten bits.
+  for (let shift = 0; shift < 30; shift += 10) {
+    counts.fill(0);
+    for (let i = lo; i < hi; i++) counts[(from[i] >>> shift) & 1023]++;
+    for (let d = 0, at = lo; d < 1024; d++) { const n = counts[d]; counts[d] = at; at += n; }
+    for (let i = lo; i < hi; i++) {
+      const key = from[i], at = counts[(key >>> shift) & 1023]++;
+      to[at] = key;
+      b[at] = a[i];
     }
+    const k = from; from = to; to = k;
+    const t = a; a = b; b = t;
+  }
+  // Three passes end in the scratch half.
+  for (let i = lo; i < hi; i++) { ids[i] = a[i]; s.keys[i] = from[i]; }
+}
+
+/**
+ * Where to cut the ordered range [lo, hi): where the highest key bit that differs in it changes, which is a plane through
+ * the grid, so the two halves do not overlap; in the middle when that would leave a side less than a quarter.
+ */
+function cut(keys: Uint32Array, lo: number, hi: number): number {
+  const diff = keys[lo] ^ keys[hi - 1], mid = (lo + hi) >> 1;
+  if (diff === 0) return mid;
+  const bit = 1 << (31 - Math.clz32(diff));
+  let a = lo, b = hi - 1;
+  while (a < b) {
+    const m = (a + b) >> 1;
+    if ((keys[m] & bit) !== 0) b = m; else a = m + 1;
+  }
+  const quarter = (hi - lo) >> 2;
+  return a >= lo + quarter && a <= hi - quarter ? a : mid;
+}
+
+/**
+ * A tree over ids[0, n), whose boxes are boxes[id * stride ..] (min xyz, max xyz when stride is 6; else a point, min and
+ * max alike). Reorders ids along a space-filling curve and cuts each node's range in two (cut), so that every node's
+ * entries are contiguous; boxes are then filled from the leaves up. `leaf` is at least 4.
+ */
+function buildNodes(ids: Int32Array, n: number, boxes: Float32Array, stride: number, leaf: number): Nodes {
+  // A cut leaves no side under a quarter, so a leaf holds at least leaf >> 2 entries.
+  const max = Math.max(1, 2 * Math.ceil(n / (leaf >> 2)));
+  const first = new Int32Array(max), end = new Int32Array(max), right = new Int32Array(max), parent = new Int32Array(max);
+  const hiAt = stride === 6 ? 3 : 0;
+  const s: Scratch = { keys: new Uint32Array(n), keys2: new Uint32Array(n), ids2: new Int32Array(n), counts: new Int32Array(1024) };
+  let count = 0;
+  const split = (lo: number, hi: number, up: number): void => {
+    const node = count++;
+    first[node] = lo; end[node] = hi; parent[node] = up; right[node] = -1;
     if (hi - lo <= leaf) return;
-    const mid = (lo + hi) >> 1;
-    select(ids, centres[axis], lo, hi, mid);
-    split(lo, mid, node);
-    nodes.right[node] = nodes.count;
-    split(mid, hi, node);
+    // One cell holds the whole range (a far outlier stretched the grid): order it over its own extent. Only this node's
+    // descendants read these keys.
+    if (s.keys[lo] === s.keys[hi - 1]) zOrder(ids, boxes, stride, hiAt, lo, hi, s);
+    const at = cut(s.keys, lo, hi);
+    split(lo, at, node);
+    right[node] = count;
+    split(at, hi, node);
   };
-  if (n > 0) split(0, n, -1);
+  if (n > 0) {
+    zOrder(ids, boxes, stride, hiAt, 0, n, s);
+    split(0, n, -1);
+  }
+  const nodes: Nodes = {
+    count, box: new Float32Array(count * 6), first: first.slice(0, count), end: end.slice(0, count), right: right.slice(0, count), parent: parent.slice(0, count),
+  };
+  // Preorder puts children after their parent: backwards, both are done before it.
+  const box = nodes.box;
+  for (let node = count - 1; node >= 0; node--) {
+    const o = node * 6;
+    if (right[node] >= 0) {
+      const l = o + 6, r = right[node] * 6;
+      for (let k = 0; k < 3; k++) {
+        box[o + k] = Math.min(box[l + k], box[r + k]);
+        box[o + 3 + k] = Math.max(box[l + 3 + k], box[r + 3 + k]);
+      }
+      continue;
+    }
+    for (let k = 0; k < 3; k++) {
+      let min = Infinity, top = -Infinity;
+      for (let i = first[node]; i < end[node]; i++) {
+        const at = ids[i] * stride + k, lo = boxes[at], hi = boxes[at + hiAt];
+        if (lo < min) min = lo;
+        if (hi > top) top = hi;
+      }
+      box[o + k] = min; box[o + 3 + k] = top;
+    }
+  }
   return nodes;
 }
 
@@ -138,7 +213,7 @@ function collect(bits: Uint32Array, words: number, out: Int32Array): number {
 export class ChunkTree {
   private count = 0;
   private ids = new Int32Array(0);
-  private nodes: Nodes = buildNodes(new Int32Array(0), 0, new Float32Array(0), 6, CHUNK_LEAF, new Float64Array(0));
+  private nodes: Nodes = buildNodes(new Int32Array(0), 0, new Float32Array(0), 6, CHUNK_LEAF);
   /** Per chunk: its leaf, or -1 when it is tested alone. */
   private leafOf = new Int32Array(0);
   /** Per chunk: 1 when it is in `loose`. */
@@ -171,7 +246,7 @@ export class ChunkTree {
     for (let c = 0; c < count; c++) {
       if (solid(boxes, c)) this.ids[n++] = c; else this.addLoose(c);
     }
-    this.nodes = buildNodes(this.ids, n, boxes, 6, CHUNK_LEAF, new Float64Array(count));
+    this.nodes = buildNodes(this.ids, n, boxes, 6, CHUNK_LEAF);
     let area = 0;
     for (let node = 0; node < this.nodes.count; node++) {
       area += halfArea(this.nodes.box, node);
@@ -355,7 +430,7 @@ export class InstanceGroups {
     this.looseCount = 0;
     this.waiting = 0;
     this.memberItems = 0;
-    const ids = new Int32Array(set.count), points = new Float32Array(set.count * 3);
+    const ids = new Int32Array(set.count);
     let n = 0;
     for (let h = 1; h < set.count; h++) {
       const o = h * TRANSFORM_FLOATS, r = set.cullRadius[h] * tr[o + 3];
@@ -364,7 +439,6 @@ export class InstanceGroups {
         continue;
       }
       ids[n++] = h;
-      points[h * 3] = tr[o]; points[h * 3 + 1] = tr[o + 1]; points[h * 3 + 2] = tr[o + 2];
       this.grouped[h] = 1;
       this.built[h * 4] = tr[o]; this.built[h * 4 + 1] = tr[o + 1]; this.built[h * 4 + 2] = tr[o + 2]; this.built[h * 4 + 3] = r;
       let it = set.firstItem[h], items = 0;
@@ -375,7 +449,7 @@ export class InstanceGroups {
     this.seen = Math.max(1, set.count);
     this.members = n;
     this.ids = ids.subarray(0, n);
-    const nodes = buildNodes(this.ids, n, points, 3, GROUP_LEAF, new Float64Array(set.count));
+    const nodes = buildNodes(this.ids, n, tr, TRANSFORM_FLOATS, GROUP_LEAF);
     this.nodes = nodes;
     for (let i = 0; i < n; i++) this.at[this.ids[i]] = i;
     this.rmax = new Float64Array(nodes.count);

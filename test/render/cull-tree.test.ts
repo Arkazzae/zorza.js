@@ -270,3 +270,34 @@ test('instance groups: conservative for displacement, mirrors and stretched scal
     assert.deepEqual(snapshot(tree.set), snapshot(flat.set), `view ${v}`);
   }
 });
+
+test('instance groups: coincident statics and a far outlier give the flat lists, and the rest is still grouped by place', () => {
+  const flat = makeSet(), tree = makeSet();
+  for (const s of [flat, tree]) {
+    const random = rng(21);
+    const put = (x: number, y: number, z: number): void => {
+      const slot = spawnDynamic(s.set, s.arena, s.materials, 0);
+      s.set.staticSlot[slot] = 1;
+      writeTransform(s.set.transforms, slot, x, y, z, 0, 0, 0, 1, 1);
+      markDirty(s.set, slot);
+    };
+    // One instance a million units out puts all the others into one cell of the first grid.
+    put(1e6, 0, 0);
+    for (let i = 0; i < 200; i++) put(10, 0, 10);
+    for (let i = 0; i < 3000; i++) put((random() - 0.5) * 400, 0, (random() - 0.5) * 400);
+  }
+  tree.set.groups = new InstanceGroups(tree.set);
+  const near = createCamera(0.5);
+  lookAt(near, 150, 2, 150, 200, 2, 200);
+  updateCamera(near, 1);
+  // Grouped by place, a narrow view of one corner rejects nearly all of the field and goes through the groups.
+  assert.equal(tree.set.groups.takes(tree.set, near.planes), true);
+  tree.set.groups.share = 1;
+  const cameras = rng(4);
+  for (let v = 0; v < 60; v++) {
+    const c = v === 0 ? near : camera(cameras, 400);
+    prepareDynamic(flat.set, flat.arena, c.planes, 0, 0, 0);
+    prepareDynamic(tree.set, tree.arena, c.planes, 0, 0, 0);
+    assert.deepEqual(snapshot(tree.set), snapshot(flat.set), `view ${v}`);
+  }
+});
