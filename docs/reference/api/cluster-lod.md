@@ -99,7 +99,7 @@ A group is split only when the pages of all its replacements are resident and ev
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `budgetBytes` | required | Hierarchy, slot pool and pages being read. `open` names the smallest that works |
+| `budgetBytes` | required | Hierarchy, slot pool and pages being read. `open` refuses a smaller one and names what it needs |
 | `maxInFlight` | 4 | Pages being read or waiting for upload, 1 to 64 |
 | `uploadBytesPerFrame` | 512 KiB | Most vertex and index bytes one `update()` makes resident; at least one slot. The first frame of a scene writes every resident slot, past this cap |
 | `signal` | none | Aborts `open` |
