@@ -91,6 +91,20 @@ node bench/tracks/run.ts --mode occlusion --track city100k [--variant hooks|edit
 
 With `--control 1` no pixel differs in colour either. With the culling on, some do, at bit-identical depth, so surfaces at exactly equal depth are the likely cause. The `mirror` run's comparison with the reference image does not count: it reports the same holes with and without the culling.
 
+### What the culling costs
+
+Medians of five pairs of runs on an otherwise idle machine, in alternating order, at 1920 × 1080 with the [clock held](#the-cards-clock). WebGPU on an RTX 4070 SUPER, GPU and CPU time of a whole frame. The change is the median of the pairs, with their range.
+
+| Track | GPU without, with | Change | GPU p95 | CPU | Buffers |
+| --- | --- | --- | --- | --- | --- |
+| `city100k` | 0.434, 0.389 ms | −10.6% (−11.4 to −9.7) | 0.458, 0.407 ms | 0.9, 0.6 ms | 15.0, 22.1 MB |
+| `interior` | 0.474, 0.527 ms | +11.4% (+10.1 to +11.9) | 0.510, 0.565 ms | 0.6, 0.7 ms | 0.9, 3.9 MB |
+| `openfield` | 0.405, 0.405 ms | +0.5% (−1.0 to +1.0) | 0.441, 0.446 ms | 0.7, 0.7 ms | 3.1, 6.8 MB |
+
+The [plan](plan-0.9.0.md#proposed-acceptance-criteria) asks for 30% less GPU time on the two occluded tracks and at most 3% more on the open one. Only the open track meets it, where the culling rests. **Decided:** the culling stays a choice that a game makes for its own scene.
+
+### Edits under the culling
+
 CPU time of one engine frame, on a shared machine with a 0.1 ms clock, so preliminary. Taken from `--variant edits`, as the first frame after a commit with the culling minus without:
 
 | Commit, with 64 edited chunks standing | city100k | interior |
