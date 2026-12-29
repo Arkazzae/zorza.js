@@ -325,10 +325,9 @@ async function wallMirror(engine: Engine, canvas: HTMLCanvasElement, tier: Tier)
   check(`${label}: the effects show`, shows.pixels > W * H / 50, { ...shows });
   const hidden = diffImages(reference, await shot(true, false, effects()), W);
   check(`${label}: without clip the blocks behind hide the view`, hidden.pixels > W * H / 8, { ...hidden });
-  // Two steps are the tilted projection's rounding, as above. With multisampling, silhouettes differ by more in a few
-  // hundred pixels: the unclipped view places sample 0's depth at the pixel's centre, the clipped one at the sample.
+  // Two steps are the tilted projection's rounding, as above; a handful of pixels on silhouettes differ by more.
   const d = diffImages(reference, await shot(true, true, effects()), W, 2);
-  check(`${label}: clipped as unclipped without the blocks`, d.pixels < W * H / 200, { ...d });
+  check(`${label}: clipped as unclipped without the blocks`, d.pixels < 32, { ...d });
 }
 
 async function run(tier: Tier): Promise<void> {

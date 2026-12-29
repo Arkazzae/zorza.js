@@ -74,7 +74,7 @@ test('the screen effects measure a clipped view as the plain one, at the place e
     assert.ok(trace.includes('let surfaceZ = distanceAt(vec2f(q) + depthPlace(), found);'));
     assert.ok(trace.includes('distanceAt(m.xy, m.z) > distanceAt(floor(m.xy) + depthPlace(), md)'));
     assert.ok(trace.includes('if (frame.proj[2][2] < 0.0 && behind < 0.0) { reach = min(reach,'));
-    const place = ms ? 'select(vec2f(0.5), vec2f(0.375, 0.125), frame.proj[2][2] < 0.0)' : 'vec2f(0.5)';
+    const place = ms ? 'vec2f(0.375, 0.125)' : 'vec2f(0.5)';
     for (const text of [occlusion, blurWgsl(texts(ms)), trace, compositeWgsl(texts(ms), 'take', true, true)]) {
       assert.ok(text.includes(`fn depthPlace() -> vec2f { return ${place}; }`));
       assert.doesNotMatch(text, /vec2f\([pq]\) \+ 0\.5/);
@@ -118,7 +118,7 @@ test('the screen effects measure a clipped view as the plain one, at the place e
   };
 
   for (const texel of [[300, 500], [640, 420], [1000, 600]]) {
-    // Sample 0 of a clipped multisampled view, and the pixel's centre.
+    // Sample 0 of a multisampled view, and the pixel's centre.
     for (const place of [[0.375, 0.125], [0.5, 0.5]]) {
       const at = [texel[0] + place[0], texel[1] + place[1]];
       const read = [0, 1].map(m => floor(m, at));

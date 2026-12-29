@@ -360,13 +360,18 @@ async function everything(tier: 'low' | 'high'): Promise<void> {
   const withAll = full.run();
   const bytes = rig.engine.stats.targetBytes;
   show(without, `${tier} crowd`); show(withAll, `${tier} crowd with both`);
-  // The foot of the wall: it is rough, so occlusion alone changes it, while the mirror floor beside it also takes the
-  // wall's reflection, which the probe boxes make brighter than the environment's.
+  // The foot of the wall: the wall is rough, so only occlusion changes it, but the mirror floor beside it also takes the
+  // wall's reflection, which the probe boxes make brighter than the environment's. What occlusion darkens there is
+  // therefore counted from the picture with reflections alone, not from the one without effects.
   const corner = pixelOf(rig.camera, [1.6, 0.05, -2]), sky = pixelOf(rig.camera, [3.2, 3.4, -2]);
   const skyMoved = Math.max(...rgb(withAll, sky).map((v, i) => Math.abs(v - rgb(without, sky)[i])));
   harness.stats[`${tier} sky`] = `${rgb(without, sky).join()} / ${rgb(withAll, sky).join()}`;
-  named('with glass, blending, coverage, lines, particles, a volume and a background', skyMoved <= 1 && around(without, corner) - around(withAll, corner) > 8
-    && diffImages(without, withAll, width, 2).pixels > 200 && clean(rig.engine), { skyMoved, corner: around(without, corner) - around(withAll, corner), ...problems() });
+  const mirrorOnly = await open(false, screenReflections());
+  const lit = around(mirrorOnly.run(), corner);
+  mirrorOnly.scene.destroy();
+  harness.stats[`${tier} corner`] = { without: around(without, corner), reflections: lit, both: around(withAll, corner) };
+  named('with glass, blending, coverage, lines, particles, a volume and a background', skyMoved <= 1 && lit - around(withAll, corner) > 8
+    && diffImages(without, withAll, width, 2).pixels > 200 && clean(rig.engine), { skyMoved, corner: lit - around(withAll, corner), ...problems() });
   // The mark is rough: the mirror floor under it reflects nothing there, with the effects as without them.
   const mark = pixelOf(rig.camera, [0.7, 0, 1.4]), painted = rgb(withAll, mark), drawn = rgb(without, mark);
   named('a decal made after load draws under the effects', painted[0] - painted[2] > 60 && Math.max(...painted.map((v, i) => Math.abs(v - drawn[i]))) <= 6 && clean(rig.engine), { painted: painted.join(), drawn: drawn.join(), ...problems() });
@@ -389,7 +394,7 @@ async function everything(tier: 'low' | 'high'): Promise<void> {
   lookAt(rig.camera, 0, 2.2, 4.2, 0, 0.4, -0.5);
   rig.engine.cut();
   const after = cut.run(1);
-  const corners = around(without, corner) - around(after, corner);
+  const corners = lit - around(after, corner);
   named('the first frame after a camera cut is complete', corners > 8 && clean(rig.engine), { corner: corners });
   cut.scene.destroy();
 
@@ -417,12 +422,10 @@ async function everything(tier: 'low' | 'high'): Promise<void> {
   rig.engine.post.renderScale = 0.67;
   const up = scaled.run(16);
   show(up, `${tier} upscaled`);
-  const upCorner = around(without, corner) - around(up, corner);
+  const upCorner = lit - around(up, corner);
   // Tier high draws with multisampling, which the upscaler names as its reason to stay out; tier low has none.
   const expected = rig.engine.stats.msaa > 1 ? !scaled.upscaler!.active : scaled.upscaler!.active;
-  // The mirror floor at the wall's foot reflects the wall, which is brighter than the environment it replaces: the
-  // occlusion shows through by a few luma steps at the lower size.
-  named('under the upscaler below full scale', expected && upCorner > 4 && upCorner < 40 && clean(rig.engine), { active: scaled.upscaler!.active, reason: scaled.upscaler!.reason, corner: upCorner, ...problems() });
+  named('under the upscaler below full scale', expected && upCorner > 8 && upCorner < 40 && clean(rig.engine), { active: scaled.upscaler!.active, reason: scaled.upscaler!.reason, corner: upCorner, ...problems() });
   scaled.scene.destroy();
   rig.engine.destroy(); rig.canvas.remove();
 }
