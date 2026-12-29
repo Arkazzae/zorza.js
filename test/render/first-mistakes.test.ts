@@ -93,10 +93,10 @@ test('a three.js or engine name from another place is answered with where it liv
 test('a name near none of the known ones gets no guess', async () => {
   const engine = await start();
   for (const name of ['wireframe', 'visible', 'toneMapped', 'envMap', 'flatShading']) {
-    await assert.rejects(engine.createScene(content({ [name]: 0 })), (e: Error) => e.message.includes(`unknown field ${name}; docs/reference/api/materials.md lists the fields`) && !e.message.includes('did you mean'));
+    await assert.rejects(engine.createScene(content({ [name]: 0 })), (e: Error) => e.message.includes(`unknown field ${name}; https://github.com/Arkazzae/zorza.js/blob/main/docs/reference/api/materials.md lists the fields`) && !e.message.includes('did you mean'));
   }
   await assert.rejects(createEngine(glCanvas(), { wireframe: true } as never), /unknown option wireframe; the options are backend, tier, knobs,/);
-  await assert.rejects(engine.createScene(content(), { wireframe: true } as never), /unknown option wireframe; docs\/reference\/api\/scene-options\.md lists the options/);
+  await assert.rejects(engine.createScene(content(), { wireframe: true } as never), /unknown option wireframe; https:\/\/github\.com\/Arkazzae\/zorza\.js\/blob\/main\/docs\/reference\/api\/scene-options\.md lists the options/);
   engine.destroy();
 });
 
