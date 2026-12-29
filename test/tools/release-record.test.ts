@@ -7,6 +7,7 @@ import {
   backendResult, ceilingBytes, exampleLines, measuredBytes, openTables, parseLedger, renderRecord, runFacts, startupLines,
   verdict, type PageOutcome,
 } from '../../tools/release-record.ts';
+import { planGpuPass } from '../../tools/gpu-pass-cases.ts';
 
 const LEDGER = `
 | Item | Priority | State | Proof or gap |
@@ -29,7 +30,8 @@ const LEDGER = `
 | done | not a row |
 `;
 const page = 'examples/menu-check/index.html';
-const outcome = (backend: string, ok: boolean): PageOutcome => ({ page, backend, ok, params: '' });
+// The parameters are those gpu-pass.ts writes into its summary for the page's runs.
+const outcome = (backend: string, ok: boolean): PageOutcome => ({ page, backend, ok, params: planGpuPass(['menu-check']).find(r => r.backend === backend)!.params });
 
 test('the rows are read with their tests and pages', () => {
   const rows = parseLedger(LEDGER);

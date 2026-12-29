@@ -21,9 +21,11 @@ import { dirname, join, posix, resolve } from 'node:path';
 import { run } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { GPU_CASES } from './gpu-pass-cases.ts';
+import { planGpuPass } from './gpu-pass-cases.ts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+/** The runs of a full GPU pass, with each run's parameters as its outcome holds them. */
+const RUNS = planGpuPass();
 const LEDGER = 'docs/development/status-0.9.0.md';
 const RECORD = 'docs/development/release-record-0.9.0.md';
 const QUIET_BEGIN = '<!-- quiet-machine begin -->', QUIET_END = '<!-- quiet-machine end -->';
@@ -105,10 +107,10 @@ export function openTables(text: string): string[] {
 /** What a backend's fixtures say about a row: the pages that run on it, and the tests, which cover both. */
 export function backendResult(row: Row, backend: 'webgpu' | 'webgl2', outcomes: readonly PageOutcome[],
   tests: ReadonlyMap<string, boolean>): Result {
-  const cases = GPU_CASES.filter(c => row.pages.includes(posix.dirname(c.page)) && (c.backend === backend || c.backend === 'both' || c.backend === 'auto'));
+  const runs = RUNS.filter(r => row.pages.includes(posix.dirname(r.page)) && (r.backend === backend || r.backend === 'auto'));
   const results: (boolean | undefined)[] = row.tests.map(file => tests.get(file));
-  for (const c of cases) {
-    const found = outcomes.filter(o => o.page === c.page && (o.backend === backend || o.backend === 'auto') && o.params === (c.params ?? ''));
+  for (const r of runs) {
+    const found = outcomes.filter(o => o.page === r.page && o.backend === r.backend && o.params === r.params);
     results.push(found.length > 0 ? found.every(o => o.ok) : undefined);
   }
   if (results.includes(false)) return 'fail';
@@ -158,7 +160,7 @@ export function renderRecord(rows: readonly Row[], outcomes: readonly PageOutcom
     if (result === 'deferred') limits.push(`- **${row.id}** (${row.state}): ${cell(plain(row.proof), 300)}`);
     const fixtures = [
       // A linked page that the GPU pass does not run proves nothing here.
-      ...row.pages.map(p => `${posix.basename(p)}${GPU_CASES.some(c => posix.dirname(c.page) === p) ? '' : ' (not in the pass)'}`),
+      ...row.pages.map(p => `${posix.basename(p)}${RUNS.some(r => posix.dirname(r.page) === p) ? '' : ' (not in the pass)'}`),
       ...row.tests.map(t => posix.basename(t, '.test.ts')),
       ...(result === 'evaluated' ? row.docs.map(d => posix.basename(d)) : []),
     ];
