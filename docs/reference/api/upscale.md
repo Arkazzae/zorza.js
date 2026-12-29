@@ -12,6 +12,8 @@ const upscaler = await createUpscaler(scene);
 engine.post.renderScale = 2 / 3;
 ```
 
+The upscaler needs `msaa: 1`, and [soft particles](particles.md) need MSAA. With the upscaler their edges are hard, and nothing says so.
+
 ## `createUpscaler`
 
 `createUpscaler(scene, options?) => Promise<Upscaler>` loads the upscaler and draws with it from the next frames. It serves the engine that the scene belongs to, and it goes with the scene. It throws for a destroyed scene, or while the engine has an upscaler. Call it while loading. The one option is `maxBytes`, the value of `Upscaler.maxBytes` at the start.
