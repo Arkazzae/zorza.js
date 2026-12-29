@@ -88,6 +88,10 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 
 - `Panel`, `Panels`, `createPanels`
 
+## `zorzajs/decals`
+
+- `createDecals`
+
 ## `zorzajs/devtools`
 
 - `CPU_PHASES`, `DIAGNOSTICS`, `FRAME_FORMAT`, `FRAME_VERSION`, `GPU_PASSES`, `REJECTION_COLOURS`, `REPLAY_FORMAT`, `REPLAY_VERSION`
