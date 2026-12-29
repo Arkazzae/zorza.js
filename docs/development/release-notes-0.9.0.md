@@ -83,7 +83,7 @@ Most 0.8.2 projects run without a change. These points are the most likely to me
 ## Repairs you may notice
 
 - **Phones with few texture units.** The 3D engine starts on WebGL 2 with fewer than 16. One Android phone with Brave reported 13. A material that needs more [gives up maps in a fixed order](../start/requirements.md#texture-units-on-webgl-2), and one message says so.
-- **Temporal antialiasing.** A new object no longer takes the motion of the one whose place it got. A single broken pixel no longer spreads. Still edges flicker less in camera views.
+- **Temporal antialiasing.** A new object no longer takes the motion of the one whose place it got. A single broken pixel no longer spreads. Still edges flicker less in camera views. On cards that cut a colour off when they store it, the picture no longer ends up a fraction of a level too dark, and motion blur leaves a still pixel exactly as it was.
 - **Pointers.** On a canvas that CSS scales, or one with a border, the controls, `zorzajs/input` and the events of objects and sprites find the right place.
 - **Animation.** A marker at the very start of a clip is sent, the events of a crossfade are not lost, and a stopped actor stays stopped. A look-at or a spring chain that was off starts afresh when it comes on again.
 - **Bounced light.** Walls that stand exactly on the bounds of an irradiance grid throw their light back into the room.
