@@ -11,6 +11,7 @@ import type { MeshDesc, TextureDesc } from '../../src/scene-contract/content-typ
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { holdEditTimer } from '../support/edit-timer.ts';
 import { installFakeWebGpu } from './fakes.ts';
+import { until } from '../support/until.ts';
 
 beforeEach(holdEditTimer);
 
@@ -54,7 +55,7 @@ async function rig(backend: 'webgpu' | 'webgl2', loaded: SceneContent = content)
       let done = false;
       const published = edit.commit().finally(() => { done = true; });
       published.catch(() => {});
-      for (let i = 0; i < 60 && !done; i++) { await settle(); await frame(); }
+      await until(() => done, frame);
       await published;
     },
     misuse: () => (fake !== null ? fake.misuse : gl!.misuse),

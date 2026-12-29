@@ -21,6 +21,7 @@ import { f32Index } from '../../src/render/struct-layout.ts';
 import { baseTextureOf, unjitterHook, unjitterIndex } from '../../src/render/view-unjitter.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu } from './fakes.ts';
+import { until } from '../support/until.ts';
 // The glass, coat and custom environment text loads as a scene that needs it loads it (gl/scene.ts).
 await loadForwardText({ glass: true, clearcoat: true, specular: true, secondaryUv: true, customEnvironment: true });
 
@@ -384,11 +385,7 @@ for (const during of [false, true]) {
         await engine.prepareViews(scene, list);
         on();
       }
-      for (let i = 0; i < 200 && !engine.stats.direct; i++) {
-        await new Promise((resolve) => setTimeout(resolve, 2));
-        frame();
-      }
-      assert.equal(engine.stats.direct, true);
+      assert.ok(await until(() => engine.stats.direct, frame));
       let draws = 0;
       for (let c = 0; c < internal.world.chunkCount; c++) {
         const l = internal.world.casterLists[c];

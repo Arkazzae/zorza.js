@@ -8,6 +8,7 @@ import { mergeStatics, type MergeInput } from '../../src/render/static-merge.ts'
 import { createMeshHit } from '../../src/scene/instance-transform.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu } from '../render/fakes.ts';
+import { until } from '../support/until.ts';
 
 /** A square of side 2 facing +z, as `n` × `n` cells: (n + 1)² vertices. */
 function wall(name: string, n = 1): ReturnType<typeof buildMesh> {
@@ -37,9 +38,8 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
           let done = false, error: unknown;
           // One slice: how the work is cut is not looked at here, and on a loaded machine many slices take many frames.
           edit.commit({ budgetMs: 1e9 }).then(() => { done = true; }, (e: unknown) => { done = true; error = e; });
-          for (let k = 0; k < 300 && !done; k++) { await new Promise((r) => setTimeout(r, 1)); engine.frame(scene, camera, now += 16); }
+          assert.ok(await until(() => done, () => engine.frame(scene, camera, now += 16)));
           assert.equal(error, undefined);
-          assert.ok(done);
           engine.frame(scene, camera, now += 16);
         };
         /** The static under a ray along −z through (x, y). */
@@ -101,8 +101,7 @@ test('a replacement that makes a baked static instanced is refused by name, and 
     const commit = async (edit: ReturnType<typeof scene.edit>): Promise<unknown> => {
       let done = false, error: unknown;
       edit.commit().then(() => { done = true; }, (e: unknown) => { done = true; error = e; });
-      for (let k = 0; k < 300 && !done; k++) { await new Promise((r) => setTimeout(r, 1)); engine.frame(scene, camera, now += 16); }
-      assert.ok(done);
+      assert.ok(await until(() => done, () => engine.frame(scene, camera, now += 16)));
       engine.frame(scene, camera, now += 16);
       return error;
     };
@@ -142,8 +141,7 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
       const edit = scene.edit();
       edit.replaceMesh(0, bent(0));
       edit.commit().then(() => { done = true; }, (e: unknown) => { done = true; error = e; });
-      for (let k = 0; k < 300 && !done; k++) { await new Promise((r) => setTimeout(r, 1)); engine.frame(scene, camera, now += 16); }
-      assert.ok(done);
+      assert.ok(await until(() => done, () => engine.frame(scene, camera, now += 16)));
       if (fake !== null) assert.equal(error, undefined);
       else assert.match((error as Error).message, /stretch twins/);
       engine.destroy();

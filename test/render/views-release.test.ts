@@ -11,6 +11,7 @@ import { createOutline } from '../../src/scene/editing.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { holdEditTimer } from '../support/edit-timer.ts';
 import { installFakeWebGpu } from './fakes.ts';
+import { until } from '../support/until.ts';
 
 beforeEach(holdEditTimer);
 
@@ -61,7 +62,7 @@ test('webgl2: the outline\'s notice of a missing mask program is no GPU error', 
   const mesh = edit.addMeshes([quad('leaf', edit.addMaterials([{ name: 'leaf', alphaMode: 'mask', doubleSided: true }]))]);
   let done = false;
   const published = edit.commit().finally(() => { done = true; });
-  for (let i = 0; i < 60 && !done; i++) await frame();
+  await until(() => done, frame);
   await published;
   set.add(scene.add(mesh, { position: [0, 1, 0] }));
   await frame();
@@ -113,7 +114,7 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
       work(edit);
       let done = false;
       const published = edit.commit().finally(() => { done = true; });
-      for (let i = 0; i < 60 && !done; i++) await frame();
+      await until(() => done, frame);
       await published;
     };
     for (let i = 0; i < 2; i++) scene.add(1, { position: [i, 1, 0] });

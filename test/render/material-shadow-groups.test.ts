@@ -9,6 +9,7 @@ import { createOutline } from '../../src/scene/editing.ts';
 import type { EXTRA_SLOTS } from '../../src/scene/material-slots.ts';
 import { watchDrawLayouts } from './draw-layouts.ts';
 import { installFakeWebGpu } from './fakes.ts';
+import { until } from '../support/until.ts';
 
 type Slot = (typeof EXTRA_SLOTS)[number] extends infer S ? S extends readonly [infer R extends string, infer F extends string] ? `${R}.${F}` : never : never;
 
@@ -109,11 +110,7 @@ test('every map a material can name: added by an edit, each draw binds its pipel
       const commit = async (pending: Promise<unknown>): Promise<unknown> => {
         let failed: unknown, done = false;
         pending.then(() => { done = true; }, (e: unknown) => { done = true; failed = e; });
-        for (let k = 0; k < 500 && !done; k++) {
-          await new Promise((ok) => setTimeout(ok, 0));
-          r.frame(scene);
-        }
-        assert.ok(done, `${where}: settled`);
+        assert.ok(await until(() => done, () => r.frame(scene)), `${where}: settled`);
         return failed;
       };
       const failed = await commit(edit.commit());

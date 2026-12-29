@@ -10,6 +10,7 @@ import { createUpscaler } from '../../src/render/upscale.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { holdEditTimer } from '../support/edit-timer.ts';
 import { installFakeWebGpu } from './fakes.ts';
+import { until } from '../support/until.ts';
 
 beforeEach(holdEditTimer);
 
@@ -76,7 +77,7 @@ test('webgpu: the first reactive material an edit brings beside an upscaler comp
     edit.addStatics([{ mesh, position: [1, 0, 1] }]);
     let done = false;
     const committed = edit.commit().then(() => { done = true; });
-    for (let k = 0; k < 100 && !done; k++) await frames(1);
+    await until(() => done, () => frames(1));
     await committed;
     await frames(4);
     assert.equal(made(), true);

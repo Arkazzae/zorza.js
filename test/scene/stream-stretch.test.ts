@@ -17,6 +17,7 @@ import { nodeCodecs } from '../../tools/pack/node-codecs.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { GltfBuilder } from '../pack/fixtures.ts';
 import { installFakeWebGpu } from '../render/fakes.ts';
+import { until } from '../support/until.ts';
 
 const POSITIONS = [0, 0, 0, 2, 0, 0, 0, 1, 0];
 const triangle = () => buildMesh({ name: 'wall', positions: POSITIONS, indices: [0, 1, 2], normals: [0, 0, 1, 0, 0, 1, 0, 0, 1], uvs: [0, 0, 1, 0, 0, 1] });
@@ -149,13 +150,10 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
         onError: (_region, _level, e) => void failures.push(String(e)),
       });
       let now = 0;
-      const run = async (done: () => boolean): Promise<void> => {
-        for (let k = 0; k < 300 && !done(); k++) {
-          streamer.update(camera, 48, 1 / 20);
-          engine.frame(scene, camera, now += 16);
-          await new Promise((resume) => setTimeout(resume, 1));
-        }
-      };
+      const run = (done: () => boolean): Promise<boolean> => until(done, () => {
+        streamer.update(camera, 48, 1 / 20);
+        engine.frame(scene, camera, now += 16);
+      });
       await run(() => streamer.drawn(0) === 0);
       assert.deepEqual([streamer.drawn(0), failures], [0, []]);
       const placed = target.placement(0)!;
