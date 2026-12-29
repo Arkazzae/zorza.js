@@ -46,7 +46,7 @@ export interface ClothDef extends ClothShape {
   quaternion?: ArrayLike<number>;
   /** Points that are held: the top row, its two corners, or a list of indices (row × columns + column). @default 'top' */
   pins?: 'top' | 'corners' | ArrayLike<number>;
-  /** Mass of the whole cloth, kg. @default 0.3 kg for each m² of the net */
+  /** Mass of the whole cloth, kg. Left out, 0.3 kg for each m² of the net. */
   mass?: number;
   /** Compliance of the edges, m/N; 0 is as stiff as the substeps allow. @default 0 */
   stretchCompliance?: number;
@@ -429,6 +429,8 @@ export class Cloth {
   /** Moves the whole net rigidly from the frame the last step used to the frame set now. */
   private carry(): void {
     const f = this.frame, a = this.applied, p = this.positions, v = this.velocity;
+    // Not moved: the arithmetic below would still change the last bits of every point.
+    if (f.every((x, i) => x === a[i])) return;
     // q = f.q · a.q⁻¹, the turn from the old frame to the new one.
     const ax = -a[3], ay = -a[4], az = -a[5], aw = a[6], bx = f[3], by = f[4], bz = f[5], bw = f[6];
     const qx = bw * ax + bx * aw + by * az - bz * ay;
@@ -829,7 +831,8 @@ export class ClothWorld {
   private readonly frequency: number;
   private readonly offset = new Float64Array(3);
   private readonly maxSteps: number;
-  private readonly clock = new Float64Array(2); // time left over, time simulated
+  /** Time left over, time simulated, and how far between the last two steps the picture is. */
+  private readonly clock = Float64Array.of(0, 0, 1);
 
   /** @internal Made by createClothWorld. */
   constructor(options: ClothWorldOptions = {}) {
@@ -903,14 +906,16 @@ export class ClothWorld {
       c[0] -= h;
     }
     if (c[0] >= h) c[0] %= h;
+    c[2] = c[0] / h;
   }
 
-  /** One fixed step, for a game that keeps the time itself. */
+  /** One fixed step, for a game that keeps the time itself; `write` then shows where it ended. */
   fixedStep(): void {
     const c = this.clock, t = c[1] += this.timestep, turn = t * this.frequency, phase = this.phase;
     phase[0] = turn + this.offset[0];
     phase[1] = turn * 2.17 + this.offset[1];
     phase[2] = turn * 1.43 + this.offset[2];
+    c[2] = 1;
     for (let i = 0; i < this.cloths.length; i++) this.cloths[i].fixedStep(this);
     for (let i = 0; i < this.capsules.length; i++) this.capsules[i].before.set(this.capsules[i].now);
   }
@@ -920,7 +925,7 @@ export class ClothWorld {
    * steps by the time left over. A resting or inactive cloth is written once and uploads nothing more.
    */
   write(): void {
-    const alpha = Math.min(1, this.clock[0] / this.timestep);
+    const alpha = this.clock[2];
     for (let i = 0; i < this.cloths.length; i++) {
       const cloth = this.cloths[i], drawing = cloth.drawing;
       if (drawing === null || ((cloth.sleeping || !cloth.active) && !drawing.stale)) continue;
