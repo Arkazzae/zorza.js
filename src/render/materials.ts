@@ -600,6 +600,8 @@ export interface MaterialSet<P = unknown, G = unknown> {
   hasVertexHooks?: boolean;
   /** Per material: 1 when its hook casts no shadow (HookDesc.castShadows): its items take class 3 and stay out of the depth pass. */
   readonly noCastOf?: Uint8Array;
+  /** Blend materials that write a patterned depth. The shadow views read this same table. */
+  thin?: Uint8Array;
   /** Per material: its hook's parameters (hooks.ts HookParam), empty for none; present when region 8 is (material-layout.ts). */
   readonly hookParamsOf?: readonly (readonly HookParam[])[];
   /** The values the scene's hooks share, where one declares any (setHookShared). */
@@ -785,6 +787,7 @@ export interface MaterialHook {
   readonly sceneDepth?: { check(where: string, m: MaterialDesc): void };
   readonly id: number;
   readonly castShadows: boolean;
+  readonly shadowOpacity?: number;
   readonly vertex: boolean;
   /** It declares `fn light` (hooks.ts HookDef.light), which an unlit material has no light loops for. */
   readonly light?: boolean;

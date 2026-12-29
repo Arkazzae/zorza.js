@@ -19,7 +19,7 @@ import { isShaderDef } from './hook-core.ts';
 import type { HookDef } from './hooks.ts';
 import type { InstanceFieldLayout } from './instance-fields.ts';
 import { fragmentTextures } from './material-options.ts';
-import { FEATURE_CLEARCOAT, FEATURE_SPECULAR, FEATURE_VOLUME_FADE, hasGlass, materialFeatures, type MaterialSet } from './materials.ts';
+import { FEATURE_CLEARCOAT, FEATURE_SPECULAR, FEATURE_VOLUME_FADE, hasGlass, materialFeatures, type MaterialHook, type MaterialSet } from './materials.ts';
 import type { MeshArena } from './meshes.ts';
 import type { ShadowViews } from './shadow-views.ts';
 import { carried, type AttributeMerge } from './static-merge.ts';
@@ -171,7 +171,7 @@ export function checkHookTextureBudget(
 
 /**
  * Says whether the scene registers a hook that reads the scene depth (an edit may add its first material later), and
- * marks in `readers` (the materials whose statics draw from the dynamic set) every material whose hook does. Such a
+ * marks in `readers` every material whose statics need the dynamic set, including thin shadow casters. Such a
  * static takes one positive scale: the dynamic set's stretched twins are planned before the hooks load.
  */
 export function markSceneDepth(
@@ -181,16 +181,19 @@ export function markSceneDepth(
     readonly statics: readonly { readonly mesh: number; readonly scale?: unknown; readonly materials?: readonly number[] }[];
   }, readers: Uint8Array | null,
 ): boolean {
-  if (![...hooks.values()].some(h => h.sceneDepth)) return false;
-  const reads = content.materials.map(m => m.hook !== undefined && hooks.get(m.hook)?.sceneDepth !== undefined);
+  const depth = [...hooks.values()].some(h => h.sceneDepth);
+  if (!depth && ![...hooks.values()].some(h => h.shadowOpacity)) return false;
+  const reads = content.materials.map(m => m.hook !== undefined ? hooks.get(m.hook) : undefined);
   content.statics.forEach((s, i) => {
     const uniform = typeof s.scale === 'number' && s.scale > 0;
-    if (!uniform && content.meshes[s.mesh].submeshes.some((sm, k) => reads[s.materials?.[k] ?? sm.material])) {
-      fail(`static ${i} has a per-axis or negative scale, which a material whose hook calls sceneDepthAt does not take yet`);
+    if (!uniform) for (const [k, sm] of content.meshes[s.mesh].submeshes.entries()) {
+      const hook = reads[s.materials?.[k] ?? sm.material];
+      if (hook?.shadowOpacity) fail(`static ${i} has a per-axis or negative scale, which shadowOpacity does not take yet`);
+      if (hook?.sceneDepth) fail(`static ${i} has a per-axis or negative scale, which a material whose hook calls sceneDepthAt does not take yet`);
     }
   });
-  reads.forEach((r, i) => { if (r && readers !== null) readers[i] ||= 3; });
-  return true;
+  reads.forEach((h, i) => { if ((h?.sceneDepth || h?.shadowOpacity) && readers !== null) readers[i] ||= 3; });
+  return depth;
 }
 
 /** Material `m` with the textures its hook takes from the scene filled in; its own hookTextures may not give them. */
@@ -307,15 +310,21 @@ export function editHooksOf(hooks: ReadonlyMap<string, HookDef>, fog: FogSpace |
  * with the time in their uniform, while a vertex hook moves casters. `materials`: the live ones.
  */
 export function bindLiveHooks(
-  set: MaterialSet, shadows: Pick<ShadowViews, 'animated' | 'cacheEnabled' | 'materialStride' | 'fieldStride' | 'staticValid'>,
-  materials: Iterable<ResolvedMaterial | undefined>, hooks: ReadonlyMap<string, Pick<HookDef, 'vertex' | 'castShadows'>>, fieldStride: number,
+  set: MaterialSet, shadows: Pick<ShadowViews, 'animated' | 'cacheEnabled' | 'materialStride' | 'fieldStride' | 'staticValid' | 'thin' | 'liveValid'>,
+  materials: Iterable<ResolvedMaterial | undefined>, hooks: ReadonlyMap<string, Pick<MaterialHook, 'id' | 'vertex' | 'castShadows' | 'shadowOpacity'>>, fieldStride: number,
 ): void {
   let moves = false, casts = false;
+  const thin = new Set<number>();
   for (const m of materials) {
     const h = m?.hook === undefined ? undefined : hooks.get(m.hook);
+    if (h?.shadowOpacity) thin.add(h.id);
     if (h === undefined || !h.vertex) continue;
     moves = true;
     casts ||= h.castShadows;
+  }
+  if (thin.size || shadows.thin) {
+    set.thin = shadows.thin = thin.size ? Uint8Array.from(set.hookOf!, id => Number(thin.has(id))) : undefined;
+    shadows.liveValid.fill(0);
   }
   set.hasVertexHooks = moves;
   if (casts) shadows.materialStride = set.count;

@@ -207,6 +207,14 @@ export interface HookDesc {
    */
   readonly castShadows?: boolean;
   /**
+   * Fraction of direct light blocked by a lit blend material, independent of its colour and alpha. A positive value
+   * enables casting, including from a vertex hook. The fixed pattern in the shadow map gives one, two or three texels
+   * out of four to the caster. These materials receive ordinary shadows at half resolution and ignore all such thin
+   * casters, including their own folds. Overlapping sheets cast the stronger shadow. Zero leaves the usual rules.
+   * From 0.9.0.
+   */
+  readonly shadowOpacity?: 0 | 0.25 | 0.5 | 0.75;
+  /**
    * Add the scene's irradiance grid to diffuse lighting after this hook shades a lit opaque or masked surface.
    * Defaults to false so hooks that already supply indirect light keep their result. A baked lightmap takes precedence.
    */
@@ -291,6 +299,8 @@ export interface HookDef {
   readonly custom?: boolean;
   readonly maxDisplacement: number;
   readonly castShadows: boolean;
+  /** A positive HookDesc.shadowOpacity, absent for ordinary casters. */
+  readonly shadowOpacity?: HookDesc['shadowOpacity'];
   /** It moves vertices and its description says nothing of shadows, which the development build warns about once. */
   readonly quiet?: boolean;
   /** Only a portable hook can opt into the stock diffuse receiver. */

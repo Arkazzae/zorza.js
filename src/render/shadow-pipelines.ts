@@ -9,7 +9,7 @@
 //                   still cast) with a slope-scaled bias that pushes occluder
 //                   depth away from the light (negative under reverse-Z).
 //                   Opaque variants are vertex-only; mask variants alpha-test.
-//                   Blend variants are never used (blended surfaces do not cast).
+//                   Only hooks with shadowOpacity use a blend variant here.
 //                   Stretched casters (feature word bit 30) take the stretch
 //                   depth pipelines; their mirror twins (bit 31) the same ones,
 //                   since no depth pipeline culls a face, so winding does not
@@ -23,11 +23,10 @@ import {
 import { bindGroupLayout, pipelineLayout, renderPipeline, shaderModule, type PipelineCache } from '../gpu/pipeline-cache.ts';
 import { SHADOW_CONSTANT_BIAS } from './shadow-views.ts';
 import { vertexBufferLayout } from './vertex-layout.ts';
-import { ALPHA_MASK } from './materials.ts';
 import { LAYOUT_SKINNED } from './meshes.ts';
 import { FEATURE_MORPH, FEATURE_STRETCH, hookGroupOf } from './materials.ts';
 import {
-  BASE_VARIANTS, baseVariant, DEPTH_FORMAT, ensureMorphLayouts, FEATURE_INDEX_FIRST, materialLayoutFor, PIPELINE_VARIANTS,
+  BASE_VARIANTS, DEPTH_FORMAT, ensureMorphLayouts, FEATURE_INDEX_FIRST, materialLayoutFor, PIPELINE_VARIANTS,
   type ForwardPipelines,
 } from './forward-pipelines.ts';
 import { FEATURE_INDICES, hookTools } from './forward-variants.ts';
@@ -82,21 +81,19 @@ const DEPTH_STATE: GPUDepthStencilState = {
 };
 
 /**
- * The depth pipeline of every variant in [from, to): four distinct ones, {static, skinned} × {opaque, mask}, from
+ * The depth pipeline of every base variant: four distinct ones, {static, skinned} × {opaque, mask}, from
  * `module` (entry points named with `suffix`) under `layout`.
  */
 function depthJobs(
-  cache: PipelineCache, module: GPUShaderModule, layout: GPUPipelineLayout, suffix: string, from: number, to: number, nameSuffix = suffix,
+  cache: PipelineCache, module: GPUShaderModule, layout: GPUPipelineLayout, suffix: string, nameSuffix = suffix,
   stream: GPUVertexBufferLayout | null = null, maskEntry = 'fs_depth_mask',
 ): Promise<GPURenderPipeline>[] {
   const distinct = new Map<string, Promise<GPURenderPipeline>>();
   const jobs: Promise<GPURenderPipeline>[] = [];
-  for (let variant = from; variant < to; variant++) {
-    const base = baseVariant(variant);
-    const vlayout = (base / 6) | 0;
-    const alpha = ((base % 6) / 2) | 0;
-    const skinned = vlayout === LAYOUT_SKINNED;
-    const mask = alpha === ALPHA_MASK;
+  for (let base = 0; base < BASE_VARIANTS; base++) {
+    const skinned = ((base / 6) | 0) === LAYOUT_SKINNED;
+    // Two cull modes each for opaque, mask and blend. Only a thin hook draws the blend rows, with its own mask.
+    const mask = base % 6 >= 2;
     const name = `shadow.depth.${skinned ? 'skinned' : 'static'}.${mask ? 'mask' : 'opaque'}${nameSuffix ? `.${nameSuffix}` : ''}`;
     let job = distinct.get(name);
     if (!job) {
@@ -126,7 +123,7 @@ export async function createShadowPipelines(cache: PipelineCache, forward: Forwa
   // the table is built from the 12 base variants and spread over every variant number, not by walking all of them.
   // Variants of words with an index from the engine's table get theirs from fillShadowDepth (and those of meshes with
   // morph targets from ensureShadowMorph's pipelines), once a scene has such a word.
-  const jobs = depthJobs(cache, depthModule, layout, '', 0, BASE_VARIANTS);
+  const jobs = depthJobs(cache, depthModule, layout, '');
   const tileState: GPUDepthStencilState = { format: DEPTH_FORMAT, depthWriteEnabled: true, depthCompare: 'always' };
   const [clear, ...byBase] = await Promise.all([
     renderPipeline(cache, 'shadow.clear', {
@@ -165,8 +162,8 @@ function hookDepth(sp: ShadowPipelines, def: HookDef, stretch: boolean): Promise
   if (ready === undefined) {
     // The material's group 1 for the hook (materials.ts hookGroupOf): the engine's, or one that also makes the hook
     // block visible to the vertex stage and binds the hook's textures, which the shadow pass binds as the forward does.
-    const group = hookGroupOf(def);
-    if (!def.vertex && group === 0) {
+    const group = hookGroupOf(def), custom = def.vertex || def.shadowOpacity;
+    if (!custom && group === 0) {
       ready = (stretch ? ensureShadowStretch(sp, false) : Promise.resolve()).then(() => {
         sp.hookDepth.set(key, stretch ? sp.stretchDepth : [...sp.byBase]);
       });
@@ -178,7 +175,7 @@ function hookDepth(sp: ShadowPipelines, def: HookDef, stretch: boolean): Promise
       const text = stretch ? shadowDepthStretchWgsl : shadowDepthWgsl;
       const suffix = stretch ? '.stretch' : '';
       const module = shader !== null ? shaderModule(sp.cache, `shadow.depth.shader${def.id}`, hookTools().shaders.shaderDepthWgsl(shadowDepthWgsl, shader))
-        : def.vertex ? shaderModule(sp.cache, `shadow.depth.hook${def.id}${suffix}`, hookTools().hooks.hookDepthWgsl(text, def))
+        : custom ? shaderModule(sp.cache, `shadow.depth.hook${def.id}${suffix}`, hookTools().hooks.hookDepthWgsl(text, def))
         : shaderModule(sp.cache, 'shadow.depth' + suffix, text);
       const layout = pipelineLayout(sp.cache, group === 0 ? 'shadow.depth' : `shadow.depth.hook${group === 4 ? '' : `.g${group}`}`, [
         sp.viewLayout, group === 0 ? sp.forward.materialLayout : materialLayoutFor(sp.forward, group), sp.forward.drawLayout,
@@ -187,7 +184,7 @@ function hookDepth(sp: ShadowPipelines, def: HookDef, stretch: boolean): Promise
       // definition's casters meet its coverage (fs_depth_shader_mask).
       // A vertex hook composes the scale into the base entries. A surface-only hook uses the stock stretch entries.
       const entry = shader !== null ? 'shader' : stretch && !def.vertex ? 'stretch' : '';
-      const jobs = depthJobs(sp.cache, module, layout, entry, 0, BASE_VARIANTS, `${shader !== null ? 'shader' : 'hook'}-${def.name}${suffix}`,
+      const jobs = depthJobs(sp.cache, module, layout, entry, `${shader !== null ? 'shader' : 'hook'}-${def.name}${suffix}`,
         def.attributes.length > 0 ? hookStreamLayout(def) : null, shader?.shader.blend === 'mask' ? 'fs_depth_shader_mask' : 'fs_depth_mask');
       ready = Promise.all(jobs).then(pipelines => { sp.hookDepth.set(key, pipelines); });
     }
@@ -206,8 +203,8 @@ export function ensureShadowMorph(sp: ShadowPipelines): Promise<void> {
     const drawLayout = ensureMorphLayouts(sp.forward);
     const layout = pipelineLayout(sp.cache, 'shadow.depth.morph', [sp.viewLayout, sp.forward.materialLayout, drawLayout]);
     // One per base variant; four distinct pipelines.
-    const jobs = depthJobs(sp.cache, module, layout, 'morph', 0, BASE_VARIANTS);
-    sp.morphReady = Promise.all(jobs).then(pipelines => { for (let b = 0; b < BASE_VARIANTS; b++) sp.morphDepth[b] = pipelines[b]; });
+    const jobs = depthJobs(sp.cache, module, layout, 'morph');
+    sp.morphReady = Promise.all(jobs).then(pipelines => { sp.morphDepth.push(...pipelines); });
   }
   return sp.morphReady;
 }
@@ -221,15 +218,15 @@ export function ensureShadowStretch(sp: ShadowPipelines, morph: boolean): Promis
   if (!morph && sp.stretchReady === null) {
     const module = shaderModule(sp.cache, 'shadow.depth.stretch', shadowDepthStretchWgsl);
     const layout = pipelineLayout(sp.cache, 'shadow.depth', [sp.viewLayout, sp.forward.materialLayout, sp.forward.drawLayout]);
-    const jobs = depthJobs(sp.cache, module, layout, 'stretch', 0, BASE_VARIANTS);
-    sp.stretchReady = Promise.all(jobs).then(pipelines => { for (let b = 0; b < BASE_VARIANTS; b++) sp.stretchDepth[b] = pipelines[b]; });
+    const jobs = depthJobs(sp.cache, module, layout, 'stretch');
+    sp.stretchReady = Promise.all(jobs).then(pipelines => { sp.stretchDepth.push(...pipelines); });
   }
   if (morph && sp.morphStretchReady === null) {
     const module = shaderModule(sp.cache, 'shadow.depth.morph.stretch', shadowDepthMorphStretchWgsl);
     const drawLayout = ensureMorphLayouts(sp.forward);
     const layout = pipelineLayout(sp.cache, 'shadow.depth.morph', [sp.viewLayout, sp.forward.materialLayout, drawLayout]);
-    const jobs = depthJobs(sp.cache, module, layout, 'morph_stretch', 0, BASE_VARIANTS);
-    sp.morphStretchReady = Promise.all(jobs).then(pipelines => { for (let b = 0; b < BASE_VARIANTS; b++) sp.morphStretchDepth[b] = pipelines[b]; });
+    const jobs = depthJobs(sp.cache, module, layout, 'morph_stretch');
+    sp.morphStretchReady = Promise.all(jobs).then(pipelines => { sp.morphStretchDepth.push(...pipelines); });
   }
   return (morph ? sp.morphStretchReady : sp.stretchReady)!;
 }

@@ -147,6 +147,8 @@ export interface ShadowViews {
    * (hookDepthWgsl reads them). The scene that sets it also turns cacheEnabled off, as its static casters change too.
    */
   animated: boolean;
+  /** Material slots whose blend draws also cast patterned shadows, if any are live. */
+  thin?: Uint8Array;
   /** The scene's material stride N (MaterialSet.count), for hooks that read their material's parameters in the depth pass. */
   materialStride: number;
   /** The scene's instance field stride V (instance-fields.ts), for hooks that read fields in the depth pass; 0 without fields. */

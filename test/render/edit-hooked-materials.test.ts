@@ -141,6 +141,26 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
     assert.equal(scene.internal.materialSlot![worn], -1);
   });
 
+  on('an edit adds the first static blend caster and releases its material slot', undefined, async ({ publish, draw }, create) => {
+    const scene = await create({ ...content(), statics: [] }, { hooks: [{ name: 'thin', wgsl: GHOST.wgsl, shadowOpacity: 0.5 }] });
+    const shadows = shadowsOf(scene);
+    draw(scene);
+    assert.ok(!shadows.thin);
+    await publish(scene, (e) => {
+      const sheet = e.addMaterials([{ name: 'sheet', hook: 'thin', alphaMode: 'blend' }], { group: 1 });
+      e.addStatics([{ mesh: 0, materials: [sheet], group: 1 }]);
+    });
+    assert.ok(shadows.dynCount.includes(1));
+    await publish(scene, (e) => { e.releaseGroup(1); });
+    assert.ok(!shadows.thin);
+    assert.ok(shadows.dynCount.every(n => n === 0));
+    await publish(scene, (e) => {
+      const clear = e.addMaterials([{ name: 'clear', alphaMode: 'blend' }]);
+      e.addStatics([{ mesh: 0, materials: [clear] }]);
+    });
+    assert.ok(shadows.dynCount.every(n => n === 0));
+  });
+
   on('an edit adds materials with hooks no material of the scene named, and releases them', undefined, async ({ engine, publish, draw }, create) => {
     const scene = await create(content(), { hooks: [SWAY, TINT] });
     draw(scene);

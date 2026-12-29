@@ -8,7 +8,7 @@ import type { Camera } from '../scene-contract/camera.ts';
 import { createDrawList, pushDraw } from './draw-list.ts';
 import { IDENTITY_JOINTS, type DynamicSet, type MeshArena } from './dynamic-draws.ts';
 import { F_CASCADE_INFO, F_CASCADE_SPLITS, F_SHADOW_ATLAS, F_SHADOW_MATRICES, F_SHADOW_PARAMS, F_SHADOW_RECTS, F_TIME, MAX_CASCADES, MAX_SHADOW_VIEWS } from './material-layout.ts';
-import { INSTANCE_FLOATS, I_JOINT_OFFSET, TRANSFORM_FLOATS } from './instance-layout.ts';
+import { INSTANCE_FLOATS, I_JOINT_OFFSET, I_MATERIAL, TRANSFORM_FLOATS } from './instance-layout.ts';
 import { SHADOW_VIEW_HOOK, SHADOW_VIEW_PROJECTION } from './material-layout.ts';
 import { LIGHT_DIRECTIONAL, LIGHT_POINT, writeShadowWord, LIGHT_FLOATS, L_COLOR, L_DIR, L_INFO, L_POS, type LightList } from './lights.ts';
 import { LAYOUT_SKINNED } from './meshes.ts';
@@ -343,7 +343,7 @@ const balls = new Float64Array(CHANGED_CASTERS * 8);
  * The balls of the casters that moved, changed in place or had joints written since the last prepare, when nothing else
  * changed: a view none of them touches holds the casters it drew. Returns the floats written to `balls`, or -1 for too many.
  */
-function changedBalls(dyn: DynamicSet, arena: MeshArena<unknown>, jointFirst: number, jointEnd: number): number {
+function changedBalls(dyn: DynamicSet, arena: MeshArena<unknown>, jointFirst: number, jointEnd: number, thin?: Uint8Array): number {
   const tr = dyn.transforms, from = dyn.shadowFrom, radius = dyn.cullRadius, vis = dyn.visible, cast = dyn.castShadow;
   let n = 0;
   for (let k = 0; k < dyn.movedCount; k++) {
@@ -354,10 +354,13 @@ function changedBalls(dyn: DynamicSet, arena: MeshArena<unknown>, jointFirst: nu
     balls[n++] = from[b]; balls[n++] = from[b + 1]; balls[n++] = from[b + 2]; balls[n++] = rad * from[b + 3];
     balls[n++] = tr[o]; balls[n++] = tr[o + 1]; balls[n++] = tr[o + 2]; balls[n++] = rad * tr[o + 3];
   }
-  if (jointEnd <= jointFirst || dyn.casterSegs === 0) return n;
+  if (jointEnd <= jointFirst || (!dyn.casterSegs && !thin)) return n;
   const sorted = dyn.sortedSolid, inst = dyn.itemInstance, mesh = dyn.mesh, layoutOf = arena.meshLayout;
-  for (let k = 0, end = dyn.segEnd[dyn.casterSegs - 1]; k < end; k++) {
-    const it = sorted[k], h = inst[it];
+  // A skinned blend can cast even in a scene with no solid segments.
+  const solids = dyn.casterSegs ? dyn.segEnd[dyn.casterSegs - 1] : 0;
+  for (let k = 0, end = solids + (thin ? dyn.blendCount : 0); k < end; k++) {
+    const it = k < solids ? sorted[k] : dyn.blendItems[k - solids], h = inst[it];
+    if (k >= solids && !thin![dyn.recordsU32[it * INSTANCE_FLOATS + I_MATERIAL]]) continue;
     if ((vis[h] & cast[h]) === 0 || layoutOf[mesh[h]] !== LAYOUT_SKINNED || !jointsWritten(dyn, it, jointFirst, jointEnd)) continue;
     if (n === balls.length) return -1;
     // Joints move no ball: where it is is where it was.
@@ -452,6 +455,23 @@ function cullCasters(sys: ShadowViews, v: number, local: boolean, lx: number, ly
       pushDraw(list, dyn.itemVariant[it], dyn.itemBindGroup[it], dyn.itemGeometry[it], first, n - first);
     }
   }
+  // Blend items have no solid segment. Only the opted-in materials use the extra part of the list.
+  // As in the solid loop, test the light's frustum, independently of the camera's view.
+  if (sys.thin) {
+    const thin = sys.thin, records = dyn.recordsU32;
+    items: for (let j = 0; j < dyn.blendCount; j++) {
+      const it = dyn.blendItems[j], h = inst[it];
+      if (!(vis[h] & cast[h]) || !thin[records[it * INSTANCE_FLOATS + I_MATERIAL]]) continue;
+      const o = h * TRANSFORM_FLOATS, x = tr[o], y = tr[o + 1], z = tr[o + 2], rad = cullR[h] * tr[o + 3];
+      if (local) {
+        const dx = x - lx, dy = y - ly, dz = z - lz, rr = lr + rad;
+        if (dx * dx + dy * dy + dz * dz > rr * rr) continue;
+      }
+      for (let p = 0; p < 20; p += 4) if (planes[p] * x + planes[p + 1] * y + planes[p + 2] * z + planes[p + 3] + rad < 0) continue items;
+      order[n] = it;
+      pushDraw(list, dyn.itemVariant[it], dyn.itemBindGroup[it], dyn.itemGeometry[it], n++, 1);
+    }
+  }
   // Whether a kept caster changed is asked of the kept ones only, so it is a second pass over
   // what was written; it stops at the first one that did.
   const moved = dyn.moved, mf = dyn.movedRangeFirst, me = dyn.movedRangeEnd, layoutOf = arena.meshLayout;
@@ -524,7 +544,7 @@ export function prepareShadowViews(sys: ShadowViews, lights: LightList, camera: 
   if (missed) sys.liveValid.fill(0);
   // Why every view is gone through: that, or an epoch or a bulk range, which name no single caster.
   let everyView = missed || dyn.movedRangeEnd > dyn.movedRangeFirst || dyn.epoch !== sys.epochSeen;
-  let changed = everyView ? 0 : changedBalls(dyn, sys.arena!, jointFirst, jointEnd);
+  let changed = everyView ? 0 : changedBalls(dyn, sys.arena!, jointFirst, jointEnd, sys.thin);
   if (changed < 0) { everyView = true; changed = 0; }
   sys.stepSeen = dyn.shadowStep;
   sys.epochSeen = dyn.epoch;
