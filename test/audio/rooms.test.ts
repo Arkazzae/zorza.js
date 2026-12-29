@@ -267,3 +267,15 @@ test('a loop beyond a curve that ends at 0 gives its channel up and comes back',
   r.step(); r.step();
   assert.equal(s.state, 'playing');
 });
+
+test('occlusion: a query that throws reaches play(), and the sound keeps no channel', () => {
+  const r = rig({ maxVoices: 4 });
+  r.clip('a', { spatial: 'stereo', loop: false, maxInstances: 2 });
+  const rooms = createRooms(r.audio);
+  let broken = true;
+  rooms.setOcclusion(() => { if (broken) throw new Error('raycast on a removed world'); return 0; });
+  for (let i = 0; i < 3; i++) assert.throws(() => r.audio.play('a', { x: 1 } as PlayOptions), /raycast on a removed world/);
+  broken = false;
+  const s = r.audio.play('a', { x: 1 } as PlayOptions);
+  assert.equal(s.state, 'playing', 'the throws held no instance and no channel');
+});
