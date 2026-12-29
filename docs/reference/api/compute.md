@@ -56,7 +56,7 @@ A pass that reads a buffer runs after every frame pass that writes it, except wi
 
 ## Write 3D textures
 
-`storageTexture({ width, height, depth, name })` makes the description of a 3D `rgba16float` texture that passes write. Give the same description to the scene, and it samples what they wrote.
+`storageTexture({ width, height, depth, name })` (`StorageTextureDesc`; `name` defaults to `'storage'`) makes the description of a 3D `rgba16float` texture that passes write. Give the same description to the scene, and it samples what they wrote.
 
 ```ts
 import { createCompute, storageTexture } from 'zorzajs/compute';

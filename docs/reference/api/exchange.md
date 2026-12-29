@@ -64,6 +64,46 @@ A camera looks along its node's −Z with +Y up. A spot or directional light shi
 
 A placement is a static with optional `id`, `name`, `parent`, `visible` and `alternatives`. `options.cameras` takes camera options or live cameras. Pass the scene's `particles` and `volumes` options too, so that they appear in `losses`.
 
+`options` is `GltfContentOptions`:
+
+<!-- members: zorzajs/exchange GltfContentOptions -->
+| Field | Meaning |
+| --- | --- |
+| `cameras` | Camera options or live cameras; each becomes a root node at its pose |
+| `particles` | The scene's `particles`; glTF has none, so each kind is reported |
+| `volumes` | The scene's `volumes`, reported the same way |
+
+A camera (`GltfCameraDesc`) is a lens; its pose is the node's.
+
+<!-- members: zorzajs/exchange GltfCameraDesc -->
+| `GltfCameraDesc` field | When left out | Meaning |
+| --- | --- | --- |
+| `name` | none | Name of the camera |
+| `projection` | `'perspective'` | `'perspective'` or `'orthographic'` |
+| `fovY` | 50° | Vertical field of view in radians (perspective) |
+| `near` | `0.05` | Near plane |
+| `height` | `10` | View height in world units (orthographic) |
+| `far` | `1000` | Far plane (orthographic) |
+| `aspect` | `1` | Width over height (orthographic) |
+| `zfar` | infinite | Far plane of an imported perspective camera |
+| `aspectRatio` | the viewer's | Aspect of an imported perspective camera |
+| `safeArea` | none | Not written; reported in `losses` |
+
+<!-- members: zorzajs/exchange GltfLightDesc -->
+| `GltfLightDesc` field | When left out | Meaning |
+| --- | --- | --- |
+| `kind` | required | `'point'`, `'spot'` or `'directional'` |
+| `name` | none | Name of the light |
+| `color` | white | Linear RGB |
+| `intensity` | `1` | Candela for point and spot lights, lux for directional ones |
+| `range` | no limit | Reach of the light; an infinite one is the same |
+| `innerAngle` | `0` | Spot inner half angle in radians |
+| `outerAngle` | π/4 | Spot outer half angle in radians; above π/2 it is clamped and reported |
+| `visible` | `true` | Whether the light is on |
+| `castShadows` | `false` | Not written; reported in `losses` |
+| `channels` | every channel | Not written; reported when not every channel |
+| `layer` | `0` | Not written; reported when not 0 |
+
 ### What the file holds
 
 - Meshes: positions, normals, UVs, the second UV set, vertex colours and custom attributes (as `_name`). Tangents are written where a material has a normal map or anisotropy; a mesh with an anisotropic material and no tangents is listed in `losses`.

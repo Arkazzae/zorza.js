@@ -21,7 +21,7 @@ Set `camera.safeArea` to a `{ x, y, width, height }` rectangle in output pixels 
 
 `createCamera` and `frameBounds` reject a safe area whose `x`, `y`, `width` or `height` is negative or not finite. Neither the update nor `engine.frame` throws for it: each update clamps the rectangle into the view instead. A rectangle that ends a fraction past the view, as one computed from CSS pixels × `devicePixelRatio` can against a rounded canvas size, is cut at the view's edge. A rectangle left narrower or lower than one pixel, such as a zero width or one placed entirely outside the view, becomes one pixel at its near edge (its left or top edge, kept inside the view). The optical center so stays inside the view and moves continuously as a panel closes. `updateCamera(camera, aspect)` has no output size to place the rectangle in and keeps the view centered.
 
-`frameBounds(camera, bounds, { width, height, padding })` frames a box (`{ min, max }`) or a sphere (`{ center, radius }`) inside the padded safe area. Supply the view dimensions in output pixels. Padding defaults to zero. The function aims at the bounds center along the existing view direction, adjusts perspective distance or orthographic height, and updates the matrices. For an orbit, copy `camera.target` into `orbit.target` and assign the returned value to `orbit.distance`.
+`frameBounds(camera, bounds, { width, height, padding })` (`CameraFrameOptions`; `padding` is in output pixels) frames a box (`{ min, max }`) or a sphere (`{ center, radius }`) inside the padded safe area. Supply the view dimensions in output pixels. Padding defaults to zero. The function aims at the bounds center along the existing view direction, adjusts perspective distance or orthographic height, and updates the matrices. For an orbit, copy `camera.target` into `orbit.target` and assign the returned value to `orbit.distance`.
 
 ## Orthographic projection
 
@@ -194,6 +194,8 @@ When the shot changes, call `engine.cut()` before resuming `frame`, even when re
 ## Clip a view at a plane
 
 A mirror camera stands behind its mirror and looks through it, so whatever lies behind the mirror is in its way: the floor's slab, the pipes under it. `CameraView.clip` takes a world plane `[nx, ny, nz, d]`, and the view draws only what has `n·p + d > 0`. It tilts the near plane of that view's projection onto the plane, so there is no other pass, shader or pipeline.
+
+`ViewDesc` is a view without its camera: `destination`, `rect`, `mask`, `temporalScale` and `upscale`, as `CameraView` takes them.
 
 ```ts
 import { reflectCamera } from 'zorzajs/materials';

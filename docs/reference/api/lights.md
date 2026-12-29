@@ -63,6 +63,8 @@ Run `examples/lights-check/?cost=1` to measure your machine.
 
 ## `areaLight(options)`
 
+The options are `AreaLightOptions`.
+
 A flat rectangle that emits evenly from the side `direction` points to, or from both sides.
 
 | Option | Meaning |
@@ -83,6 +85,8 @@ An area light casts no shadows: `castShadows: true` throws when the scene is mad
 Diffuse light is the exact integral over the rectangle, with a small error at grazing views. Highlights are a fit (Heitz and others, 2016). The fit is weakest at middle roughness seen at a grazing angle.
 
 ## `iesLight(profile, options)`
+
+The options are `IesLightOptions`.
 
 A light whose intensity follows a photometric profile round its direction.
 
@@ -118,6 +122,8 @@ Returns an `IesProfile` from the text of an `.ies` file. It reads the LM-63 form
 Horizontal angles may cover 0 alone, 0 to 90, 0 to 180, 90 to 270 or 0 to 360 degrees. All but the last repeat by symmetry.
 
 ## `projectorLight(picture, options)`
+
+The options are `ProjectorLightOptions`.
 
 A spot light that multiplies its colour by a picture through its cone.
 

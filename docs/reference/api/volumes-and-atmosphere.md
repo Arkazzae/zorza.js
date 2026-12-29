@@ -20,8 +20,10 @@ const scene = await engine.createScene(content, {
 
 Each entry of `SceneOptions.volumes` is a `VolumeDesc`. Box indices follow declaration order. A record such as `{ volumes: { smoke: box } }` gives the box a name. A list entry can also set `name`. Move the box with `scene.volumes.smoke.position.set(1, 2, 3)`, or assign a quaternion to `scene.volumes.smoke.rotation`. The `set` method accepts a partial pose and keeps omitted values.
 
-| `VolumeDesc` field | Default | Range and effect |
+<!-- members: zorzajs VolumeDesc -->
+| `VolumeDesc` field | When left out | Range and effect |
 | --- | --- | --- |
+| `name` | none | Name in `scene.volumes`, for an entry of a list; in a record the key is the name |
 | `size` | required | Density grid `{ width, height, depth }` in texels: positive integers within the device texture limit. Fixed for the scene |
 | `position` | required | Box centre, world metres |
 | `halfSize` | required | Half width, height and depth of the box, metres, each above 0 |
@@ -37,15 +39,18 @@ Each entry of `SceneOptions.volumes` is a `VolumeDesc`. Box indices follow decla
 | `glass` | `false` | Carries the volume through refracting glass in this scene |
 | `lightMask` | every channel | The light channels the box takes; see [Which lights reach a box](#which-lights-reach-a-box) |
 | `nearFade` | none | Clear air before the eye, `[from, to]` metres; see [Clear air before the eye](#clear-air-before-the-eye) |
+| `hook` | none | A medium that is a function, set by `volumeHook`; see [volumes as functions](volume-hooks.md). From 0.9.0 |
 
-| `VolumeMedium` field | Default | Range and effect |
+<!-- members: zorzajs VolumeMedium -->
+| `VolumeMedium` field | When left out | Range and effect |
 | --- | --- | --- |
 | `scattering` | required | Scattering albedo, linear RGB, each 0 to 1 |
 | `extinction` | required | Extinction per metre at full density, 0 or more |
 | `anisotropy` | `0` | Henyey–Greenstein asymmetry, strictly between −1 and 1 |
 | `emission` | `[0, 0, 0]` | Emitted light per metre at full density, linear RGB, each 0 or more |
 
-| `VolumeDetail` field | Default | Range and effect |
+<!-- members: zorzajs VolumeDetail -->
+| `VolumeDetail` field | When left out | Range and effect |
 | --- | --- | --- |
 | `size` | required | Tile grid `{ width, height, depth }` in texels |
 | `density` | required | R8 tile bytes |
@@ -227,7 +232,8 @@ weather.update(seconds, scene);
 
 All horizontal pairs are world X and Z, in metres.
 
-| `createAtmosphere` option | Default | Range and effect |
+<!-- members: zorzajs AtmosphereOptions -->
+| `createAtmosphere` option | When left out | Range and effect |
 | --- | --- | --- |
 | `position` | required | Box centre, world metres |
 | `halfSize` | required | Half extents, metres, each above 0 |
@@ -247,7 +253,8 @@ All horizontal pairs are world X and Z, in metres.
 | `localLightSteps` | none | Integer from 1 to 64, passed to the volume |
 | `budget` | none | Cells regenerated per `update`, a positive integer, or `true` for 12,288 |
 
-| `AtmosphereFront` field | Default | Range and effect |
+<!-- members: zorzajs AtmosphereFront -->
+| `AtmosphereFront` field | When left out | Range and effect |
 | --- | --- | --- |
 | `center` | required | Front centre at time 0, metres |
 | `radius` | required | Radius, metres, above 0 |
@@ -274,6 +281,7 @@ Keep the sun first among the scene's directional lights, and keep the light at `
 
 Without `budget`, each `update` with a different time regenerates every cell. With `budget`, each update regenerates that many cells into a staging copy. The volume shows the next field only when every cell is done, after `ceil(cells / budget)` updates.
 
+<!-- members: zorzajs Atmosphere; omit: update -->
 | Member | Meaning |
 | --- | --- |
 | `volume` | The `VolumeDesc` to pass in `SceneOptions.volumes` |

@@ -48,6 +48,8 @@ A page that cannot start the worker reads on the calling thread and writes one c
 | --- | --- |
 | `worker` | A module worker of the game's own that imports `zorzajs/fetch-pack/worker`; `fetchPack` never stops it. `false` reads on the calling thread. |
 
+`FetchPackOptions` is `StreamPackOptions` with `init`, the options of the request (its `signal` gives the load up), and `worker`.
+
 ### `openPackStream(stream, options?)`
 
 ```ts

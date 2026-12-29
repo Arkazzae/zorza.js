@@ -79,7 +79,8 @@ A picture above the tier's texture limit is shrunk to sides that are multiples o
 
 ### Material defaults
 
-| Fields | Default |
+<!-- members: zorzajs MaterialDesc -->
+| Fields | When left out |
 | --- | --- |
 | `name` | `material${index}` for diagnostics |
 | `color` | `[1, 1, 1]`. A hex string `'#rrggbb'` or `'#rgb'` (sRGB), or three linear numbers. |
@@ -95,6 +96,9 @@ A picture above the tier's texture limit is shrunk to sides that are multiples o
 | `wrap`, `sampler` | Repeat and linear filtering, including between mip levels. Sampler fields override wrapping and filtering. |
 | `occlusion` | None: occlusion is the red channel of `ormTexture`. See [A separate occlusion map](#a-separate-occlusion-map). |
 | `bump` | None. See [A height map](#a-height-map). |
+| `clearcoat`, `sheen`, `anisotropy`, `iridescence`, `diffuseRoughness` | None. See [Material lobes](#material-lobes). |
+| `impostor` | None. A baked view grid, a `MaterialImpostor` |
+| `volumeFade` | False. Fades a blended surface through the volume before it. Experimental |
 | `alphaToCoverage` | `false`. See [Softer cut edges](../../guides/materials.md#softer-cut-edges). |
 | `alphaHash` | `false`. See [Hashed cut edges](../../guides/materials.md#hashed-cut-edges). |
 | `depthBias` | `0`. A number or `{ constant, slope }`; positive draws in front. See [Paint and stamps](../../guides/materials.md#paint-and-stamps-that-lie-on-a-surface). |
@@ -112,6 +116,63 @@ Set `glass.transmission` from 0 to 1 to enable transmission on a lit material. I
 For water seen at a grazing angle, try `glass.refractionEdgeFade: 0.06`. This fades the transmitted color to the background directly behind the surface over the outer 6% of the shorter viewport dimension, measured at the projected ray exit. An exit outside the view or behind the camera uses the unrefracted sample. The transition takes a second color sample at the same roughness. Thickness and absorption still follow the full ray. The allowed range is 0 to 0.5. Zero (the default) keeps the previous clamp to the last texel. The blended glass fallback ignores this setting.
 
 For moving ripples, list `'normal'` in `animatedUv` and scroll the material’s `normalTexture` with `scene.materials[material].setTextureTransform`. The same shading normal steers highlights and refraction. Keep physical depth in the thickness map. Glass does not infer thickness from scene depth.
+
+### Parts of a material
+
+`MaterialDesc.sampler`, `specular`, `clearcoat`, `glass` and `impostor` take these records. All fields are optional unless marked required.
+
+<!-- members: zorzajs MaterialSampler -->
+| `MaterialSampler` field | When left out | Meaning |
+| --- | --- | --- |
+| `addressModeU` | `wrap`, else `'repeat'` | `'repeat'`, `'clamp-to-edge'` or `'mirror-repeat'` along U |
+| `addressModeV` | `wrap`, else `'repeat'` | The same along V |
+| `magFilter` | `'linear'` | `'linear'` or `'nearest'` where the texture is magnified |
+| `minFilter` | `'linear'` | `'linear'` or `'nearest'` inside a mip level when minified |
+| `mipmapFilter` | `'linear'` | `'linear'` or `'nearest'` between levels; `'none'` samples the full-size level only |
+
+One sampler serves all of a material's textures and the alpha test of its base color in the shadow pass.
+
+<!-- members: zorzajs MaterialSpecular -->
+| `MaterialSpecular` field | When left out | Meaning |
+| --- | --- | --- |
+| `strength` | `1` | Strength of the reflection, 0 to 1 |
+| `color` | `[1, 1, 1]` | Reflection color, `'#rrggbb'` or linear RGB; it may exceed 1 |
+| `strengthTexture` | weight 1 | Texture index, usage `'specular'`; the weight is read from alpha |
+| `colorTexture` | white | Texture index, usage `'specular'`; the color is read from RGB. It may be the same texture |
+| `uv` | primary placement | `[a, b, c, d, tx, ty]` for both textures, relative to the placed uv0 |
+| `colorUv` | `uv` | Placement of the color texture when the material uses two UV sets |
+
+<!-- members: zorzajs MaterialClearcoat -->
+| `MaterialClearcoat` field | When left out | Meaning |
+| --- | --- | --- |
+| `strength` | `0` | Coat strength, 0 to 1. At 0 the material draws as without a coat |
+| `roughness` | `0` | Coat roughness, 0 to 1 |
+| `strengthTexture` | none | Index of a linear texture; the strength is read from red |
+| `roughnessTexture` | none | Index of a linear texture; the roughness is read from green |
+| `normalTexture` | geometry normal | Index of a `'normal'` texture for the coat alone |
+| `normalScale` | `1` | Scale of the coat normal map |
+| `uv` | primary placement | Placement of the three coat textures. The normal map ignores a rotation or mirror in it |
+
+<!-- members: zorzajs MaterialGlass -->
+| `MaterialGlass` field | When left out | Meaning |
+| --- | --- | --- |
+| `transmission` | required | Share of light passed through, 0 to 1 |
+| `thickness` | `0` | Distance across the volume in mesh units; 0 is a thin surface |
+| `refractionEdgeFade` | `0` | Fade to the unrefracted background near screen edges, 0 to 0.5 of the shorter side |
+| `dispersion` | `0` | Color separation, 0 or more (20 divided by the Abbe number) |
+| `attenuationDistance` | `Infinity` | World distance at which light takes on `attenuationColor` |
+| `attenuationColor` | `[1, 1, 1]` | `'#rrggbb'` (sRGB) or linear RGB in 0 to 1 |
+| `transmissionTexture` | none | Index of a linear texture; red is read |
+| `thicknessTexture` | none | Index of a linear texture; green is read |
+| `transmissionUv` | primary placement | Placement of the transmission texture, as `normalUv` |
+| `thicknessUv` | primary placement | Placement of the thickness texture, as `normalUv` |
+| `thicknessScale` | `[1, 1, 1]` | Axis lengths, 0 or more, baked into packed geometry; the pack reader sets it |
+
+<!-- members: zorzajs MaterialImpostor -->
+| `MaterialImpostor` field | When left out | Meaning |
+| --- | --- | --- |
+| `grid` | required | Tiles along each side of the atlas, a whole number from 1 to 64 |
+| `kind` | `'sphere'` | `'sphere'` for every direction or `'hemisphere'` for those above the horizon |
 
 ### A separate occlusion map
 
@@ -238,6 +299,105 @@ A point or spot light also takes `radius`, the size of the lamp in metres, which
 
 Set `castShadows: true` at scene build and optionally provide `shadow` settings for the light's kind. See [Lights and shadows](../../guides/lights-and-shadows.md#shadows).
 
+The fields every light takes are those of `LightOptions`:
+
+<!-- members: zorzajs LightOptions -->
+| `LightOptions` field | When left out | Meaning |
+| --- | --- | --- |
+| `visible` | `true` | Whether the light starts on; a hidden light keeps its intensity |
+| `name` | the record key | Name in `scene.lights`: not empty, not an index, not a list member such as `map` |
+| `color` | `[1, 1, 1]` | Linear RGB |
+| `intensity` | `1` | Luminous intensity; point and spot lights fall off as 1/d² |
+| `layer` | `0` | Light layer, 0 to 7; the frame carries one intensity per layer |
+| `channels` | every channel | Bit mask matched against an instance's `lightMask` |
+| `castShadows` | `false` | Asks for shadow maps; views are assigned at scene build, in light order |
+
+## Mesh descriptors
+
+`MeshDesc` is the built form of a mesh. `buildMesh`, the pack reader and the other builders make it, so a game seldom writes one by hand.
+
+<!-- members: zorzajs MeshDesc -->
+| `MeshDesc` field | Meaning |
+| --- | --- |
+| `name` | Name of the mesh, used by `scene.add` and in errors |
+| `layout` | `'static'` (24 bytes a vertex) or `'skinned'` (32 bytes) |
+| `vertexCount` | Number of vertices |
+| `vertices` | `vertexCount` × stride bytes in the engine's vertex layout |
+| `indices` | Little-endian indices |
+| `indexFormat` | `'uint16'` up to 65,535 vertices, else `'uint32'` |
+| `submeshes` | Index ranges, each with its material |
+| `aabbMin` | Lower corner of the box that positions are quantized against |
+| `aabbMax` | Upper corner of that box |
+| `uvMin` | Lower end of the uv0 quantization range |
+| `uvMax` | Upper end of that range |
+| `boundsMin` | Optional wider culling box for a skinned or morphed mesh; give it with `boundsMax` |
+| `boundsMax` | Upper corner of the culling box. Widen it when joints go beyond the clips |
+| `vertexColors` | The second UV of every vertex holds linear RGBA color. Such a mesh takes no lightmap |
+| `secondaryUv` | Optional second material UV set, two float32 a vertex |
+| `attributes` | The mesh's own vertex attributes, read by name by hooks and materials |
+| `morph` | Morph targets (`MorphDesc`). Such a mesh is never merged |
+| `pick` | `true` copies the triangles for `scene.pick` and pointer events; `'posed'`, from 0.9.0, also takes deforming meshes |
+| `stretch` | Lets its instances take a scale per axis and mirrors. Default `false` |
+| `instanceSources` | From 0.9.0. Index ranges that are copies of an instanced glTF node, so a pick names the node and instance |
+| `placements` | From 0.9.0. Where the copies of a shared mesh stand, as a pack wrote them |
+| `clusterLod` | Cluster cuts from `buildClusterMesh` of `zorzajs/cluster-lod` |
+| `clusterStream` | Marks a fixed cut that waits for a streamed hierarchy |
+| `indicesChecked` | Says every index is below `vertexCount`, so the load check is skipped. The pack reader and `buildMesh` set it |
+
+<!-- members: zorzajs SubmeshDesc -->
+| `SubmeshDesc` field | When left out | Meaning |
+| --- | --- | --- |
+| `firstIndex` | required | First index of the range, counted in indices |
+| `indexCount` | required | Number of indices |
+| `baseVertex` | `0` | Added to every index of the range |
+| `material` | required | Index into the content's materials |
+
+<!-- members: zorzajs VertexAttributeDesc -->
+| `VertexAttributeDesc` field | When left out | Meaning |
+| --- | --- | --- |
+| `name` | required | Name that hooks and materials read |
+| `size` | required | Values a vertex, 1 to 4 |
+| `format` | `'float32'` | From 0.9.0. A compact format takes one whole element a vertex, whatever `size` |
+| `data` | required | Little-endian bytes in vertex order |
+
+<!-- members: zorzajs MorphDesc -->
+| `MorphDesc` field | When left out | Meaning |
+| --- | --- | --- |
+| `targetCount` | required | Number of targets |
+| `attributes` | required | 1 for position, 2 with normals, 3 with tangents |
+| `deltas` | required | snorm16 deltas in the pack's layout |
+| `scales` | required | Three per target: the scales of its position, normal and tangent deltas |
+| `weights` | all 0 | Default weight of each target |
+
+From 0.9.0, a mesh from a pack can name the copies of an instanced node:
+
+<!-- members: zorzajs InstanceSourceDesc -->
+| `InstanceSourceDesc` field | Meaning |
+| --- | --- |
+| `firstIndex` | First index of the range |
+| `indexCount` | Number of indices |
+| `node` | glTF node index |
+| `instance` | Instance within the node, from 0 |
+
+<!-- members: zorzajs LightmapSetDesc -->
+| `LightmapSetDesc` field | Meaning |
+| --- | --- |
+| `width` | Width of an atlas in texels |
+| `height` | Height of an atlas in texels |
+| `layersPerAtlas` | Light layers stored for each atlas, 1 to 8 |
+| `atlasCount` | Number of atlases |
+| `data` | `rgba16float` half bits, array layers first, rows top to bottom |
+
+<!-- members: zorzajs TextureOptions -->
+| `TextureOptions` field | When left out | Meaning |
+| --- | --- | --- |
+| `name` | by texture index | Label for diagnostics |
+| `usage` | required | What the texture is sampled as: `'color'`, `'emissive'`, `'normal'`, `'orm'` and the others |
+| `colorSpace` | by `usage` | `'srgb'` for color, emissive and specular, else `'linear'` |
+| `mipmaps` | `true` | Makes a full mip chain on the GPU |
+| `compress` | `false` | From 0.9.0. See [Pictures compressed while they load](#pictures-compressed-while-they-load) |
+| `resize` | `true` | From 0.9.0. See [Textures a tier must not shrink](#textures-a-tier-must-not-shrink) |
+
 ## Mesh builders (`buildMesh`, `buildMeshes`)
 
 | Export | Signature | Behavior |
@@ -247,7 +407,8 @@ Set `castShadows: true` at scene build and optionally provide `shadow` settings 
 
 ### `MeshInput`
 
-| Field | Type / Length | Default | Notes |
+<!-- members: zorzajs MeshInput -->
+| Field | Type / Length | When left out | Notes |
 | --- | --- | --- | --- |
 | `name` | `string` | required | Used in errors and `scene.add(name)` |
 | `pick` | `boolean ∣ 'posed'` | `false` | Include triangles in ray picks and pointer events. `true` needs a static or rigid mesh without morph targets; `'posed'`, from 0.9.0, also takes [deforming ones](scene.md#mesh-picking). |
@@ -262,6 +423,9 @@ Set `castShadows: true` at scene build and optionally provide `shadow` settings 
 | `joints`, `weights` | `4n` each | none | Both required for skinned layout; joints `0..255` |
 | `submeshes` | `readonly SubmeshInput[]` | single range | `{ firstIndex, indexCount, material }`; not with `material` |
 | `material` | `number` | `0` | Single-submesh material index |
+| `attributes` | `VertexAttributeInput[]` | none | The mesh's own vertex attributes, read by name by hooks and materials |
+| `ranges` | `MeshRanges` | the input's own | Pins the quantization boxes; a value outside them fails. A mesh may be passed as its own ranges |
+| `mutable` | `boolean` | `false` | Lets a scene edit update the vertices in place (`SceneEdit.updateMesh`) |
 | `wideIndices` | `boolean` | `false` | `buildMesh` only |
 
 ### Tessellation and height displacement

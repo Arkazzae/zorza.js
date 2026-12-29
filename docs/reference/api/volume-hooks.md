@@ -41,6 +41,21 @@ Scene depth, the sun's shadow, lamps and their shadows, `lightMask`, `ambient`, 
 
 A hook samples up to 4 textures of `SceneContent.textures`, named with their indices in `textures`. Declare 3D and array textures of [`zorzajs/texels`](texels.md) in `textureTypes`, and repeating ones in `repeat`. Sample `name` with `nameSampler` and `textureSampleLevel`. `writeTextureLayer` plays a recorded simulation. A camera view's target is refused.
 
+<!-- members: zorzajs/volume-hooks VolumeHookDesc -->
+| `VolumeHookDesc` field | When left out | Meaning |
+| --- | --- | --- |
+| `name` | required | Names the hook in errors and GPU labels |
+| `wgsl` | required | Declares `fn medium(c: MediumIn) -> Medium` and any helpers |
+| `params` | none | Live numbers of each box, 16 floats at most, read as `c.params.<name>` |
+| `values` | 0 | Values a box starts with where it gives none |
+| `textures` | none | Up to 4 textures, by name, as indices into `SceneContent.textures` |
+| `textureTypes` | 2D | Shape of a texture that is not 2D |
+| `repeat` | clamp | Names of the textures that repeat outside 0 to 1 |
+| `stepLength` | the tier's count | Metres between samples along a ray |
+| `maxSteps` | `64` | Most samples of a ray with a `stepLength`, 1 to 256 |
+
+`HookedVolumeDesc`, which `volume` returns, is a `VolumeDesc` plus `set(values)`, which changes the named parameters of that box from the next frame.
+
 ## Cost and step length
 
 A step calls the function once, so its cost is the function's cost. A texture read is cheap; three octaves of noise written in the shader are not. A medium that scatters calls it again 4 times a step towards the sun, 2 on the low tier. A medium that only glows does not.

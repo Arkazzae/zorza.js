@@ -21,7 +21,7 @@ await app.start(dt => { app.objects.cube.rotation.y += dt; });
 
 The camera is ready for picking at the initial canvas size before the first frame. Use `app.start(update?)` to schedule drawing, `app.stop()` to pause and `app.destroy()` to release the engine. The update receives the step and elapsed time in seconds.
 
-Choose `backend` at the top level or inside `engine`. Pass [scene options](scene-options.md) in `scene`. Each object key names its mesh and material. For loaded models, water or other scene content, use `app.engine.createScene` or start with `createEngine`.
+The options are `AppOptions3D`. Choose `backend` at the top level or inside `engine`. Pass [scene options](scene-options.md) in `scene`. Each object key names its mesh and material. For loaded models, water or other scene content, use `app.engine.createScene` or start with `createEngine`.
 
 ## Engine and support checks
 
@@ -39,7 +39,8 @@ isWebGPUAvailable(): Promise<boolean>
 
 ## `EngineOptions`
 
-| Field | Type | Default | Meaning |
+<!-- members: zorzajs EngineOptions -->
+| Field | Type | When left out | Meaning |
 | --- | --- | --- | --- |
 | `backend` | `'webgpu' \| 'webgl2' \| 'auto'` | `'auto'` | The renderer to start. See [Backends](#backends) |
 | `tier` | `'low' \| 'medium' \| 'high' \| 'ultra'` | `'high'` | Selects [quality knobs](../../guides/post-processing-and-quality.md#quality-tiers) |
@@ -50,6 +51,8 @@ isWebGPUAvailable(): Promise<boolean>
 | `transparent` | `boolean` | `false` | Shows the page through the canvas where nothing is drawn. See [Transparent canvas](#transparent-canvas) |
 | `onError` | `(message: string) => void` | `console.error` | Uncaptured GPU errors and device loss; bad values found in a live record during a frame (`scene.ambient`), once per bad value, without throwing |
 | `gpu` | `{ powerPreference?, disableFeatures? }` | `'high-performance'`, none | Optional device overrides. `disableFeatures` lists WebGPU features, or WebGL 2 extensions on that backend, to treat as absent |
+
+`gpu` is a `GpuOptions` without `onError`, which `EngineOptions.onError` covers.
 
 ## Transparent canvas
 
@@ -77,6 +80,8 @@ The output pass divides each scene sample by its coverage, applies exposure, ton
 | `frameViews(scene, list, nowMs, update?)` | `void` | Runs `update` once, then moves followers and advances model animations before resolving attachments. Every camera draws the same scene state. |
 | `start(scene, camera, update?, after?)` | `void` | Runs a `requestAnimationFrame` loop until the scene is destroyed or you call `stop()`. Calls `after()` once the frame is submitted. |
 | `stop()`, `destroy()` | `void` | Stops loop; `destroy()` frees all live scenes, engine resources, and `GPUDevice` (idempotent) |
+
+`createEnvironment` takes `EnvironmentOptions`: `size` (specular face, a power of two from 16 to 256; the tier's), `rotation` (yaw about +Y, radians; 0) and `maxRadiance` (above 0 and at most 65504, the default).
 
 `frame` and `frameViews` take a timestamp in milliseconds. Use the timestamp from `requestAnimationFrame`. Both methods and `start` call `update(dt, time)` with **seconds**. The first `dt` is zero. Later frames cap `dt` at 0.1 seconds. If you set a positive `fixedDt`, every frame uses that value, including the first. `time` is the sum of those steps.
 

@@ -321,7 +321,7 @@ scene.findByTag({ all: ['interactable', 'door'] }); // [door]
 | `worldPosition` | The composed position, read-only. |
 | `visible` | The node's own flag. A hidden node hides its subtree, and each child keeps its own flag. Cameras are not affected. |
 | `tags` | The node's tags. A node that links an instance, light or camera shows that object's tags. |
-| `add(child, options?)` | Appends a group or an object and returns its node. `options` (`name`, `id`, `data`) are for objects. |
+| `add(child, options?)` | Appends a group or an object and returns its node. `options` (`LinkOptions`: `name`, `id`, `data`) are for objects. |
 | `detach({ keep? })` | Leaves the parent. `'world'` (the default) keeps the place, `'local'` keeps the numbers. A group becomes a root. A linked object is free again and its node is gone. |
 | `remove({ releaseChildren? })` | Removes the node and its subtree: instances, lights and packed nodes leave the scene, cameras are only unlinked. With `releaseChildren`, the children stay in place under this node's parent. |
 | `traverse(fn)` | This node and everything under it, parents first. |
@@ -360,7 +360,7 @@ await out.commit();
 
 | `SceneEdit` member | Meaning |
 | --- | --- |
-| `addTextures`, `addMaterials`, `addMeshes` | `(descs, { group? }) => number`: the index of the first. Descriptions get `createScene`'s checks when staged; a material names textures, a mesh names materials, by the indices these return. A material an edit adds cannot be glass or name a shader definition; from 0.9.0 it may be the scene's first with a coat, a sheen or another extension. A mesh it adds cannot have morph targets, a secondary UV set or, from 0.9.0, `stretch: true`. Its vertex attributes come with it, from 0.9.0 |
+| `addTextures`, `addMaterials`, `addMeshes` | `(descs, EditAddOptions?) => number`, where `group` owns what is added (default: the scene): the index of the first. Descriptions get `createScene`'s checks when staged; a material names textures, a mesh names materials, by the indices these return. A material an edit adds cannot be glass or name a shader definition; from 0.9.0 it may be the scene's first with a coat, a sheen or another extension. A mesh it adds cannot have morph targets, a secondary UV set or, from 0.9.0, `stretch: true`. Its vertex attributes come with it, from 0.9.0 |
 | `addStatics(descs)` | Static placements (`EditStaticDesc`: `StaticInstanceDesc` with `group?`), each in its group (default 0). `merge: false` keeps a placement instanced, so its mesh's vertices can be updated |
 | `removeStatics(group)` | Removes a group's statics; its assets stay |
 | `replaceTexture(index, desc)`, `replaceMesh(index, desc)` | A new texture or mesh at the same index. A texture keeps its usage; a mesh keeps its name, layout, submesh count, materials and geometry features |
@@ -368,6 +368,8 @@ await out.commit();
 | `writeTextureRegion(index, region, data, layout?)` | Writes a rectangle of RGBA8 texels to an editable texture (`editable: true` on its description: RGBA8 at its image's size on every tier). The texels are copied when staged; writes apply in staging order |
 | `claim(group, refs)`, `release(refs)`, `releaseGroup(group)` | Ownership: `claim` makes a group one more owner of existing assets (a texture two levels share); `release` frees assets nothing refers to; `releaseGroup` removes the group's statics and frees what only it owned and nothing uses (the rest becomes the scene's: `EditReport.retained`) |
 | `commit(options?)`, `abort()`, `state` | `commit({ budgetMs? })` queues the edit or retries a failed one with the same indices; `abort()` gives it up unless it has published. On WebGPU the prepare's CPU work (the static chunks it plans and records, and those it records again when the material set grows) runs in slices of `budgetMs` (default 4), the task yielding between them so frames go on. Since 0.9.0 the merge of one chunk is cut too, between statics and runs of vertices; no frame draws a half-built chunk. A step that alone runs longer makes a longer slice. The report gives `slices` and `longestSliceMs`, timed from the end of the prepare's loading: decoding and uploading textures, compiling pipelines and writing materials and added meshes await the GPU and are not counted. On WebGL 2 statics are instances spawned at the publish point, so the prepare runs as one slice. Picking copies are sliced on both backends ([Mesh picking](#mesh-picking)) |
+
+An edit takes `EditMeshDesc`, a `MeshDesc` with `mutable` (vertices may be updated), and `EditTextureDesc`, a `TextureDesc` with `editable` (rectangles may be written; RGBA8 usages, not normal maps).
 
 A material an edit adds may name any hook in the scene's `SceneOptions.hooks`, with its own `hookParams` and `hookTextures`. The hook may be one that no material used when the scene was created:
 
@@ -466,6 +468,8 @@ box.remove();
 | `skeleton(model, options?)` | Joints and bones of a model instance with a skeleton | `color`, `width` |
 | `normals(object, options?)` | One line per vertex of a mesh with `pick: true` | `length` 0.1 m, `mesh`, `color`, `width` |
 
+The option types are `GridOptions`, `AxesOptions`, `BoundsOptions`, `FrustumOptions`, `LightGuideOptions` and `NormalsOptions`; `skeleton` takes the `color` and `width` that the others share.
+
 Each returns a `Guide` with `update()`, `visible`, `remove()` and `alive`. `update()` reads the source again and allocates nothing. It throws after `remove()` and when the object or light was removed. A second `remove()` does nothing.
 
 - A frustum reads the camera as last updated (`updateCamera`, or a frame that drew it). `length` must be beyond `near`.
@@ -525,9 +529,9 @@ const actor = scene.add('hero', { position: [0, 0, 2] });
 actor.play('walk', { fade: 0.3 });
 ```
 
-For a pack with multiple models, pass `{ name }` to `loadModel`. The scene reads textures for the current device. Material names start with the model key, for example `hero/skin`. Reusing the same loaded model under another key shares the first key's content. Edit shared materials through `scene.materials['hero/skin']`. A model rejects the `material` and `materials` options, access to `actor.material` and calls to `actor.setMaterial`. Use `statics: [{ model: 'room' }]` for fixed, unanimated scenery.
+For a pack with multiple models, pass `{ name }` to `loadModel` (`LoadModelOptions`); `init` goes to `fetch`, with headers or a signal. The scene reads textures for the current device. Material names start with the model key, for example `hero/skin`. Reusing the same loaded model under another key shares the first key's content. Edit shared materials through `scene.materials['hero/skin']`. A model rejects the `material` and `materials` options, access to `actor.material` and calls to `actor.setMaterial`. Use `statics: [{ model: 'room' }]` for fixed, unanimated scenery.
 
-The engine advances animation after the game update and before it resolves attachments. `actor.clips` lists clip names. `play` defaults to a 0.2 second fade, looping, speed 1 and no restart. `stop({ fade })` returns to the rest pose. Listen with `actor.on('step', fn)` and unsubscribe with `actor.off('step', fn)`.
+The engine advances animation after the game update and before it resolves attachments. `actor.clips` lists clip names. `play` takes `PlayOptions`: `fade` in seconds (0.2), `loop` (true), `speed` (1) and `restart` (false). `stop` takes `StopOptions`, whose `fade` (0.2) returns to the rest pose. Listen with `actor.on('step', fn)` and unsubscribe with `actor.off('step', fn)`.
 
 With `actor.play('walk', { loop: false })`, the clip holds its final pose and sends `end` once. Starting another clip inside a listener defers its first update until the next frame, including a zero-duration clip. Changing the graph preserves the names of markers already queued. The player reuses the event object. Copy any values you need after the callback returns.
 
