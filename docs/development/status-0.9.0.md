@@ -314,7 +314,7 @@ Needs found while two games were built on the engine. In scope for 0.9.0 by the 
 | G51 A volume that is a function | addition | done | [`zorzajs/volume-hooks`](../reference/api/volume-hooks.md): a WGSL function gives density, colour and glow at each point of a box, on both backends. |
 | G52 Lamps on particles | addition | done | [Lit particles](../reference/api/particles.md#lit-particles) take point and spot lights with their shadows, the irradiance grid and a light mask per emitter. |
 | G53 Decals on the live world | addition | done | [`zorzajs/decals`](../reference/api/decals.md): marks on whatever is hit, from a fixed pool, on statics and movers. [The page](../../examples/decals-check/main.ts) passes on both backends, 22 checks each. |
-| G54 Several waters | addition | absent | [Water](../../src/materials/index.ts) is one rectangle a scene with reflections from the screen only. |
+| G54 Several waters | addition | done | [`createWaters`](../reference/api/water.md) of `zorzajs/water`: up to 16 pools with rings, mirror views and looks of their own, on both backends; [the page](../../examples/water-check/main.ts) passes. |
 | G55 Which lamps cast shadows | addition | done | [`createShadowDirector`](../reference/api/shadow-slots.md) chooses the lamps by distance, view, brightness and priority: [check page](../../examples/shadow-director-check/main.ts). |
 | G56 Cloth | addition | done | [`zorzajs/cloth`](../reference/api/cloth.md): nets with pins, wind and colliders, drawn as skinned meshes; twenty nets step in 0.75 ms. |
 | G57 Sound in rooms | addition | done | [`createRooms`](../guides/audio.md) has up to eight reverbs with a send for each sound, and asks the game what is blocked: [check page](../../examples/sound-rooms-check/main.ts). |
