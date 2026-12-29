@@ -49,6 +49,8 @@ export interface ParticleGpu {
   readonly device: GPUDevice;
   readonly kinds: KindGpu[];
   /** The particle clock (ParticleFrameStruct), written every frame. */
+  /** The scene's forces (particle-forces.ts), when a kind takes them. */
+  readonly forces: GPUBuffer | null;
   readonly clock: GPUBuffer;
   readonly depthLayout: GPUBindGroupLayout | null;
   readonly emptyGroup: GPUBindGroup | null;
@@ -85,6 +87,8 @@ export async function createParticleGpu(r: Renderer, rs: RenderScene, kinds: rea
   const displayColor = rs.fog?.space === 'srgb';
   // Loaded with the first scene that has a lit kind.
   const lamps = kinds.some(k => k.features.lit) ? await (await import('./particle-lamps.ts')).loadParticleLamps(r, rs) : null;
+  // Loaded with the first scene that has a kind with forces.
+  const push = kinds.some(k => k.features.forces) ? await import('../../shaders/particles-forces.wgsl.ts') : null;
   checkSceneOpen(mem, 'particles');
   beginLoad(cache);
   try {
@@ -107,14 +111,25 @@ export async function createParticleGpu(r: Renderer, rs: RenderScene, kinds: rea
           [frameLayout, kindLayout, depthLayout, fadeBind]) : null,
       };
     };
-    const plain = kinds.some(k => !k.features.lit) ? family('', particlesWgsl, r.forward.frameLayout, PARTICLE_GROUP) : null;
-    const lit = lamps !== null ? family(lamps.suffix, lamps.wgsl, lamps.frameLayout(cache), lamps.kindDefs) : null;
-    const familyOf = (k: Kind) => (k.features.lit ? lit! : plain!);
+    // One family for each pair a kind asks: lit or not, with forces or not.
+    const families: ReturnType<typeof family>[] = [];
+    const familyIndex = (k: Kind) => (k.features.lit ? 1 : 0) + (k.features.forces ? 2 : 0);
+    for (const k of kinds) {
+      const at = familyIndex(k);
+      if (families[at] !== undefined) continue;
+      const suffix = k.features.lit ? lamps!.suffix : '', text = k.features.lit ? lamps!.wgsl : particlesWgsl;
+      const defs = k.features.lit ? lamps!.kindDefs : PARTICLE_GROUP;
+      const frameLayout = k.features.lit ? lamps!.frameLayout(cache) : r.forward.frameLayout;
+      families[at] = k.features.forces
+        ? family(`${suffix}.forces`, push!.particlesForcesWgsl(text), frameLayout, [...defs, push!.PARTICLE_FORCE_BINDING])
+        : family(suffix, text, frameLayout, defs);
+    }
+    const familyOf = (k: Kind) => families[familyIndex(k)];
     const names: string[] = [];
     const pipeline = (k: Kind, soft: boolean): Promise<GPURenderPipeline> => {
       const fade = anyFade && k.volumeFade, f = familyOf(k);
       const kindModule = fade ? f.fadeModule! : f.module;
-      const name = `particles${k.features.lit ? f.suffix : ''}${k.pipelineKey}${fade ? '.volume-fade' : ''}${soft ? '.soft' : ''}.${rs.colorFormat}.x${r.knobs.msaa}${displayColor ? '.srgb' : ''}`;
+      const name = `particles${k.features.lit ? lamps!.suffix : ''}${k.pipelineKey}${fade ? '.volume-fade' : ''}${soft ? '.soft' : ''}.${rs.colorFormat}.x${r.knobs.msaa}${displayColor ? '.srgb' : ''}`;
       names.push(name);
       return renderPipeline(cache, name, {
         layout: fade ? (soft ? f.softFadeLayout! : f.fadeLayout!) : soft ? f.softLayout! : f.layout,
@@ -143,7 +158,8 @@ export async function createParticleGpu(r: Renderer, rs: RenderScene, kinds: rea
       label: 'particles', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge', magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear',
     });
     const white = r.defaults.white.createView();
-    const lampGroup = lit !== null ? lamps!.frameGroup(r, rs, lamps!.frameLayout(cache)) : null;
+    const lampGroup = lamps !== null ? lamps.frameGroup(r, rs, lamps.frameLayout(cache)) : null;
+    const forces = push !== null ? createBuffer(device, mem, 'particles.forces', 128, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST) : null;
     const sprite = (kind: string, texture: GPUTexture): GPUTextureView => {
       if ('writeLayer' in texture) fail(`particles: kind ${kind}'s texture is a typed texture; a sprite takes a 2D one`);
       return texture.createView();
@@ -166,12 +182,13 @@ export async function createParticleGpu(r: Renderer, rs: RenderScene, kinds: rea
           { binding: 4, resource: sampler },
           { binding: 5, resource: { buffer: order ?? standIn! } },
           ...(masks !== null ? [{ binding: 6, resource: { buffer: masks } }] : []),
+          ...(k.features.forces ? [{ binding: 7, resource: { buffer: forces! } }] : []),
         ],
       });
       return { records, params, order, group: bind(), bind, texture: k.texture, sprite: rs.textures[k.texture], masks, frameGroup: masks !== null ? lampGroup! : rs.frameBindGroup, volumeFade: anyFade && k.volumeFade, pipeline: pipelines[i][0], softPipeline: pipelines[i][1] };
     });
     return {
-      device, kinds: gpuKinds, clock, depthLayout, depthGroups: new WeakMap(), pipelineNames: names,
+      device, kinds: gpuKinds, clock, forces, depthLayout, depthGroups: new WeakMap(), pipelineNames: names,
       emptyGroup: empty && device.createBindGroup({ label: 'particles.empty', layout: empty, entries: [] }),
     };
   } finally {

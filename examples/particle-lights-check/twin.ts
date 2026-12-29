@@ -32,3 +32,21 @@ export function srgb8(linear: number): number {
   const c = Math.min(1, Math.max(0, linear));
   return Math.round(255 * (c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055));
 }
+
+/**
+ * Where one force takes a particle at `p` of this age (shaders/particles-forces.wgsl.ts applyForce): `force` is its
+ * eight floats, the centre and reach, then the swirl's unit axis (zero for a push) and the strength.
+ */
+export function pushOnParticle(p: readonly [number, number, number], force: ArrayLike<number>, age: number): [number, number, number] {
+  const c = [force[0], force[1], force[2]], reach = force[3], axis = [force[4], force[5], force[6]], strength = force[7];
+  const d = [p[0] - c[0], p[1] - c[1], p[2] - c[2]], d2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+  if (d2 >= reach * reach) return [p[0], p[1], p[2]];
+  const amount = (1 - d2 / (reach * reach)) ** 2 * strength;
+  if (axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2] > 0.5) {
+    const cos = Math.cos(amount * age), sin = Math.sin(amount * age), along = (axis[0] * d[0] + axis[1] * d[1] + axis[2] * d[2]) * (1 - cos);
+    const across = [axis[1] * d[2] - axis[2] * d[1], axis[2] * d[0] - axis[0] * d[2], axis[0] * d[1] - axis[1] * d[0]];
+    return [0, 1, 2].map(a => c[a] + d[a] * cos + across[a] * sin + axis[a] * along) as [number, number, number];
+  }
+  const n = d2 > 1e-12 ? d.map(x => x / Math.sqrt(d2)) : [0, 1, 0];
+  return [p[0] + n[0] * amount, p[1] + n[1] * amount, p[2] + n[2] * amount];
+}

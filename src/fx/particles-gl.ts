@@ -65,7 +65,7 @@ function optionsOf(k: Kind, scene: GlRenderScene, rangeCompressed: boolean, grid
   return {
     sorted: f.sorted, velocity: f.velocity, sheet: f.sheet, ground: f.ground, drag: f.drag, turbulence: f.turbulence, lit: f.lit,
     // Display colour is the scene's target, every kind's (particle-gpu.ts), fogged or not.
-    textured: f.textured, fog: f.fog, displayColor: scene.fog?.space === 'srgb', soft: false, rangeCompressed, grid, sun, volumeFade: scene.volumes?.caps.fade === true && k.volumeFade,
+    textured: f.textured, fog: f.fog, displayColor: scene.fog?.space === 'srgb', soft: false, rangeCompressed, grid, sun, forces: f.forces, volumeFade: scene.volumes?.caps.fade === true && k.volumeFade,
   };
 }
 
@@ -90,6 +90,9 @@ export async function createGlParticles(
   // importing their module here would split it off every page with a grid.
   const grid = gridMode === 0 ? '' : programs.irradianceText!
     .fragment(gl, GRID_SKELETON, { irradianceGrid: gridMode } as ForwardGlslOptions, 0).split('vec3 shadeSurface(')[0];
+  // Loaded with the first scene that has a kind with forces.
+  const forces = kinds.some(k => k.features.forces) ? (await import('./particle-forces.ts')).createParticleForces() : null;
+  const push = forces !== null ? await import('../../shaders/gl/particles-forces.glsl.ts') : null;
   checkSceneOpen(mem, 'particles');
   const options = kinds.map(k => optionsOf(k, scene, programs.rangeCompressed, k.features.lit ? gridKind : 0));
   const softOptions = kinds.map((k, i) => (k.features.soft ? { ...options[i], soft: true } : null));
@@ -98,7 +101,7 @@ export async function createGlParticles(
     if (o === null) continue;
     const key = particleKey(o);
     if (programs.particles.has(key) || started.has(key)) continue;
-    const vertex = particleVertexGlsl(o);
+    const vertex = o.forces === true ? push!.particleForceVertexGlsl(particleVertexGlsl(o)) : particleVertexGlsl(o);
     const fragment = o.lit ? lamps!.particleLampFragmentGlsl(particleFragmentGlsl(o), o.sun === true) : particleFragmentGlsl(o);
     started.set(key, startProgram(gl, `particles ${key}`, o.lit ? lamps!.particleLampVertexGlsl(vertex, grid, o.sun === true) : vertex,
       o.volumeFade ? programs.volumeGlass!.volumeParticleGlsl(fragment) : fragment));
@@ -152,7 +155,7 @@ export async function createGlParticles(
     },
   };
   const names = [...new Set([...options, ...softOptions].flatMap(o => (o !== null ? [`particles ${particleKey(o)}`] : [])))];
-  const system = createParticleSystem(kinds, scene.dynamic, host.stats, writer, names) as GlParticleSystem;
+  const system = createParticleSystem(kinds, scene.dynamic, host.stats, writer, names, forces) as GlParticleSystem;
   (system as { draw: GlParticleSystem['draw'] }).draw = (vao, depth) => {
     const st = system.debug;
     if (st === null || st.drawN === 0 || host.record.lost) return;
@@ -186,7 +189,11 @@ export async function createGlParticles(
       }
       if (k !== lastKind) {
         lastKind = k;
-        if (program !== lastProgram) { lastProgram = program; gl.useProgram(program.program); }
+        if (program !== lastProgram) {
+          lastProgram = program;
+          gl.useProgram(program.program);
+          if (forces !== null && program.forces !== null) gl.uniform4fv(program.forces, forces.data);
+        }
         gl.bindBufferBase(gl.UNIFORM_BUFFER, PARTICLE_KIND_BINDING, kg.params.handle);
         gl.activeTexture(gl.TEXTURE0 + UNIT_PARTICLE_RECORDS);
         gl.bindTexture(gl.TEXTURE_2D, kg.records.texture.handle);
@@ -228,5 +235,5 @@ function finishParticleProgram(p: GlPrograms, s: StartedProgram): GlParticleProg
   const interval = gl.getUniformLocation(program, 'volumeInterval');
   if (interval !== null) gl.uniform1i(interval, UNIT_VOLUME_COLOR);
   const firstInstance = gl.getUniformLocation(program, 'firstInstance') ?? fail(`${s.label}: the program has no firstInstance uniform`);
-  return { program, firstInstance, lightMask: gl.getUniformLocation(program, 'lightMask') };
+  return { program, firstInstance, lightMask: gl.getUniformLocation(program, 'lightMask'), forces: gl.getUniformLocation(program, 'forces') };
 }

@@ -94,6 +94,11 @@ export interface ParticleKindDesc {
   readonly soft?: number;
   /** Shade with the ambient light (environment and hemisphere) and the first directional light instead of the plain colour (default false: emissive). */
   readonly lit?: boolean;
+  /**
+   * Take the scene's forces (Particles.forces): a push and a swirl the game sets while it runs (default false).
+   * From 0.9.0.
+   */
+  readonly forces?: boolean;
   /** In a scene with fog, whether these particles are fogged (default true). */
   readonly fog?: boolean;
 }
@@ -119,6 +124,7 @@ export interface KindFeatures {
   readonly drag: boolean;
   readonly turbulence: boolean;
   readonly lit: boolean;
+  readonly forces: boolean;
   readonly textured: boolean;
   readonly fog: boolean;
   readonly soft: boolean;
@@ -354,11 +360,11 @@ export function compileKind(desc: ParticleKindDesc, index: number, textures: num
 
   const features: KindFeatures = {
     sorted, velocity: align === 'velocity', sheet: desc.sheet !== undefined, ground, drag: drag > 0, turbulence: turbulence > 0,
-    lit, textured: texture >= 0, fog: fogged, soft: soft > 0 && softCapable,
+    lit, forces: desc.forces === true, textured: texture >= 0, fog: fogged, soft: soft > 0 && softCapable,
   };
   const pipelineKey = `${sorted ? '.sorted' : ''}${features.velocity ? '.velocity' : ''}${features.sheet ? '.sheet' : ''}`
     + `${ground === GROUND_KILL ? '.kill' : ground === GROUND_BOUNCE ? '.bounce' : ''}${features.drag ? '.drag' : ''}`
-    + `${features.turbulence ? '.turbulence' : ''}${lit ? '.lit' : ''}${features.textured ? '.textured' : ''}${fogged ? '.fog' : ''}`;
+    + `${features.turbulence ? '.turbulence' : ''}${lit ? '.lit' : ''}${features.forces ? '.forces' : ''}${features.textured ? '.textured' : ''}${fogged ? '.fog' : ''}`;
   return {
     index, name, capacity, maxEmitters, rate, lifeMin, lifeMax,
     shape, shapeA, shapeB, shapeC, surface, dir, across1, across2, spreadSpan: 1 - Math.cos(spread), radial: desc.radial === true,

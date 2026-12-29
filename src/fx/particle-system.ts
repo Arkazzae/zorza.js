@@ -20,6 +20,7 @@
 // itself: src/fx/particles.ts on WebGPU, src/render/gl/particles.ts on WebGL 2. It loads no WGSL.
 
 import { EngineError, fail } from '../core/assert.ts';
+import type { ForceState, ParticleForces } from './particle-forces.ts';
 import { Emitter, type EmitterOptions, type EmitterRoot } from './emitter-object.ts';
 import { PARTICLE_RECORD_FLOATS, ParticleFrameStruct } from '../render/particle-layout.ts';
 import { liveSlot, type DynamicSet } from '../render/dynamic-draws.ts';
@@ -33,6 +34,7 @@ import { MOTION_IO, particleMotionIo, pcg, unit } from './particle-motion.ts';
 export type { ParticleKindDesc, ParticleRange, ParticleShape, ParticleColorKey, ParticleSizeKey } from './particle-kinds.ts';
 
 export type { Emitter, EmitterOptions } from './emitter-object.ts';
+export type { ParticleForce, ParticleForces } from './particle-forces.ts';
 export type ParticleKinds = readonly ParticleKindDesc[] | Readonly<Record<string, Omit<ParticleKindDesc, 'name'>>>;
 
 export interface Particles {
@@ -43,6 +45,8 @@ export interface Particles {
   readonly time: number;
   /** Emitters that exist (removed ones whose particles still live included). */
   readonly emitters: number;
+  /** The pushes and swirls of the kinds with `forces: true`, else null. From 0.9.0. */
+  readonly forces: ParticleForces | null;
 }
 
 /** Bucket width of the live count (s). */
@@ -68,6 +72,8 @@ export interface ParticleWriter {
   order(kind: number, first: number, count: number, data: Uint32Array): void;
   /** A lit kind's light masks, one an emitter, when one was set (WebGL 2 reads them at its draws instead). */
   masks?(kind: number, data: Uint32Array): void;
+  /** The forces, when they were set (WebGL 2 reads them at its draws instead). */
+  forces?(data: Float32Array): void;
 }
 
 export interface SystemState {
@@ -131,6 +137,9 @@ export interface SystemState {
   /** Lit kinds: each emitter's light mask, per kind at its local slot, and which kinds changed. */
   readonly masks: Uint32Array[];
   readonly masksDirty: Uint8Array;
+  /** The scene's forces, when a kind takes them, and the box culling grows by them. */
+  readonly forces: ForceState | null;
+  readonly forceBox: Float64Array;
   serial: number;
   readonly clockData: Float32Array;
   /** Scratch: particleMotionIo's input and output, and the axes across a direction (spawnOne). */
@@ -193,6 +202,7 @@ export function compileKinds(input: ParticleKinds, textureCount: number, fog: bo
  */
 export function createParticleSystem(
   kinds: readonly Kind[], dyn: DynamicSet, stats: ParticleStats, writer: ParticleWriter, pipelines: readonly string[],
+  forces: ForceState | null = null,
 ): ParticleSystemCore {
   const slots = kinds.reduce((n, k) => n + k.maxEmitters, 0);
   const kindBase = new Int32Array(kinds.length);
@@ -227,6 +237,7 @@ export function createParticleSystem(
     buckets: new Uint32Array(Math.ceil(Math.min(maxLife, MAX_LIFE) / BUCKET) + 4), bucketDone: 0, live: 0,
     now: 0, serial: 0, frame: -1, bits: new Uint32Array(slots + 1),
     masks: kinds.map(k => new Uint32Array(k.maxEmitters)), masksDirty: new Uint8Array(kinds.length),
+    forces, forceBox: new Float64Array(6),
     clockData: new Float32Array(ParticleFrameStruct.size / 4), io: new Float64Array(MOTION_IO), args: new Float64Array(2),
     rnd: new Float64Array(RANDOMS + 1), hashes: new Uint32Array(8),
   };
@@ -256,6 +267,7 @@ function makeSystem(initial: SystemState, pipelines: readonly string[]): Particl
     set timeScale(v: number) { timeScale = Number.isFinite(v) && v >= 0 ? v : timeScale; },
     get time() { return s !== null ? s.now : 0; },
     get emitters() { return s !== null ? s.listCount : 0; },
+    forces: initial.forces,
   };
 
   const system: ParticleSystemCore = {
@@ -565,6 +577,10 @@ function prepareFrame(st: SystemState, out: Mutable, camera: Camera): void {
     st.masksDirty[k] = 0;
     if (st.writer.masks !== undefined) { st.writer.masks(k, st.masks[k]); uploadBytes += st.masks[k].byteLength; }
   }
+  if (st.forces?.dirty === true) {
+    st.forces.dirty = false;
+    if (st.writer.forces !== undefined) { st.writer.forces(st.forces.data); uploadBytes += st.forces.data.byteLength; }
+  }
   // The camera's planes, not the jitter-widened ones the statics take under temporal antialiasing: a jitter under half a
   // pixel moves no pixel centre's ray out of the unwidened frustum. Only outer MSAA samples of the outermost pixels reach
   // past it, by less than a pixel, where the box is already grown by the particles' whole reach.
@@ -634,8 +650,14 @@ function prepareFrame(st: SystemState, out: Mutable, camera: Camera): void {
     const speed = Math.max(box[b + 6], box[b + 13]);
     const g = Math.sqrt(k.motion.gx * k.motion.gx + k.motion.gy * k.motion.gy + k.motion.gz * k.motion.gz), L = k.lifeMax;
     const reach = speed * L + 0.5 * g * L * L + 1.8 * k.motion.turbulence + k.halfSizeMax + 0.5 * k.stretch * (speed + g * L);
-    const x0 = Math.min(box[b], box[b + 7]) - reach, y0 = Math.min(box[b + 1], box[b + 8]) - reach, z0 = Math.min(box[b + 2], box[b + 9]) - reach;
-    const x1 = Math.max(box[b + 3], box[b + 10]) + reach, y1 = Math.max(box[b + 4], box[b + 11]) + reach, z1 = Math.max(box[b + 5], box[b + 12]) + reach;
+    let x0 = Math.min(box[b], box[b + 7]) - reach, y0 = Math.min(box[b + 1], box[b + 8]) - reach, z0 = Math.min(box[b + 2], box[b + 9]) - reach;
+    let x1 = Math.max(box[b + 3], box[b + 10]) + reach, y1 = Math.max(box[b + 4], box[b + 11]) + reach, z1 = Math.max(box[b + 5], box[b + 12]) + reach;
+    if (k.features.forces) {
+      const f = st.forceBox;
+      f[0] = x0; f[1] = y0; f[2] = z0; f[3] = x1; f[4] = y1; f[5] = z1;
+      st.forces!.grow(f, k.halfSizeMax + 0.5 * k.stretch * (speed + g * L));
+      x0 = f[0]; y0 = f[1]; z0 = f[2]; x1 = f[3]; y1 = f[4]; z1 = f[5];
+    }
     let inside = true;
     for (let pl = 0; pl < 5 && inside; pl++) {
       const a = planes[pl * 4], bb = planes[pl * 4 + 1], c = planes[pl * 4 + 2], d = planes[pl * 4 + 3];

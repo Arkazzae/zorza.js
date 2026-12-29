@@ -84,6 +84,8 @@ export interface GlParticleProgram {
   readonly firstInstance: WebGLUniformLocation;
   /** A lit kind's program: the draw's emitter mask. */
   readonly lightMask: WebGLUniformLocation | null;
+  /** The scene's forces (particles-forces.glsl.ts): null for a kind without. */
+  readonly forces: WebGLUniformLocation | null;
 }
 
 /** One forward variant: its program and the state its draws set. */
