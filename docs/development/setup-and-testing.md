@@ -132,7 +132,7 @@ It writes `docs/development/release-record-0.9.0.md`, or the file `--out` names:
 - startup bytes against 0.8.2, from the `v0.8.2` tag. Without `--package-log` they are the committed ceilings;
 - the page of the docs with a code example of each package entry.
 
-A done row without a fixture that links a document under `docs/development` reads "evaluated". Quiet-machine timings go by hand between the two `quiet-machine` comments, and a later run keeps them. `--check` writes nothing and exits 1 when a row failed or did not run.
+A done row without a fixture that links a document under `docs/development` reads "evaluated". Quiet-machine timings go by hand between the two `quiet-machine` comments, and a later run keeps them. A test file needs at least one passing test and a successful file summary. A browser that failed to start leaves its page untested. When you give several `--gpu` folders, the last result for each page, backend and query replaces the earlier result and its report. `--check` writes nothing and exits 1 for a failed or untested required row or any unsuccessful page in the supplied passes.
 
 ## Build the standalone archive
 
