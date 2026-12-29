@@ -649,3 +649,25 @@ test('upscale: the volumes of an upscaled canvas view take their history', async
     r.restore();
   }
 });
+
+test('upscale: a scene made before the upscaler, other than its own, has the texture bias once it is drawn', async () => {
+  const r = await start(1);
+  try {
+    r.engine.post.renderScale = 0.5;
+    const first = await r.engine.createScene(content()), other = await r.engine.createScene(content());
+    const camera = r.engine.createCamera();
+    lookAt(camera, 0, 0, 5, 0, 0, 0);
+    const draw = async (scene: typeof first): Promise<void> => {
+      for (let i = 0; i < 6; i++) { r.engine.frame(scene, camera, r.now()); await new Promise((done) => setImmediate(done)); }
+    };
+    await createUpscaler(first);
+    await draw(first);
+    // Its static bundles hold the stock pipelines: they are recorded again, with the biased ones.
+    const bundles = r.fake.created.bundle ?? 0;
+    await draw(other);
+    assert.ok((r.fake.created.bundle ?? 0) > bundles);
+    assert.equal(r.engine.stats.lateCompiles, 0);
+  } finally {
+    r.restore();
+  }
+});
