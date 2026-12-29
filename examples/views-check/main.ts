@@ -1,7 +1,7 @@
 // GPU check of camera views (plan 0.6.0, camera views and destinations; src/render/views-webgpu.ts): ordered views of
 // one scene into the canvas and a view target, each against a single-camera reference where one exists. The cases:
 //   one view        a list of one view of the whole canvas against Engine.frame: the same image, to the bit, and the
-//                   same pipeline count;
+//                   same pipeline count, but for the depth resolve that prepareViews makes on WebGPU;
 //   side by side    two players on the two halves of the canvas, each camera's mask leaving out the route markers,
 //                   against a single-camera engine on a canvas of the half's size drawing the scene without them, to
 //                   the bit (dither off: its pattern follows the canvas pixel);
@@ -206,7 +206,9 @@ async function main(): Promise<void> {
     engine.frameViews(scene, views, 32);
     const viewed = readCanvas(canvas);
     const d = diffImages(viewed, framed, W);
-    check('one view', d.pixels === 0 && engine.stats.pipelines === pipelines && errors(engine).late === 0 && errors(engine).gpu === 0, { ...d, pipelines: engine.stats.pipelines, before: pipelines, ...errors(engine) });
+    // A view keeps its depth resolve at hand: an outline or a screen pass made later may read the view's depth.
+    const expected = pipelines + (engine.backend === 'webgpu' ? 1 : 0);
+    check('one view', d.pixels === 0 && engine.stats.pipelines === expected && errors(engine).late === 0 && errors(engine).gpu === 0, { ...d, pipelines: engine.stats.pipelines, expected, ...errors(engine) });
     views.release(); scene.destroy(); engine.destroy(); canvas.remove();
   }
   // A cut on returning from a portal restarts TAA even for the same camera object.
