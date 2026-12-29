@@ -147,6 +147,8 @@ export interface GlPrograms {
   lamp?: (fragment: string, features2: number) => string;
   /** Adds the fade at the cutoffs to a forward program's texts (shaders/gl/cutoff-fade.glsl.ts), set by its scenes. */
   cutFade?: (texts: { vertex: string; fragment: string }, features2: number) => { vertex: string; fragment: string };
+  /** Texture units optional entries (decals, reflection probes) took for every scene of the engine, so none takes another's. */
+  units?: Set<number>;
   irradianceText?: {
     fragment(gl: WebGL2RenderingContext, text: string, options: ForwardGlslOptions, hookTextures: number): string;
     bind(gl: WebGL2RenderingContext, program: WebGLProgram): void;
@@ -161,6 +163,8 @@ export interface GlPrograms {
 
 // Share forward programs across scenes, but keep variants with a depth program in a separate table.
 export const GL_CASTERS = 1 << 4;
+/** The forward mode bit of a scene with reflection probes (zorzajs/reflection-probes), carried on into features2. */
+export const GL_REFLECTIONS = 1 << 9;
 
 export function glVariantTable(p: GlPrograms, custom: boolean, mode = 0): GlVariant[] {
   if (mode === 0) return custom ? p.customVariants : p.variants;
@@ -256,10 +260,10 @@ export function programKey(o: ForwardGlslOptions, hook: HookDef | null): number 
 
 /**
  * The bits of the forward mode that a program's second feature word carries on: the shaped lights' (src/lights/lamp-bits.ts,
- * 16 to 18), the cutoff fade's (cutoff.ts, 26) and the decals' (decals/gl.ts, 27). They pick a text of their own and are
- * no material's.
+ * 16 to 18), the cutoff fade's (cutoff.ts, 26), the decals' (decals/gl.ts, 27) and the reflection probes' (9). They pick a
+ * text of their own and are no material's.
  */
-const MODE_WORD2 = 201785344;
+const MODE_WORD2 = 201785856;
 
 /**
  * The samplers the fragment stage of a program with options `o` declares: its own, `hook`'s textures and the maps of the
@@ -267,7 +271,8 @@ const MODE_WORD2 = 201785344;
  */
 export function fragmentSamplers(o: ForwardGlslOptions, hookTextures = 0): number {
   const maps = o.features2! & ~MODE_WORD2;
-  return forwardFragmentSamplers(o) + hookTextures + (maps ? optional.m!.samplers(maps) : 0);
+  // Reflection probes add two: their table and their array.
+  return forwardFragmentSamplers(o) + hookTextures + (maps ? optional.m!.samplers(maps) : 0) + (o.features2! & GL_REFLECTIONS) / 256;
 }
 
 function startForward(p: GlPrograms, o: ForwardGlslOptions, hook: HookDef | null): StartedProgram {

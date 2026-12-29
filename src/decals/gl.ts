@@ -77,9 +77,11 @@ export async function attachGlDecals(host: GlParticleHost, scene: GlRenderScene,
   const used = sampledUnits(gl, scene);
   let units = chosen.get(programs);
   if (units === undefined) {
-    const free = UNITS.filter((unit) => !used.has(unit));
+    const taken = programs.units ??= new Set<number>();
+    const free = UNITS.filter((unit) => !used.has(unit) && !taken.has(unit));
     if (free.length < 2) fail('createDecals: the scene\'s materials leave no two texture units free on WebGL 2');
     chosen.set(programs, units = { data: free[0], maps: free[1] });
+    taken.add(units.data).add(units.maps);
   } else if (used.has(units.data) || used.has(units.maps)) {
     fail('createDecals: this scene\'s materials sample the texture units another scene\'s decals took on WebGL 2');
   }
@@ -140,7 +142,8 @@ export async function attachGlDecals(host: GlParticleHost, scene: GlRenderScene,
     pool.prepare(camera, time.time, view?.mask);
     if (programs.forward.size !== linked) {
       linked = programs.forward.size;
-      table.forEach(point);
+      // The scene's table of now: an extension attached after this one linked programs of its own into another.
+      scene.variants.forEach(point);
     }
     gl.activeTexture(gl.TEXTURE0 + mapsUnit);
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, maps);

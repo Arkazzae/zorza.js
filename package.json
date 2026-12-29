@@ -78,6 +78,7 @@
     "./pass-times": "./src/pass-times/index.ts",
     "./probe-boxes": "./src/render/probe-boxes.ts",
     "./first-person": "./src/first-person/index.ts",
+    "./reflection-probes": "./src/reflection-probes/index.ts",
     "./package.json": "./package.json"
   },
   "files": [

@@ -37,6 +37,25 @@ const irradiance = await capture.probe();
 scene.updateIrradianceGrid({ irradiance, firstProbe: 0 });
 ```
 
+## Reflections of many rooms
+
+One environment reflects the same light everywhere. [`zorzajs/reflection-probes`](../reference/api/reflection-probes.md) gives each room its own: a box, and the light seen inside it. A surface takes the light of the boxes around it, corrected to their walls.
+
+```ts
+import { createReflectionProbes } from 'zorzajs/reflection-probes';
+
+const probes = await createReflectionProbes(scene, { max: 16 });
+for (const room of level.rooms) {
+  const light = await engine.createEnvironment(room.panorama);
+  probes.add({ position: room.centre, size: room.size, fade: 0.5, environment: light });
+  light.destroy();
+}
+```
+
+The light can be a file or a capture. For a capture, place it at a point in the room, call `capture.update()` and give `capture.environment` to `add` or `replace`. Do it when the room's lights change, not each frame.
+
+Let neighbouring boxes overlap by their fade width at doorways, so one room's reflection turns into the next.
+
 ## What it costs
 
 A whole update of a capture draws the scene six times, at `size` texels a face and never fewer than 32. Each face costs the scene's shadow and main passes at that size.

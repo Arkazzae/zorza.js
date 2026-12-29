@@ -50,6 +50,7 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './wireframe': 'src/render/wireframe.ts',
   './decals': 'src/decals/index.ts',
   './first-person': 'src/first-person/index.ts',
+  './reflection-probes': 'src/reflection-probes/index.ts',
   './asset': 'src/asset/pack-reader.ts',
   './fetch-pack': 'src/asset/fetch-pack.ts',
   './fetch-pack/worker': 'src/asset/fetch-pack-worker.ts',

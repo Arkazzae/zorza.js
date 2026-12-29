@@ -81,6 +81,7 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './wireframe': 'src/render/wireframe.ts',
   './decals': 'src/decals/index.ts',
   './first-person': 'src/first-person/index.ts',
+  './reflection-probes': 'src/reflection-probes/index.ts',
 };
 
 const specifier = (subpath: string): string => subpath === '.' ? pkg.name : pkg.name + subpath.slice(1);
@@ -119,6 +120,9 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
   './pass-times': {
     values: ['createPassTimes'],
     types: ['PassTimes', 'PassTimings'],
+  },
+  './reflection-probes': {
+    values: ['createReflectionProbes'], types: ['ReflectionProbe', 'ReflectionProbeDesc', 'ReflectionProbes', 'ReflectionProbesOptions'],
   },
   './probe-boxes': { values: ['probeBoxes'], types: ['ProbeBoxChange', 'ProbeBoxDesc', 'ProbeBoxesOptions', 'ProbeBoxesSource'] },
   './wireframe': { values: ['wireframeLines'], types: ['Wireframe'] },
