@@ -189,6 +189,34 @@ When a list has a temporal view, `prepareViews` makes every opaque material whos
 
 When the shot changes, call `engine.cut()` before resuming `frame`, even when reusing the same camera. In a view list, call `list.cut(i)` for the view whose shot changed. Helper constants and coordinate utilities exported from `zorzajs`: `CANVAS` (`-1`, default destination), `DEFAULT_VISIBILITY` (`1`), `ALL_VISIBILITY` (`0xffffffff`), `toOutputPixels(out, cssX, cssY, cssW, cssH, canvasW, canvasH)`, and `viewAt(views, plan, x, y)` (returns the view index under output pixel `(x, y)` or `-1`). See the [picking and lines guide](../../guides/picking-and-lines.md#picking-across-multiple-views).
 
+## Clip a view at a plane
+
+A mirror camera stands behind its mirror and looks through it, so whatever lies behind the mirror is in its way: the floor's slab, the pipes under it. `CameraView.clip` takes a world plane `[nx, ny, nz, d]`, and the view draws only what has `n·p + d > 0`. It tilts the near plane of that view's projection onto the plane, so there is no other pass, shader or pipeline.
+
+```ts
+import { reflectCamera } from 'zorzajs/materials';
+
+const floor = [0, 1, 0, 0]; // n·p + d = 0
+const mirror = engine.createCamera();
+const clip = [0, 1, 0, -0.005]; // 5 mm above the floor
+const views = await engine.prepareViews(scene, [
+  { camera: mirror, destination: 0, mask: 1, clip },
+  { camera },
+]);
+// Each frame:
+reflectCamera(camera, mirror, floor);
+engine.frameViews(scene, views, time);
+```
+
+The plane is read every frame, so writing into the array moves it, without a new list. The camera has to stand on the other side (`n·eye + d < 0`), as the camera of `reflectCamera` does while yours is above the floor. On a frame where it does not, the view is drawn whole; the development copy says so once.
+
+- Depth fog, light clusters, shadow cascades, volumes, glass, particles and `volumeFade` materials are as in an unclipped view. A volume is seen from the plane on.
+- Soft particles are drawn hard, because the depth they fade against no longer says how far a surface is.
+- The camera's matrices stay clipped after the frame, until its next update.
+- Depth is coarser in a clipped view, the more so the closer the camera is to the plane. Measured on both backends at 4 samples: with the camera 1.5 m from the plane, facing surfaces 1 mm apart stay apart at 20 m and 1 cm apart at 50 m; with it 5 cm from the plane they need 10 cm at 20 m and 30 cm at 50 m. An unclipped view keeps 0.3 mm apart at 50 m.
+
+`prepareViews` refuses a `clip` on a view into the canvas, with a `temporalScale`, through a camera that is not a perspective one, with a plane that is not four finite numbers with a nonzero normal, and in a scene whose screen pass reads depth in views into textures. The camera's projection is checked again every frame.
+
 ## Labels
 
 `createLabels(scene, options?)` moves HTML elements over the canvas with places and instances of a scene. After each rendered frame the engine moves every element to where its place is on the canvas, through the camera that drew the frame.
