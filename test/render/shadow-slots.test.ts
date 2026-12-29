@@ -79,7 +79,7 @@ for (const backend of ['webgpu', 'webgl2'] as const satisfies readonly Backend[]
     r.close();
   });
 
-  test(`${backend}: the strength outlives writes of the light, and a removed holder keeps its views`, async () => {
+  test(`${backend}: the strength outlives writes of the light, and a removed holder keeps its views until they are moved`, async () => {
     const r = await rig(backend);
     const scene = await r.engine.createScene(content(), { shadowCasters: 1 });
     const { a, b } = scene.lights;
@@ -94,9 +94,19 @@ for (const backend of ['webgpu', 'webgl2'] as const satisfies readonly Backend[]
     assert.equal(word(scene, a.index), plain | 255 << 8);
     a.remove();
     assert.equal(hasShadow(scene, a), false);
-    assert.throws(() => moveShadow(scene, a, b), /moveShadow: light 'a' was removed/);
     assert.throws(() => setShadowStrength(scene, a, 1), /light 'a' was removed/);
-    assert.equal(scene.internal.lights.shadowView[0] >= 0, true, 'the views stay with the slot');
+    assert.throws(() => moveShadow(scene, b, a), /light 'b' has no shadow views/);
+    const slot = a.index, list = scene.internal.lights;
+    const lamp = { kind: 'spot' as const, position: [0, 3, 0] as [number, number, number], direction: [0, -1, 0] as [number, number, number], innerAngle: 0.4, outerAngle: 0.6, range: 4 };
+    assert.equal(list.shadowView[slot] >= 0, true, 'the views stay with the slot');
+    assert.notEqual(scene.addLight(lamp).index, slot, 'and nothing else takes it');
+    moveShadow(scene, a, b);
+    assert.equal(hasShadow(scene, b), true);
+    assert.equal(word(scene, b.index) >>> 8, 0, 'at full strength');
+    assert.equal(list.shadowView[slot], -1);
+    assert.equal(list.loaded?.[slot] ?? 0, 0, 'nothing of the removed light is left in its slot');
+    assert.equal(scene.addLight(lamp).index, slot, 'the slot is free again');
+    assert.throws(() => moveShadow(scene, a, b), /light 'a' was removed/);
     scene.destroy();
     r.close();
   });
