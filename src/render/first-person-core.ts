@@ -197,14 +197,19 @@ export class LayerCore {
   strip(set: DynamicSet): number {
     const list = set.list, d = list.data, order = set.drawOrder, inst = set.itemInstance, bits = set.visibility!;
     const others = ~this.bits, ranges = list.ranges;
-    let n = 0, out = 0, glass = -1, opaque = -1;
+    let n = 0, out = 0, glass = -1, opaque = -1, first = -1, from = 0;
     for (let i = 0; i < list.count; i++) {
       if (i === set.glassStart) glass = out;
       if (i === set.opaqueEnd) opaque = out;
-      const o = i * DRAW_FIELDS, from = n;
-      for (let j = d[o + D_FIRST_INSTANCE], end = j + d[o + D_INSTANCE_COUNT]; j < end; j++) {
-        const it = order[j];
-        if ((bits[inst[it]] & others) !== 0) order[n++] = it;
+      const o = i * DRAW_FIELDS;
+      // A cluster cut (cluster-draws.ts) draws one run of instances in several index ranges: they go on sharing it.
+      if (d[o + D_FIRST_INSTANCE] !== first) {
+        first = d[o + D_FIRST_INSTANCE];
+        from = n;
+        for (let j = first, end = j + d[o + D_INSTANCE_COUNT]; j < end; j++) {
+          const it = order[j];
+          if ((bits[inst[it]] & others) !== 0) order[n++] = it;
+        }
       }
       if (n === from) continue;
       const to = out * DRAW_FIELDS;
