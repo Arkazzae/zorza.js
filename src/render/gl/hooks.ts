@@ -32,9 +32,6 @@ import { LINE_HOOK_FLOATS, LINE_HOOK_PARAMS_AT } from '../line-hooks.ts';
 import { glslIdentifiers } from './identifiers.ts';
 import { hookGlslNames, stripGlslLineComments } from '../../gpu/hooks/wgsl-glsl.ts';
 
-// Only scenes with hook textures need to count the stock samplers for each material.
-export { forwardFragmentSamplers } from '../../../shaders/gl/forward.glsl.ts';
-
 // Validate the whole list before registering names. The checked modules retain their call graphs for translation.
 export function registerGlHooks(reg: HookRegistry, descs: readonly HookDesc[]): Map<string, HookDef> {
   if (!Array.isArray(descs)) fail('hooks: expected an array of hook descriptions');

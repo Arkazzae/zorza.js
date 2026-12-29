@@ -13,7 +13,7 @@
 // Volumes, particles, bloom, depth of field and the output pass sample no more than the start needs (START_*).
 
 import {
-  forwardFragmentSamplers, MORPH_VERTEX_SAMPLERS, START_VERTEX_SAMPLERS, UNIT_HOOK_TEXTURES,
+  MORPH_VERTEX_SAMPLERS, START_VERTEX_SAMPLERS, UNIT_HOOK_TEXTURES,
 } from '../../../shaders/gl/forward.glsl.ts';
 import { PARTICLE_UNITS } from '../../../shaders/gl/particle-units.glsl.ts';
 import { fail } from '../../core/assert.ts';
@@ -22,11 +22,11 @@ import type { ResolvedContent, ResolvedMaterial } from '../content-defaults.ts';
 import type { FogSpace } from '../fog.ts';
 import { receivesIrradianceGrid } from '../forward-variants.ts';
 import type { HookDef } from '../hook-core.ts';
-import { alphaClass, animatedSlots, optional, materialFeatures, materialFeatures2 } from '../materials.ts';
+import { alphaClass, animatedSlots, materialFeatures, materialFeatures2 } from '../materials.ts';
 import { validateMaterial } from '../material-options.ts';
 import type { SceneOptions } from '../renderer.ts';
 import type { LowLimits } from './low-limits.ts';
-import { GL_IRRADIANCE_GRID, optionsOf } from './programs.ts';
+import { fragmentSamplers as programSamplers, GL_IRRADIANCE_GRID, optionsOf } from './programs.ts';
 
 /** What a scene's forward programs are built with besides the material: their fog, glass path, environment and mode (GlRenderScene.forwardMode). */
 interface ForwardSetup {
@@ -70,8 +70,7 @@ const GIVE_WAY: readonly (readonly [field: string, slot: SecondaryUvSlot | null,
 function fragmentSamplers(m: ResolvedMaterial, hook: HookDef | null, setup: ForwardSetup): number {
   const word = materialFeatures(m, setup.fog, setup.glassFallback);
   const word2 = materialFeatures2(m);
-  return forwardFragmentSamplers(optionsOf(word, 0, 0, setup.custom, setup.mode)) + (hook?.textures.length ?? 0)
-    + (word2 !== 0 ? optional.m!.samplers(word2) : 0)
+  return programSamplers(optionsOf(word, 0, 0, setup.custom, setup.mode, word2), hook?.textures.length)
     + ((setup.mode & GL_IRRADIANCE_GRID) !== 0 && receivesIrradianceGrid(word, alphaClass(m, setup.glassFallback), hook) ? 1 : 0);
 }
 

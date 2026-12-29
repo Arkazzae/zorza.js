@@ -1,6 +1,5 @@
 // The WebGL 2 half of the KHR material lobes (../lobes.ts): loads their text, fits the materials to the context's
 // fragment stage and gives each lobe map its texture. A scene that declares a lobe (scene.ts) loads it.
-import { forwardFragmentSamplers } from '../../../shaders/gl/forward.glsl.ts';
 import { fail } from '../../core/assert.ts';
 import type { GlTexture } from '../../gpu/resources.ts';
 import type { MaterialDesc } from '../../scene-contract/content-types.ts';
@@ -10,8 +9,8 @@ import { createFog, type FogSpace } from '../fog.ts';
 import { LOBE_MAP_SHIFT, LOBE_SLOTS } from '../lobe-layout.ts';
 import { declaresLobes, fitLobes, LOBES, lobeTextures } from '../lobes.ts';
 import { useLobes, useStates } from '../material-family.ts';
-import { coatCode, declaresCoat, FEATURE_VOLUME_FADE, materialFeatures, materialFeatures2, optional } from '../materials.ts';
-import { optionsOf } from './programs.ts';
+import { coatCode, declaresCoat, FEATURE_VOLUME_FADE, materialFeatures, materialFeatures2 } from '../materials.ts';
+import { fragmentSamplers, optionsOf } from './programs.ts';
 
 /** The lobe maps a second word samples, one per LOBE_SLOTS slot, null where it samples none. */
 export function glLobeMaps(
@@ -63,7 +62,7 @@ export async function openGlLobes(
 function glTextures(m: MaterialDesc, fog: FogSpace | null, glassFallback: boolean, custom: boolean, volumes: boolean): number {
   const word = materialFeatures(m, fog, glassFallback);
   // With the two textures of a volumetric fade where the material can take one (volume-pass.ts).
-  return forwardFragmentSamplers(optionsOf(word, 0, 0, custom)) + optional.m!.samplers(materialFeatures2(m))
+  return fragmentSamplers(optionsOf(word, 0, 0, custom, 0, materialFeatures2(m)))
     + (volumes && (word & FEATURE_VOLUME_FADE) !== 0 ? 2 : 0);
 }
 
