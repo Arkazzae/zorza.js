@@ -39,10 +39,11 @@ test('an impostor material: both atlases, mask mode, a grid of 1 to 64, and noth
     [{ impostor: { grid: 65 } }, /impostor\.grid 65/],
     [{ impostor: { grid: 4, kind: 'cube' as 'sphere' } }, /impostor\.kind cube/],
     [{ normalTexture: 1 }, /takes no normal or emissive texture/],
-    [{ hook: 'h' }, /takes no a hook|takes no hook|a hook/],
+    [{ hook: 'h' }, /takes no hook/],
     [{ clearcoat: { strength: 1 } }, /takes no clearcoat/],
     [{ glass: { transmission: 1 } }, /takes no glass/],
     [{ uvScaleOffset: [1, 1, 0, 0] }, /takes no texture placements/],
+    [{ secondaryUv: ['normal'] }, /takes no second UV set/],
     [{ animatedUv: ['color'] }, /takes no animated UVs/],
   ];
   for (const [m, why] of refused) assert.throws(() => ok(m), why, JSON.stringify(m));
