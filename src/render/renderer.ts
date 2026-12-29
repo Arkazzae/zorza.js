@@ -816,7 +816,7 @@ async function buildRenderScene(
   const morphed = content.meshes.some(m => m.morph !== undefined);
   const stretched = twins.some(t => t !== 0), stretchedMorph = content.meshes.some((m, i) => twins[i] !== 0 && m.morph !== undefined);
   // Fields and stretch ratios share the region behind the transform slots (instance-fields.ts).
-  if (stretched) fieldLayout = fieldLayout?.stretched() ?? null;
+  if (stretched && fieldLayout !== null) fieldLayout = (await import('./instance-fields-stretched.ts')).stretchedFields(fieldLayout);
   // What the scene can never take, so its pipelines can leave it out (forward-frame.ts): no cluster grid, no light with
   // a shadow view, no lightmaps, and its environment's one path. Every view of the scene draws with these pipelines.
   const lightCapacity = Math.max(opts.maxLights ?? 64, content.lights.length);

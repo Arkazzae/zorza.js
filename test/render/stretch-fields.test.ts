@@ -20,6 +20,7 @@ import { createDynamicSet } from '../../src/render/dynamic-draws-webgpu.ts';
 import { INSTANCE_FLOATS } from '../../src/render/instance-layout.ts';
 import { createFeatureTable, featureIndex } from '../../src/render/forward-variants.ts';
 import { packInstanceFields } from '../../src/render/instance-fields.ts';
+import { stretchedFields } from '../../src/render/instance-fields-stretched.ts';
 import { FEATURE_MIRROR, FEATURE_STRETCH } from '../../src/render/materials.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { countingDevice, fakeContent, frustum, installFakeWebGpu } from './fakes.ts';
@@ -53,7 +54,7 @@ function makeSet(capacity: number, fake: { device: GPUDevice; counts: { bytes: n
   Object.assign(arena, { geometry: rows.geometry, twinGeometry: Int32Array.from([1]) });
   const table = createFeatureTable();
   for (const w of [FEATURE_STRETCH, FEATURE_STRETCH | FEATURE_MIRROR]) featureIndex(table, w, 'm');
-  const layout = packInstanceFields(FIELDS)!.stretched();
+  const layout = stretchedFields(packInstanceFields(FIELDS)!);
   const set = createDynamicSet(device, createMemory(), {} as GPUBindGroupLayout, {} as GPUBuffer, capacity, capacity, undefined, table,
     { arena, listed: Uint8Array.from([1]) }, 0, layout);
   const image = (): Float32Array => new Float32Array((set.stores.transformBuffer as unknown as { image: Uint8Array }).image.buffer);
@@ -73,7 +74,7 @@ function region(image: Float32Array, h: number): { fields: number[]; ratios: num
 
 test('the layout of a scene with both: one vec4 more a slot for the ratios, the fields\' view unchanged', () => {
   const plain = packInstanceFields(FIELDS)!;
-  const both = plain.stretched();
+  const both = stretchedFields(plain);
   assert.deepEqual([plain.vec4s, plain.floats, plain.tag, plain.both], [2, 8, 0, undefined]);
   assert.deepEqual([both.vec4s, both.floats, both.tag], [V, 8, V]);
   assert.deepEqual(both.fields, plain.fields);
