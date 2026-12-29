@@ -60,7 +60,14 @@ export class Cutoffs {
   private readonly states = new WeakMap<Camera, ViewState>();
   private camera!: Camera;
   private state!: ViewState;
-  private height = 1;
+  /**
+   * The size pair as this view's factors of r²: a sphere of radius r at squared distance d2 is too small where
+   * d2 > r² · hideFactor and large enough again where d2 < r² · showFactor. Orthographic size does not depend on
+   * distance, so 1 stands for d2 there. Infinity without a size pair.
+   */
+  private hideFactor = Infinity;
+  private showFactor = Infinity;
+  private ortho = false;
   private out = new Uint8Array(0);
 
   constructor(desc: CutoffDesc) {
@@ -97,20 +104,26 @@ export class Cutoffs {
     }
     this.camera = camera;
     this.state = state;
-    this.height = height;
+    if (this.showAbove === 0) return;
+    // Per view, not per part: 100,000 parts would take the tangent and two square roots each, which is what the draws
+    // saved on WebGL 2 cost again.
+    const ortho = camera.projection === 'orthographic';
+    this.ortho = ortho;
+    // Pixels of height per unit of radius over distance (perspective) or per unit of radius (orthographic).
+    const k = ortho ? height * 2 / camera.height : height / Math.tan(camera.fovY * 0.5);
+    // Perspective: k·r / √(d2 − r²) < h is d2 > r²·(1 + (k/h)²). A camera inside the sphere never satisfies it.
+    this.hideFactor = (ortho ? 0 : 1) + (k / this.hideBelow) ** 2;
+    this.showFactor = (ortho ? 0 : 1) + (k / this.showAbove) ** 2;
   }
 
   /** The state after `was` for a sphere at squared distance d2 with radius r. */
   private next(was: number, d2: number, r: number): number {
-    const camera = this.camera;
+    const u = this.ortho ? 1 : d2, r2 = r * r;
     let s = was;
-    if (this.showAbove > 0) {
-      const h = camera.projection === 'orthographic' ? this.height * 2 / camera.height * r
-        : d2 <= r * r ? Number.POSITIVE_INFINITY : this.height / Math.tan(camera.fovY * 0.5) * r / Math.sqrt(d2 - r * r);
-      if (h < this.hideBelow) s |= TOO_SMALL; else if (h > this.showAbove) s &= ~TOO_SMALL;
-    }
-    const near = Math.sqrt(d2) - r;
-    if (near > this.hideBeyond) s |= TOO_FAR; else if (near < this.showWithin) s &= ~TOO_FAR;
+    if (u > r2 * this.hideFactor) s |= TOO_SMALL; else if (u < r2 * this.showFactor) s &= ~TOO_SMALL;
+    // √d2 − r beyond or within a distance, squared: the distances are positive.
+    const far = this.hideBeyond + r, near = this.showWithin + r;
+    if (d2 > far * far) s |= TOO_FAR; else if (d2 < near * near) s &= ~TOO_FAR;
     return s;
   }
 
