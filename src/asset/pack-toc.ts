@@ -295,6 +295,11 @@ export interface TocMesh {
    */
   positionOffset: Vec3;
   positionScale: Vec3;
+  /**
+   * Present on a mesh packed with PackInput.positionStep: positionScale is 65,535 of these steps on every axis, and
+   * boundsMin/boundsMax are the box to cull with, which the decode box is much wider than. Written only then.
+   */
+  positionStep?: number;
   /** uv0 = uv0Offset + uv0Scale · unorm16(uv.xy). uv.zw is the lightmap UV in [0, 1] directly. */
   uv0Offset: Vec2;
   uv0Scale: Vec2;

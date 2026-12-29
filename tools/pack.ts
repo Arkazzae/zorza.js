@@ -53,6 +53,7 @@ import { fileURLToPath } from 'node:url';
 import { openPack } from '../src/asset/pack-reader.ts';
 import { buildPack } from '../src/pack/build.ts';
 import type { PackResult, SectionOrder } from '../src/pack/build.ts';
+import { positionStepProblem } from '../src/asset/position-grid.ts';
 import { nodeCodecs } from './pack/node-codecs.ts';
 import { formatBytes, formatStats, inspectPack } from '../src/pack/report.ts';
 import { isAstcBlock, TEXTURE_COMPRESSION_NAMES, type TextureCompressionName } from '../src/pack/texture-variants.ts';
@@ -72,6 +73,7 @@ export function packUsage(pack: string, inspect: string): string {
   --scene <index> selects a scene of the preceding input (zero-based)
   --authored keeps its node hierarchy, cameras, lights and visibility
   --shared-geometry keeps a mesh that several copies show once, with a placement for each
+  --position-step <metres> (or 1/2048) rounds the positions of the input before it to a grid that meshes share
   --extra <key> keeps a scalar scene or node tag with --authored (repeatable)
   --node selects a node of the input before it, by unique name or #<glTF node index>
   --attribute keeps the glTF vertex attribute _<name> of the input before it, as the mesh attribute <name>
@@ -95,6 +97,7 @@ interface InputFile {
   scene?: number;
   authored?: boolean;
   sharedGeometry?: boolean;
+  positionStep?: number;
   extras?: string[];
   nodes: (string | number)[];
   attributes: string[];
@@ -168,10 +171,19 @@ async function main(argv: string[], help: string): Promise<number> {
       if (v === undefined || !/^[1-9]\d*$/.test(v)) return usage(`--threads must be a whole number from 1, got ${v}`);
       threads = Number(v);
     }
-    else if (a === '--scene' || a === '--authored' || a === '--extra' || a === '--shared-geometry') {
+    else if (a === '--scene' || a === '--authored' || a === '--extra' || a === '--shared-geometry' || a === '--position-step') {
       if (lastInput === null) return usage(`${a} comes before any input`);
       if (a === '--authored') lastInput.authored = true;
       else if (a === '--shared-geometry') lastInput.sharedGeometry = true;
+      else if (a === '--position-step') {
+        // Metres, or a fraction such as 1/2048.
+        const v = argv[++i], m = v === undefined ? null : /^(\d*\.?\d+)(?:\/(\d+))?$/.exec(v);
+        const step = m === null ? NaN : Number(m[1]) / Number(m[2] ?? 1);
+        const problem = positionStepProblem(step);
+        if (problem !== null) return usage(`--position-step needs metres or a fraction such as 1/2048, got ${v}: ${problem}`);
+        if (lastInput.positionStep !== undefined) return usage('only one --position-step per input');
+        lastInput.positionStep = step;
+      }
       else if (a === '--scene') {
         const v = argv[++i];
         if (v === undefined || !/^\d+$/.test(v) || !Number.isSafeInteger(Number(v))) return usage('--scene needs a non-negative integer');
@@ -269,6 +281,7 @@ async function main(argv: string[], help: string): Promise<number> {
           ...(f.scene !== undefined ? { scene: f.scene } : {}),
           ...(f.authored ? { authored: true } : {}),
           ...(f.sharedGeometry ? { sharedGeometry: true } : {}),
+          ...(f.positionStep === undefined ? {} : { positionStep: f.positionStep }),
           ...(f.extras ? { extras: f.extras } : {}),
           ...(f.attributes.length > 0 ? { attributes: f.attributes } : {}),
           ...(f.impostor ? { impostor: f.impostor } : {}),

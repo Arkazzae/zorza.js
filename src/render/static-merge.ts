@@ -236,12 +236,14 @@ export function* mergeSteps(input: MergeInput): Generator<void, MergeResult> {
       vo += u.verts.length;
       io += u.local.length;
     }
-    const enc = yield* encodeSteps('static', out);
+    let step = Infinity;
+    for (const u of g.units) step = Math.min(step, meshes[u.mesh].positionStep ?? Infinity);
+    const enc = yield* encodeSteps('static', out, step < Infinity ? step : 0);
     outMeshes.push({
       name: `merged.${outMeshes.length}.m${g.material}`,
       layout: 'static', vertexCount: vcount, vertices: enc.bytes,
       indices: new Uint8Array(indices.buffer), indexFormat: vcount > 65535 ? 'uint32' : 'uint16',
-      aabbMin: enc.aabbMin, aabbMax: enc.aabbMax, uvMin: enc.uvMin, uvMax: enc.uvMax,
+      aabbMin: enc.aabbMin, aabbMax: enc.aabbMax, uvMin: enc.uvMin, uvMax: enc.uvMax, ...enc.grid,
       // The colour bytes pass through decode and encode unchanged: uv1 is plain unorm16, and no lightmap moves it here.
       ...(g.colors ? { vertexColors: true } : {}),
       ...carried.m?.join(meshes, g.units),
@@ -374,7 +376,8 @@ export function staticCell(
   m34 = mat34.create(), box = aabb.create(), local = aabb.create(),
 ): string {
   const m = meshes[s.mesh];
-  aabb.set(local, m.aabbMin[0], m.aabbMin[1], m.aabbMin[2], m.aabbMax[0], m.aabbMax[1], m.aabbMax[2]);
+  const lo = m.positionStep && m.boundsMin || m.aabbMin, hi = m.positionStep && m.boundsMax || m.aabbMax;
+  aabb.set(local, lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]);
   const axes = staticAxes(s.scale);
   if (axes === null) mat34.writeTRS(m34, 0, s.position[0], s.position[1], s.position[2], s.rotation[0], s.rotation[1], s.rotation[2], s.rotation[3], staticUniform(s.scale));
   else mat34.writeTRS3(m34, 0, s.position[0], s.position[1], s.position[2], s.rotation[0], s.rotation[1], s.rotation[2], s.rotation[3], axes[0], axes[1], axes[2]);

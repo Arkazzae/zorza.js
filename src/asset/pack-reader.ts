@@ -803,6 +803,8 @@ export class Pack {
     const reach = Math.max(m.positionScale[0], m.positionScale[1], m.positionScale[2]) / (2 * UNORM16_MAX);
     let leaves = false;
     for (let k = 0; k < 3; k++) if (m.boundsMin[k] < m.positionOffset[k] - reach || m.boundsMax[k] > aabbMax[k] + reach) leaves = true;
+    // A mesh on a shared grid has a decode box of 65,535 steps, so its own bounds are always what it is culled by.
+    const grid = m.positionStep === undefined ? null : { positionStep: m.positionStep, boundsMin: m.boundsMin, boundsMax: m.boundsMax };
     return {
       name: m.name,
       layout: m.layout,
@@ -816,6 +818,7 @@ export class Pack {
         boundsMin: [0, 1, 2].map((k) => Math.min(m.boundsMin[k], m.positionOffset[k])),
         boundsMax: [0, 1, 2].map((k) => Math.max(m.boundsMax[k], aabbMax[k])),
       } : {}),
+      ...grid,
       uvMin: m.uv0Offset,
       uvMax: [m.uv0Offset[0] + m.uv0Scale[0], m.uv0Offset[1] + m.uv0Scale[1]],
       ...(m.vertexColors ? { vertexColors: true } : {}),

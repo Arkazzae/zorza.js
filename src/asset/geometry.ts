@@ -31,6 +31,7 @@ export {
   type TessellationController, type TessellationControllerOptions,
 } from './tessellate.ts';
 export { buildMesh, buildMeshes, type MeshInput, type MeshRanges, type SubmeshInput } from './mesh-builder.ts';
+export { buildAlignedMesh, buildAlignedMeshes } from './aligned-mesh.ts';
 export type { MeshDesc, SubmeshDesc } from '../scene-contract/content-types.ts';
 export type { VertexAttributeInput } from './vertex-attributes.ts';
 export { compactAttributes } from './vertex-attributes.ts';

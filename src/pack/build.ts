@@ -60,6 +60,17 @@ export interface PackInput {
    */
   sharedGeometry?: boolean;
   /**
+   * Rounds this model's vertex positions to multiples of this many metres, in each mesh's own coordinates, so that
+   * separate meshes that meet give one point the same float32 and no background shows between them. A power of two
+   * (1/2048 is 0.5 mm of precision). Use it for level geometry: the corners, and the distances between the origins, of
+   * meshes that shall meet are multiples of the step. A mesh wider than 65,535 steps takes the step times the power of
+   * two that holds it, and its shared points with finer meshes may round apart. Meshes within 32,768 steps of their frame's
+   * origin give the same float32 on every GPU; others differ by at most step / 512 where it fuses multiply and add. Skinned meshes and impostor models keep their own box.
+   * A reader before 0.9.0 opens the pack and culls these meshes by their decode boxes, so more of them are drawn.
+   * Absent: each mesh's own box, the finest it can have, and the pack is as it was without the option, byte for byte.
+   */
+  positionStep?: number;
+  /**
    * Makes every node that places a mesh a static of its own, and asks this function for each one's flags (and for each
    * EXT_mesh_gpu_instancing instance): lightMask, castShadows, visibility, group. Meshes are kept once, as with
    * sharedGeometry, which this implies; placeSharedModel and packLevel return the statics with their flags. Skinned
@@ -132,6 +143,8 @@ export interface MeshStatsEntry extends MeshBuildStats {
   /** EXT_mesh_gpu_instancing nodes baked into this group and the instances they were expanded to; `instanced` has their cost. */
   instancedNodes: number;
   instances: number;
+  /** The step the mesh's positions are multiples of (PackInput.positionStep): larger than asked where it did not fit. */
+  positionStep?: number;
   /** Copies of a mesh kept once (PackInput.sharedGeometry); absent for a baked mesh. */
   copies?: number;
   /** Vertex and index bytes of the whole group before compression, which the instanced share is measured against. */

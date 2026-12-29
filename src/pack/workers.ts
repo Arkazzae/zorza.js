@@ -748,7 +748,7 @@ const VOLUME_FIELDS = { name: 1, file: 1, bytes: 1, width: 1, height: 1, depth: 
 const IMPOSTOR_FIELDS = { grid: 1, tile: 1, kind: 1 } satisfies Record<keyof NonNullable<PackInput['impostor']>, 1>;
 /** The rest of a PackInput. Its bytes and lists are read first; statics is a function, refused by name. */
 const INPUT_FIELDS = {
-  file: 1, nodes: 1, attributes: 1, impostor: 1, scene: 1, authored: 1, extras: 1, sharedGeometry: 1,
+  file: 1, nodes: 1, attributes: 1, impostor: 1, scene: 1, authored: 1, extras: 1, sharedGeometry: 1, positionStep: 1,
 } satisfies Record<Exclude<keyof PackInput, 'bytes' | 'textureVariants' | 'volumes' | 'statics'>, 1>;
 
 /**
