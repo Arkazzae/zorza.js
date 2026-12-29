@@ -102,6 +102,7 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [Captured environments API](reference/api/capture.md) | `zorzajs/capture` environments captured from a scene |
 | [Material looks API](reference/api/materials.md) | Experimental `zorzajs/materials` hooks for matcaps, cel shading, rim lighting, reflections, wet surfaces and contact shading |
 | [Occlusion culling API](reference/api/occlusion.md) | `zorzajs/occlusion`: GPU culling of static instances hidden behind others |
+| [Pass times API](reference/api/pass-times.md) | `zorzajs/pass-times`: GPU time of each screen pass, and of the engine's passes under a view list |
 | [Screen effects API](reference/api/screen-effects.md) | `zorzajs/screen-effects`: FXAA, SMAA and motion blur as screen passes |
 | [Devtools API](reference/api/devtools.md) | `zorzajs/devtools`: frame traces, statistics, the trace file, the overlay, the frame debugger, the GPU memory and shader inspectors, capture and replay |
 | [World streaming API](reference/api/streaming.md) | `createWorldStreamer`, `createSceneStreamTarget`, `distancePolicy`, and `heightPolicy` |

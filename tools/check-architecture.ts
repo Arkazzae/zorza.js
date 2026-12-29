@@ -239,6 +239,11 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
     { to: 'src/render', why: 'it shares the checks and mips of typed textures with the hooks' },
     { to: 'src/scene-contract', typeOnly: true, why: 'texelTexture makes a texture description of the content' },
   ],
+  'src/pass-times': [
+    { to: 'src/core', why: 'the optional entry zorzajs/pass-times refuses bad calls with the load-time error class' },
+    { to: 'src/render', why: 'the entry hands the scene to the timing module of its backend' },
+    { to: 'src/engine.ts', typeOnly: true, why: 'the entry takes a Scene' },
+  ],
   'src/occlusion': [
     { to: 'src/core', why: 'the optional entry zorzajs/occlusion refuses bad options with the load-time error class' },
     { to: 'src/render', why: 'the entry hands the scene to the culling pass' },
@@ -544,6 +549,10 @@ export const LAZY: readonly LazyModule[] = [
   { path: 'shaders/exposure-weighted.wgsl.ts', why: 'the weighted meter of zorzajs/tone' },
   { path: 'shaders/gl/exposure-weighted.glsl.ts', why: 'the weighted meter of zorzajs/tone' },
   { path: 'src/render/knobs.ts', why: 'EngineOptions.knobs, loaded only when given' },
+  { path: 'src/pass-times/index.ts', why: 'the optional entry zorzajs/pass-times; the engine never loads it' },
+  { path: 'src/render/pass-times-state.ts', why: 'the live times of zorzajs/pass-times' },
+  { path: 'src/render/pass-times-webgpu.ts', why: 'pass timestamps on WebGPU (zorzajs/pass-times)' },
+  { path: 'src/render/gl/pass-times.ts', why: 'pass timer queries on WebGL 2 (zorzajs/pass-times)' },
   { path: 'src/occlusion/index.ts', why: 'the optional entry zorzajs/occlusion; the engine never loads it' },
   { path: 'src/render/occlusion-stats.ts', why: 'the options and figures of zorzajs/occlusion' },
   { path: 'src/render/occlusion.ts', why: 'hierarchical depth occlusion on WebGPU (zorzajs/occlusion)' },

@@ -20,6 +20,7 @@ import { BEFORE_VOLUMES, planScreenChain, type PlannedPass, type ScreenChainPlan
 import type { ScreenHookDef } from '../screen-hooks.ts';
 import { atOutputSize, chainValues, historyHolds, isLate, KeptViews, lacksMotion, runsIn, targetSize, type ChainTemporal, type HistoryKey, type KeptView, type SceneChain } from '../screen-chain-shared.ts';
 import { glslIdentifiers } from './identifiers.ts';
+import type { GlPassTiming } from './pass-times.ts';
 import { DEPTH_PASS_FRAME_BINDING } from './screen-depth-pass.ts';
 import { glScreenDecls, glScreenParamsBlock } from './screen-decls.ts';
 import type { Targets } from './views-gl.ts';
@@ -219,6 +220,8 @@ export interface GlChainRun {
 }
 
 export interface GlScreenChain extends SceneChain {
+  /** zorzajs/pass-times while it measures (pass-times.ts). */
+  timing: GlPassTiming | null;
   /** Whether the passes of a view read depth; `intoTexture`: it draws into a texture. */
   needsDepth(intoTexture: boolean): boolean;
   /**
@@ -375,7 +378,9 @@ class ViewState implements GlChainRun {
       gl.bindSampler(units + k, chain.typed);
       gl.bindTexture(texture.target!, texture.handle);
     }
+    chain.timing?.begin(i);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    chain.timing?.end();
     if (bound !== undefined) for (let k = bound.length - 1; k >= 0; k--) {
       gl.activeTexture(gl.TEXTURE0 + units + k);
       gl.bindSampler(units + k, null);
@@ -408,6 +413,7 @@ class ViewState implements GlChainRun {
 }
 
 class Chain implements GlScreenChain {
+  timing: GlPassTiming | null = null;
   private readonly at: GlChainFrame = {
     x: 0, y: 0, frame: 0, camera: null as unknown as object, cuts: 0, continuous: false, fresh: false, intoTexture: false,
     renderWidth: 0, renderHeight: 0, width: 0, height: 0,

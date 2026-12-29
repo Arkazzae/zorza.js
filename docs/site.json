@@ -286,6 +286,16 @@
       "api": [{ "pages": ["reference/api/occlusion"] }]
     },
     {
+      "id": "pass-times",
+      "name": "Pass times",
+      "import": "zorzajs/pass-times",
+      "importLine": "import { createPassTimes } from 'zorzajs/pass-times';",
+      "summary": "GPU times of the passes of a screen pass list, and of the engine's passes under a view list. The engine never loads it.",
+      "source": "docs/reference/api/pass-times.md",
+      "guides": [{ "pages": [{ "doc": "guides/performance", "alias": true }] }],
+      "api": [{ "pages": ["reference/api/pass-times"] }]
+    },
+    {
       "id": "compute",
       "name": "Compute passes",
       "import": "zorzajs/compute",
