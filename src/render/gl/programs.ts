@@ -147,6 +147,8 @@ export interface GlPrograms {
   impostorText: ((vertex: string, fragment: string) => { vertex: string; fragment: string }) | null;
   /** Adds the shaped lights of zorzajs/lights to a forward fragment text (src/lights/shapes.ts), set by their scenes. */
   lamp?: (fragment: string, features2: number) => string;
+  /** Gives a forward fragment text the clustered walk (shaders/gl/clusters.glsl.ts), set by the scenes with clusters. */
+  clusters?: (fragment: string) => string;
   /** Adds the fade at the cutoffs to a forward program's texts (shaders/gl/cutoff-fade.glsl.ts), set by its scenes. */
   cutFade?: (texts: { vertex: string; fragment: string }, features2: number) => { vertex: string; fragment: string };
   irradianceText?: {
@@ -165,6 +167,8 @@ export interface GlPrograms {
 export const GL_CASTERS = 1 << 4;
 /** The forward mode bit of a scene with reflection probes (zorzajs/reflection-probes), carried on into features2. */
 export const GL_REFLECTIONS = 1 << 9;
+/** The forward mode bit of a scene with clustered lamps (clusters.ts), carried on into features2. */
+export const GL_CLUSTERS = 1 << 28;
 
 export function glVariantTable(p: GlPrograms, custom: boolean, mode = 0): GlVariant[] {
   if (mode === 0) return custom ? p.customVariants : p.variants;
@@ -260,10 +264,10 @@ export function programKey(o: ForwardGlslOptions, hook: HookDef | null): number 
 
 /**
  * The bits of the forward mode that a program's second feature word carries on: the shaped lights' (src/lights/lamp-bits.ts,
- * 16 to 18), the cutoff fade's (cutoff.ts, 26), the decals' (decals/gl.ts, 27) and the reflection probes' (9). They pick a
+ * 16 to 18), the cutoff fade's (cutoff.ts, 26), the decals' (decals/gl.ts, 27), the clusters' (28) and the reflection probes' (9). They pick a
  * text of their own and are no material's.
  */
-const MODE_WORD2 = 201785856;
+const MODE_WORD2 = 470221312;
 
 /** The samplers `hook` adds to a fragment stage: its textures, and the scene depth where it calls sceneDepthAt. */
 export const hookSamplers = (hook: HookDef | null | undefined): number => (hook ? hook.textures.length + (hook.sceneDepth ? 1 : 0) : 0);
@@ -288,7 +292,8 @@ function startForward(p: GlPrograms, o: ForwardGlslOptions, hook: HookDef | null
     vertex = optional.m!.vertex?.(vertex, lobes) ?? vertex;
   }
   const grid = o.irradianceGrid ? p.irradianceText!.fragment(p.gl, stock, o, hookSamplers(hook)) : stock;
-  const base = p.lamp?.(grid, o.features2!) ?? grid;
+  const lamped = p.lamp?.(grid, o.features2!) ?? grid;
+  const base = o.features2! & GL_CLUSTERS ? p.clusters!(lamped) : lamped;
   const fragment = o.volumeGlass || o.volumeFade ? p.volumeGlass!.volumeForwardGlsl(base, o.volumeGlass === true, o.additive === true) : base;
   // A hooked text, or an impostor's (impostorText, set by the scene that draws one before its variants start); never both.
   let texts = hook !== null ? glHookTools().gl.hookForwardGlsl(vertex, fragment, hook)

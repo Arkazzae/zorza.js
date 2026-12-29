@@ -114,6 +114,7 @@ export class GlLayer {
       }
     }
     core.buildFrame(world);
+    scene.clusters.layer?.(core);
     const gl = this.record.gl;
     gl.bindBuffer(gl.UNIFORM_BUFFER, this.frameBuffer.handle);
     gl.bufferSubData(gl.UNIFORM_BUFFER, 0, core.frame);

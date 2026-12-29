@@ -10,17 +10,14 @@
 import type { GpuMemory } from '../gpu/resources.ts';
 import { createBuffer } from '../gpu/resources-webgpu.ts';
 import type { Camera } from '../scene-contract/camera.ts';
-import { buildClusters, changedRange, createClusterGrid, CLUSTER_CELLS, type ClusterGrid } from './cluster-grid.ts';
+import { CLUSTER_THRESHOLD } from './backend.ts';
+import { buildCameraClusters, changedRange, createClusterGrid, CLUSTER_CELLS, type ClusterGrid } from './cluster-grid.ts';
 import { F_CLUSTER_DEPTH, F_CLUSTER_DIMS } from './material-layout.ts';
 import { lightCount, type LightList } from './lights.ts';
 
 export type LightCulling = 'auto' | 'flat' | 'clustered';
 
-/**
- * Minimum local-light capacity for clustered culling in 'auto' mode. The threshold trades CPU cluster build
- * cost against fewer fragment light evaluations (ARCHITECTURE §7).
- */
-export const CLUSTER_THRESHOLD = 12;
+export { CLUSTER_THRESHOLD };
 
 /** Whether a scene of `lightCapacity` lights under `mode` has a cluster grid: without one it only ever walks flat. */
 export function clustersPossible(mode: LightCulling, lightCapacity: number): boolean {
@@ -89,9 +86,7 @@ export function updateClusters(device: GPUDevice, cl: ClusterLights, lights: Lig
     return;
   }
   const t0 = performance.now();
-  const proj = camera.proj, ortho = proj[15] !== 0;
-  const n = buildClusters(g, lights.f32, lights.u32, lights.count, camera.view, proj[0], proj[5], camera.near, ortho,
-    ortho ? proj[12] : -proj[8], ortho ? proj[13] : -proj[9]);
+  const n = buildCameraClusters(g, lights.f32, lights.u32, lights.count, camera);
   cl.entries = n;
   cl.overflow = g.overflow;
   if (g.overflow > 0) {

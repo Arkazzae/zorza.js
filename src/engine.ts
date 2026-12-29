@@ -385,7 +385,8 @@ export interface Scene {
   /**
    * Local light lookup ('auto' | 'flat' | 'clustered', from SceneOptions.lightCulling; may be changed
    * at any time). 'clustered' needs cluster buffers, which a scene has when it was created with
-   * 'clustered' or with a light capacity of at least CLUSTER_THRESHOLD.
+   * 'clustered' or with a light capacity of at least CLUSTER_THRESHOLD (on WebGL 2 a maxLights named, or content
+   * lights, of at least that).
    */
   lightCulling: LightCulling;
   /** Reserves `count` joint matrices (identity); returns the first joint index for AddOptions.jointOffset. Reuses freed ranges first. */

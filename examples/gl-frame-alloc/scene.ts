@@ -21,11 +21,15 @@ const offsets = generic as number[];
 export async function makeAllocationScene(
   canvas: HTMLCanvasElement, poses = false,
   element: (tag: 'div' | 'span') => HTMLElement = tag => document.createElement(tag),
+  /** Sixteen lamps and a swaying camera: the light clusters are built and written every frame. */
+  lamps = false,
 ) {
   const engine = await createEngine(canvas, {
     backend: 'webgl2', tier: 'high', fixedDt: 1 / 60, timestamps: false, onError: message => { throw new Error(message); },
   });
-  const scene = await engine.createScene(content, { fog: { space: 'srgb', color: [0.6, 0.7, 0.8], density: 0.03 } });
+  const lit: SceneContent = !lamps ? content : { ...content, lights: [...content.lights!, ...Array.from({ length: 16 }, (_, i) => (
+    { kind: 'point' as const, position: [(i % 4) * 2 - 3, 0.5, -Math.floor(i / 4) * 2 + 2], range: 3, intensity: 2 }))] };
+  const scene = await engine.createScene(lit, { fog: { space: 'srgb', color: [0.6, 0.7, 0.8], density: 0.03 } });
   const panels = Array.from({ length: poses ? 1000 : 8 }, (_, i) => scene.add('panel', { materials: [i & 1], scale: poses ? 0.02 : 1 }));
   const labels = createLabels(scene, { container: element('div') });
   labels.add(element('span'), { position: [0, 1, 0], enabled: false });
@@ -45,7 +49,11 @@ export async function makeAllocationScene(
     for (let i = 0; i < panels.length; i++) panels[i].position.set(offsets[(n + i) & 63], offsets[(n + 3 * i) & 63], offsets[(n + 5 * i + 1) & 63]);
   };
   let now = 0;
-  const frame = (n: number) => { move(n); engine.frame(scene, camera, now += 16); };
+  const frame = (n: number) => {
+    move(n);
+    if (lamps) lookAt(camera, offsets[n & 63], 2, 7, 0, 0, 0);
+    engine.frame(scene, camera, now += 16);
+  };
   // Keep the computed doubles and the render call in one function to expose V8's inlining budget.
   const poseFrame = (n: number) => {
     for (let i = 0; i < panels.length; i++) {

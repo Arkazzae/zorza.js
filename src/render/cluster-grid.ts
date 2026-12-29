@@ -24,6 +24,7 @@
 // padded by EPS on the CPU so float differences at the boundaries never drop
 // a light.
 
+import type { Camera } from '../scene-contract/camera.ts';
 import { LIGHT_DIRECTIONAL, LIGHT_FLOATS, LIGHT_SPOT, L_COLOR, L_DIR, L_INFO, L_POS } from './lights.ts';
 
 export const CLUSTER_X = 16;
@@ -116,6 +117,8 @@ export function lightSphere(f32: Float32Array, u32: Uint32Array, i: number, sphe
 }
 
 const sphere = new Float64Array(4);
+/** p00, p11, near and the projection's centre, for assign: a double passed to a function V8 does not inline is boxed. */
+const lens = new Float64Array(5);
 
 /**
  * Assigns local lights [0, count) of a light list (lights.ts layout) to
@@ -129,6 +132,20 @@ export function buildClusters(
   g: ClusterGrid, f32: Float32Array, u32: Uint32Array, count: number, view: Float32Array, p00: number, p11: number, near: number,
   ortho = false, shiftX = 0, shiftY = 0,
 ): number {
+  lens[0] = p00; lens[1] = p11; lens[2] = near; lens[3] = shiftX; lens[4] = shiftY;
+  return assign(g, f32, u32, count, view, ortho);
+}
+
+/** buildClusters for a camera, its numbers read here, so that a frame's build allocates nothing. */
+export function buildCameraClusters(g: ClusterGrid, f32: Float32Array, u32: Uint32Array, count: number, camera: Camera): number {
+  const proj = camera.proj, ortho = proj[15] !== 0;
+  lens[0] = proj[0]; lens[1] = proj[5]; lens[2] = camera.near;
+  lens[3] = ortho ? proj[12] : -proj[8]; lens[4] = ortho ? proj[13] : -proj[9];
+  return assign(g, f32, u32, count, camera.view, ortho);
+}
+
+function assign(g: ClusterGrid, f32: Float32Array, u32: Uint32Array, count: number, view: Float32Array, ortho: boolean): number {
+  const p00 = lens[0], p11 = lens[1], near = lens[2], shiftX = lens[3], shiftY = lens[4];
   const v0 = view[0], v1 = view[1], v2 = view[2], v4 = view[4], v5 = view[5], v6 = view[6];
   const v8 = view[8], v9 = view[9], v10 = view[10], v12 = view[12], v13 = view[13], v14 = view[14];
   // Depth range covered by the slices this frame: up to the farthest light extent.
