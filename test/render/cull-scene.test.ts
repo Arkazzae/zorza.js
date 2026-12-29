@@ -62,7 +62,8 @@ async function settle(): Promise<void> {
 async function publish(engine: Engine, scene: Scene, stage: (e: ReturnType<Scene['edit']>) => void): Promise<void> {
   const edit = scene.edit();
   stage(edit);
-  const done = edit.commit();
+  // Both scenes must draw the same warm-up frame after the edit. An inactive light does not rebuild its caster lists.
+  const done = edit.commit({ budgetMs: Number.MAX_VALUE });
   await settle();
   engine.frame(scene, engine.createCamera(), 16);
   await done;
