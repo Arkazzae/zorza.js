@@ -206,28 +206,17 @@ fn encodeAstc(weights: vec4f) {
     two.bits = 4u;
     wide = RANGE48;
   }
-  var form = one;
-  var range = RANGE192;
-  var a = lineLo;
-  var b = lineHi;
-  // One plane, then two.
-  for (var turn = 0u; turn < 2u; turn++) {
-    if (turn == 1u) {
-      if (kept.err == 0.0) { break; }
-      let own = vec4u(0u, 1u, 2u, 3u) == vec4u(two.plane);
-      principal(select(mask, vec4f(0.0), own));
-      var lo = vec4f(255.0);
-      var hi = vec4f(0.0);
-      for (var i = 0u; i < 16u; i++) {
-        lo = min(lo, px[i]);
-        hi = max(hi, px[i]);
-      }
-      form = two;
-      range = wide;
-      a = select(lineLo, lo, own);
-      b = select(lineHi, hi, own);
+  tryBlock(one, RANGE192, lineLo, lineHi, count);
+  if (kept.err > 0.0) {
+    let own = vec4u(0u, 1u, 2u, 3u) == vec4u(two.plane);
+    principal(select(mask, vec4f(0.0), own));
+    var lo = vec4f(255.0);
+    var hi = vec4f(0.0);
+    for (var i = 0u; i < 16u; i++) {
+      lo = min(lo, px[i]);
+      hi = max(hi, px[i]);
     }
-    tryBlock(form, range, a, b, count);
+    tryBlock(two, wide, select(lineLo, lo, own), select(lineHi, hi, own), count);
   }
   put(kept.mode, 11u);
   put(0u, 2u);
