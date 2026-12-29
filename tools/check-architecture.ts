@@ -136,7 +136,6 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
     { to: 'src/render/line-pass.ts', typeOnly: true, from: ['src/scene/guides.ts', 'src/scene/gizmo.ts'], why: 'guides and the gizmo are line sets' },
     { to: 'src/render/lines.ts', typeOnly: true, from: ['src/scene/guides.ts', 'src/scene/gizmo.ts'], why: 'guides and the gizmo write line descriptions' },
     { to: 'src/render/instance-layout.ts', from: ['src/scene/selection-rect.ts', 'src/scene/mesh-picking.ts'], why: 'picking reads the joint offset of rigid parts' },
-    { to: 'src/render/edit-slice.ts', from: ['src/scene/edits.ts'], why: 'what a scene prepares with an edit runs in slices of its budget' },
     { to: 'src/render/backend.ts', typeOnly: true, from: ['src/scene/many-hook.ts', 'src/scene/outline-selection.ts'], why: 'the hook hands zorzajs/editing the backend of its scene' },
     { to: 'src/render/outline-limits.ts', from: ['src/scene/outline-selection.ts'], why: 'the selection and the passes share its limits and style layout' },
     { to: 'src/render/outline-draws.ts', typeOnly: true, from: ['src/scene/outline-selection.ts'], why: 'the selection is what the passes draw' },
