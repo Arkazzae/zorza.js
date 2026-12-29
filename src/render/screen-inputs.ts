@@ -54,6 +54,9 @@ interface Pipelines {
   readonly takeOcclusion: GPURenderPipeline | null;
   readonly take: GPURenderPipeline | null;
   readonly give: GPURenderPipeline | null;
+  /** take and give without occlusion, for a texture view that reflects and is not occluded. */
+  readonly takeAlone: GPURenderPipeline | null;
+  readonly giveAlone: GPURenderPipeline | null;
   readonly layout: GPUBindGroupLayout;
 }
 
@@ -105,6 +108,7 @@ export class ScreenInputs implements ForwardInputs {
   /** The targets the chain's run claimed this frame: only those frames run the effects. */
   private claimed: RenderTargets | null = null;
   private claimedMemory: GpuMemory | null = null;
+  private claimedTexture = false;
 
   readonly effects: readonly PlannedEffect[];
   readonly hdr: GPUTextureFormat;
@@ -189,15 +193,19 @@ export class ScreenInputs implements ForwardInputs {
     const keep: GPUBlendComponent = { srcFactor: 'zero', dstFactor: 'one', operation: 'add' };
     const take: GPUBlendState = { color: { srcFactor: 'one', dstFactor: 'one', operation: 'reverse-subtract' }, alpha: keep };
     const give: GPUBlendState = { color: { srcFactor: 'one', dstFactor: 'one', operation: 'add' }, alpha: keep };
-    const [occlusion, blur, trace, takeOcclusion, takeSpecular, giveSpecular] = await Promise.all([
+    // Only where a texture view reflects without being occluded: the two composites with no occlusion to read.
+    const alone = occ && this.reflected !== null && this.reflected.textureViews && !this.occluded!.textureViews;
+    const [occlusion, blur, trace, takeOcclusion, takeSpecular, giveSpecular, takeAlone, giveAlone] = await Promise.all([
       occ ? make('occlusion', () => occlusionWgsl(o), 'r8unorm') : null,
       occ ? make('blur', () => blurWgsl(o), 'r8unorm') : null,
       ref ? make('trace', () => traceWgsl(o), 'rgba16float') : null,
       occ ? make('take.occlusion', () => compositeWgsl(o, 'occlusion', ref, true), colorFormat, samples, take) : null,
       ref ? make('take.specular', () => compositeWgsl(o, 'take', ref, occ), colorFormat, samples, take) : null,
       ref ? make('give', () => compositeWgsl(o, 'give', ref, occ), colorFormat, samples, give) : null,
+      alone ? make('take.alone', () => compositeWgsl(o, 'take', ref, false), colorFormat, samples, take) : null,
+      alone ? make('give.alone', () => compositeWgsl(o, 'give', ref, false), colorFormat, samples, give) : null,
     ]);
-    this.pipelines = { occlusion, blur, trace, takeOcclusion, take: takeSpecular, give: giveSpecular, layout };
+    this.pipelines = { occlusion, blur, trace, takeOcclusion, take: takeSpecular, give: giveSpecular, takeAlone, giveAlone, layout };
   }
 
   /** The scene's own buffers, made once after compile. */
@@ -213,6 +221,7 @@ export class ScreenInputs implements ForwardInputs {
   claim(t: RenderTargets, mem: GpuMemory, intoTexture: boolean): void {
     this.claimed = intoTexture && !this.inViews ? null : t;
     this.claimedMemory = mem;
+    this.claimedTexture = intoTexture;
   }
 
   /** Writes the parameters changed since the last frame; returns the bytes. */
@@ -331,14 +340,19 @@ export class ScreenInputs implements ForwardInputs {
     t: RenderTargets,
   ): number => {
     const on = this.claimed === t;
-    const mem = on ? this.claimedMemory! : this.memory!;
+    // A view that runs no effect still writes the extra targets: they are its view's, and leave with it.
+    const mem = on ? this.claimedMemory! : pass.volumeMemory ?? this.memory!;
     this.claimed = null;
+    // A view into a texture runs the effects that asked for those views, and no other.
+    const occlude = on && this.occluded !== null && (!this.claimedTexture || this.occluded.textureViews);
+    const reflect = on && this.reflected !== null && (!this.claimedTexture || this.reflected.textureViews);
     const v = this.viewOf(t);
     if (v.width !== t.width || v.height !== t.height) this.allocate(v, t, mem);
-    if (v.depth !== t.depthView || v.picture !== t.opaqueColorLevel0) this.bind(v, t);
+    // Only the effects read the depth, and only the views that run them have one that can be read.
+    if (on && (v.depth !== t.depthView || v.picture !== t.opaqueColorLevel0)) this.bind(v, t);
     pass.lineDraws = 0;
     const ms = t.sampleCount > 1, pipelines = this.pipelines!;
-    const trace = on && this.reflected !== null && pass.captureOpaque;
+    const trace = reflect && pass.captureOpaque;
 
     // Opaque and masked surfaces. The reflection trace reads their resolved colour.
     const a = v.color;
@@ -361,7 +375,7 @@ export class ScreenInputs implements ForwardInputs {
     const w = t.renderWidth, h = t.renderHeight;
     if (trace && !ms) encoder.copyTextureToTexture(pass.copySrc, pass.copyDst, pass.copySize);
     if (on) {
-      if (this.occluded !== null) {
+      if (occlude) {
         const ow = Math.ceil(w / this.occlusionScale), oh = Math.ceil(h / this.occlusionScale);
         this.draw(encoder, v.passes[0], v.occlusion[0].view, ow, oh, pipelines.occlusion!, v.groups[0]);
         this.draw(encoder, v.passes[1], v.occlusion[1].view, ow, oh, pipelines.blur!, v.groups[1]);
@@ -371,10 +385,11 @@ export class ScreenInputs implements ForwardInputs {
       const c = encoder.beginRenderPass(v.composite);
       setSceneViewport(c, t);
       c.setBindGroup(0, v.groups[3]);
-      if (this.occluded !== null) { c.setPipeline(pipelines.takeOcclusion!); c.draw(3); }
+      if (occlude) { c.setPipeline(pipelines.takeOcclusion!); c.draw(3); }
       if (trace) {
-        c.setPipeline(pipelines.take!); c.draw(3);
-        c.setPipeline(pipelines.give!); c.draw(3);
+        const unread = !occlude && this.occluded !== null;
+        c.setPipeline(unread ? pipelines.takeAlone! : pipelines.take!); c.draw(3);
+        c.setPipeline(unread ? pipelines.giveAlone! : pipelines.give!); c.draw(3);
       }
       c.end();
     }

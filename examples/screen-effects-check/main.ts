@@ -356,6 +356,40 @@ async function everything(tier: 'low' | 'high'): Promise<void> {
   rig.engine.destroy(); rig.canvas.remove();
 }
 
+/**
+ * A view into a texture, shown on the wall, on a tier that keeps no readable depth for it, with no volume in the scene:
+ * what each effect does there follows its `textureViews`, and the browser refuses nothing.
+ */
+async function monitors(): Promise<void> {
+  const rig = await makeEngine('low');
+  const base = room(true);
+  const meshes = [...base.meshes, quad('monitor', 3, [-2.6, 1.6, -1.98], [-1.2, 1.6, -1.98], [-1.2, 2.65, -1.98], [-2.6, 2.65, -1.98])];
+  const content: SceneContent = {
+    materials: [...base.materials!, { name: 'monitor', unlit: true, colorTexture: 0 }],
+    textures: [{ name: 'view', usage: 'color', target: { width: 128, height: 96 } }],
+    meshes,
+    statics: meshes.map((m, mesh) => ({ mesh, visibility: m.name === 'monitor' ? 2 : 1 })),
+  };
+  const shoot = async (occlusion: boolean, reflections: boolean): Promise<Uint8ClampedArray> => {
+    const scene = await rig.engine.createScene(content, { screen: [...ambientOcclusion({ radius: 0.6, textureViews: occlusion }), ...screenReflections({ textureViews: reflections })] });
+    const viewer = rig.engine.createCamera({ position: [0, 2.2, 4.2], target: [0, 0.4, -0.5] });
+    const list = await rig.engine.prepareViews(scene, [{ camera: viewer, destination: 0, mask: 1 }, { camera: rig.camera, mask: 3 }]);
+    let px!: Uint8ClampedArray;
+    for (let i = 0; i < 4; i++) { rig.engine.frameViews(scene, list, 5000 + i * 16); px = readCanvas(rig.canvas); }
+    list.release();
+    scene.destroy();
+    return px;
+  };
+  const neither = await shoot(false, false), occluded = await shoot(true, false), reflected = await shoot(false, true);
+  show(neither, 'monitor neither'); show(reflected, 'monitor reflections');
+  const screen = pixelOf(rig.camera, [-1.9, 2.125, -1.98]);
+  const area = (px: Uint8ClampedArray): number => around(px, screen, 14);
+  const more = diffImages(neither, reflected, width, 4), less = diffImages(neither, occluded, width, 2);
+  check('low: a view without a volume runs what asked for it, with nothing refused', area(neither) > 5 && more.pixels > 20 && less.pixels > 0 && clean(rig.engine),
+    { screen: area(neither), reflected: more.pixels, occluded: less.pixels, gpuErrors: rig.engine.stats.gpuErrors, lateCompiles: rig.engine.stats.lateCompiles });
+  rig.engine.destroy(); rig.canvas.remove();
+}
+
 async function main(): Promise<void> {
   if (backend === 'webgl2') {
     const rig = await makeEngine('high');
@@ -367,6 +401,7 @@ async function main(): Promise<void> {
   } else {
     for (const tier of ['high', 'low'] as const) { await occlusion(tier); await reflections(tier); }
     await edges();
+    await monitors();
     for (const tier of ['high', 'low'] as const) await everything(tier);
   }
   harness.stats.checks = checks.map((c) => `${c.pass ? 'ok ' : 'FAIL '}${c.name} ${JSON.stringify(c.measured)}`);
