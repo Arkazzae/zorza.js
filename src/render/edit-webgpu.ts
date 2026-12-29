@@ -122,7 +122,7 @@ async function prepareMeshes(
   const free = copyArenaFree(edits.arenaFree);
   for (const index of plan.release.meshes) {
     const at = edits.meshRanges[index];
-    // A mesh of the build keeps its bytes in page 0, which never shrinks.
+    // A mesh of the build keeps its bytes in page 0, which never shrinks, unless an edit uploaded it (uploadLate).
     if (at === undefined) continue;
     const layout = scene.arena.meshLayout[edits.meshArena[index]], format = scene.arena.geometry.indexFormat[scene.arena.firstGeometry[edits.meshArena[index]]];
     // Statics this edit removes may still draw it until it publishes.
@@ -273,7 +273,11 @@ function publishMeshes(scene: RenderScene, m: PreparedMeshes, hooks: readonly (H
       markHookRows(a, hooks, at, desc);
     });
   }
-  for (const l of m.late) markHookRows(a, hooks, l.arena, l.desc);
+  for (const l of m.late) {
+    // Given back when the mesh is released or replaced, as an added mesh's ranges are.
+    edits.meshRanges[l.content] = { ...l.ranges, build: true };
+    markHookRows(a, hooks, l.arena, l.desc);
+  }
   // A replaced mesh: its description and ranges as the edit leaves them, and what every live instance of it holds of
   // the mesh written again.
   for (const p of m.replaced) {
@@ -655,7 +659,7 @@ export function publishSceneEdit(r: Renderer, scene: RenderScene, prepared: WebG
     for (const index of plan.release.meshes) {
       const a = edits.meshArena[index];
       if (a >= 0) scene.arena.uploaded[a] = 0;
-      if (a >= 0 && edits.meshRanges[index] !== undefined) freeArenaMesh(edits.arenaFree, scene.arena, a);
+      if (a >= 0 && edits.meshRanges[index] !== undefined && !edits.meshRanges[index].build) freeArenaMesh(edits.arenaFree, scene.arena, a);
       edits.meshArena[index] = -1;
       delete edits.meshes[index];
       delete edits.meshRanges[index];

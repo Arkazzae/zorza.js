@@ -41,7 +41,7 @@ export interface PreparedMeshes {
   /** The hook streams as this edit leaves them (edit-hook-streams.ts), or null in a scene without streams. */
   readonly streams: PreparedHookStreams | null;
   /** Build meshes this edit uploads for the first time, by arena index: their rows are marked for hooks at publish. */
-  readonly late: { readonly arena: number; readonly desc: MeshDesc }[];
+  readonly late: { readonly arena: number; readonly content: number; readonly desc: MeshDesc; readonly ranges: { readonly vertex: ArenaRange; readonly index: ArenaRange } }[];
   /** The arena index of each added mesh. */
   readonly indices: readonly number[];
   /** The meshes replaced: their content and arena indices, descriptions (materials as slots) and new ranges. */

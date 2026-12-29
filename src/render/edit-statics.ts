@@ -159,7 +159,7 @@ export async function prepareStatics(
   }
   // A mesh the build merged everywhere was never uploaded.
   for (const { index, desc } of spawn) {
-    if (meshes.arena.uploaded[desc.mesh] === 0) uploadLate(r, scene, meshes, mem, content[added[index - first].mesh], desc.mesh);
+    if (meshes.arena.uploaded[desc.mesh] === 0) uploadLate(r, scene, meshes, mem, content, added[index - first].mesh, desc.mesh);
   }
   // Read from the set as the edit leaves it: a slot it gives a material, or one past a grown set's old room.
   const noCast = (m: number): boolean => st.noCast(materials, m);
@@ -184,7 +184,7 @@ export async function prepareStatics(
     for (const si of alone.instanced) {
       const a = arenaOf(statics[si].mesh);
       if (meshes.arena.uploaded[a] !== 0) continue;
-      uploadLate(r, scene, meshes, mem, content[statics[si].mesh], a);
+      uploadLate(r, scene, meshes, mem, content, statics[si].mesh, a);
     }
     // The chunk's merged meshes, written into the pools and placed in the arena, at entries earlier ones gave back first.
     const merged: ChunkMerged[] = [];
@@ -246,8 +246,8 @@ function padTargets<T extends ArrayLike<number>>(targets: T, n: number): T {
 }
 
 /** Writes a build mesh the build merged everywhere (so never uploaded) into the pools, and moves its rows there. */
-function uploadLate(r: Renderer, scene: RenderScene, meshes: PreparedMeshes, mem: GpuMemory, m: MeshDesc, a: number): void {
-  const arena = meshes.arena, first = arena.firstGeometry[a], subs = arena.submeshCount[a];
+function uploadLate(r: Renderer, scene: RenderScene, meshes: PreparedMeshes, mem: GpuMemory, content: readonly MeshDesc[], c: number, a: number): void {
+  const m = content[c], arena = meshes.arena, first = arena.firstGeometry[a], subs = arena.submeshCount[a];
   const layout = arena.meshLayout[a], format = arena.geometry.indexFormat[first];
   const at = placeMeshBytes(r, scene, meshes, mem, m, layout, format);
   // Its rows, as an arena of the one mesh would have them, moved to its ranges.
@@ -269,7 +269,7 @@ function uploadLate(r: Renderer, scene: RenderScene, meshes: PreparedMeshes, mem
   uploaded[a] = 1;
   firstVertex[a] = t.firstVertex[0];
   meshes.arena = { ...arena, geometry: g, uploaded, firstVertex };
-  meshes.late.push({ arena: a, desc: m });
+  meshes.late.push({ arena: a, content: c, desc: m, ranges: at });
 }
 
 /** Puts the recorded chunks in the scene's world, grows what is sized by chunks, and frees what they replace. */
