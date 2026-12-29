@@ -34,6 +34,30 @@ const ALWAYS_MOVING: readonly (readonly [string, string, number])[] = [
   ['o.clip = select(vec4f(2.0, 2.0, 0.5, 1.0), velView.jittered * world, moving || none);', 'o.clip = velView.jittered * world;', 1],
 ];
 
+/** How many temporal frames and depth targets keep their own objects: camera views beyond it make theirs anew. */
+const KEPT = 8;
+
+/** Keeps `value` under `key`, the entry it replaces or the oldest one making room. */
+function keep<K, V>(map: Map<K, V>, key: K, value: V, drop: (old: V) => void): void {
+  const held = map.get(key);
+  if (held !== undefined) drop(held);
+  else if (map.size === KEPT) {
+    const [first, old] = map.entries().next().value!;
+    map.delete(first);
+    drop(old);
+  }
+  map.set(key, value);
+}
+
+/** What the depth lift needs for one depth target. */
+interface Lift {
+  /** A texture in between, as large as the depth: a pass's attachments share one size. */
+  readonly scratch: GPUTexture;
+  readonly view: GPUTextureView;
+  readonly liftGroup: GPUBindGroup;
+  readonly storeGroup: GPUBindGroup;
+}
+
 /** shaders/decals.wgsl.ts DECAL_DATA_BINDING, not imported: the decals' text is not the layer's to load. */
 const DECAL_DATA = 12;
 
@@ -57,11 +81,7 @@ export class WebGpuLayer {
   private readonly depthLayout: GPUBindGroupLayout;
   private readonly depthParams: GPUBuffer;
   private readonly depthValues = new Float32Array(4);
-  private scratch: GPUTexture | null = null;
-  private scratchView: GPUTextureView | null = null;
-  private source: GPUTextureView | null = null;
-  private liftGroup: GPUBindGroup | null = null;
-  private storeGroup: GPUBindGroup | null = null;
+  private readonly lifts = new Map<GPUTextureView, Lift>();
   private readonly liftDesc: GPURenderPassDescriptor;
   private readonly storeDesc: GPURenderPassDescriptor;
   /** By the cache of the temporal frame they draw for: the upscaler's writes another velocity format. */
@@ -249,7 +269,7 @@ export class WebGpuLayer {
     core.cover(t.renderWidth, t.renderHeight);
     const s = core.scissor;
     if (s[2] === 0 || s[3] === 0) return;
-    this.bindDepth(t);
+    const own = this.bindDepth(t);
     const values = this.depthValues;
     values[0] = LAYER_FROM;
     values[1] = r.frame.f32[F_CAMERA + 3] / (core.near * (1 - LAYER_FROM));
@@ -259,45 +279,40 @@ export class WebGpuLayer {
       p.setViewport(0, 0, t.renderWidth, t.renderHeight, 0, 1);
       p.setScissorRect(s[0], s[1], s[2], s[3]);
       p.setPipeline(k === 0 ? this.liftPipeline : this.storePipeline);
-      p.setBindGroup(0, k === 0 ? this.liftGroup! : this.storeGroup!);
+      p.setBindGroup(0, k === 0 ? own.liftGroup : own.storeGroup);
       p.draw(3);
       p.end();
     }
   }
 
-  private bindDepth(t: RenderTargets): void {
+  private bindDepth(t: RenderTargets): Lift {
     const device = this.r.device, mem = this.scene.mem, depth = t.depthView!;
-    let scratch = this.scratch;
-    // A texture in between as large as the depth: a pass's attachments share one size.
-    if (scratch === null || scratch.width !== t.width || scratch.height !== t.height) {
-      release(mem, scratch);
-      scratch = this.scratch = createTexture(device, mem, {
+    let own = this.lifts.get(depth);
+    if (own === undefined) {
+      const scratch = createTexture(device, mem, {
         label: 'first person depth', size: [t.width, t.height], format: DEPTH_FORMAT, sampleCount: t.sampleCount,
         usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
       }, true);
-      this.scratchView = scratch.createView();
-      this.source = null;
+      const view = scratch.createView();
+      const group = (source: GPUTextureView): GPUBindGroup => device.createBindGroup({
+        label: 'first person depth', layout: this.depthLayout,
+        entries: [{ binding: 0, resource: { buffer: this.depthParams } }, { binding: 1, resource: source }],
+      });
+      own = { scratch, view, liftGroup: group(depth), storeGroup: group(view) };
+      keep(this.lifts, depth, own, (old) => release(mem, old.scratch));
     }
-    if (this.source === depth) return;
-    this.source = depth;
-    const group = (view: GPUTextureView): GPUBindGroup => device.createBindGroup({
-      label: 'first person depth', layout: this.depthLayout,
-      entries: [{ binding: 0, resource: { buffer: this.depthParams } }, { binding: 1, resource: view }],
-    });
-    this.liftGroup = group(depth);
-    this.storeGroup = group(this.scratchView!);
-    this.liftDesc.depthStencilAttachment!.view = this.scratchView!;
+    this.liftDesc.depthStencilAttachment!.view = own.view;
     this.storeDesc.depthStencilAttachment!.view = depth;
+    return own;
   }
 
   private velocityPass(tf: TaaFrame): GPURenderPassDescriptor {
     const color = tf.velocityView!, held = this.passes.get(tf);
     if (held !== undefined && held.color === color) return held.desc;
     const mem = this.scene.mem;
-    release(mem, held?.depth ?? null);
     // Frames that gave their targets back (a view list released, the upscaler removed) keep nothing here.
     for (const [other, pass] of this.passes) {
-      if (other.velocityView !== null) continue;
+      if (other === tf || other.velocityView !== null) continue;
       release(mem, pass.depth);
       this.passes.delete(other);
     }
@@ -309,7 +324,7 @@ export class WebGpuLayer {
       colorAttachments: [{ view: color, loadOp: 'load', storeOp: 'store' }],
       depthStencilAttachment: { view: depth.createView(), depthLoadOp: 'clear', depthClearValue: 0, depthStoreOp: 'discard' },
     };
-    this.passes.set(tf, { depth, color, desc });
+    keep(this.passes, tf, { depth, color, desc }, (old) => release(mem, old.depth));
     return desc;
   }
 
@@ -384,7 +399,7 @@ export class WebGpuLayer {
     for (const x of [this.frameBuffer, this.cellBuffer, this.lightBuffer, this.depthParams, this.noDecals]) release(mem, x);
     for (const m of this.movers.values()) release(mem, m.viewParams);
     for (const pass of this.passes.values()) release(mem, pass.depth);
-    release(mem, this.scratch);
+    for (const own of this.lifts.values()) release(mem, own.scratch);
   }
 }
 

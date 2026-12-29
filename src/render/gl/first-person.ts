@@ -59,8 +59,8 @@ export class GlLayer {
   private fbo: WebGLFramebuffer | null = null;
   private depth: GlTexture | null = null;
   private velocityTarget: GlTexture | null = null;
-  /** Last frame's scale, so its previous matrix is the one it drew with; 0: none yet. */
-  private scale = 0;
+  /** Last frame's scale by velocity target, one a view, so each view's previous matrix is the one it drew with. */
+  private readonly scales = new WeakMap<GlTexture, number>();
   private released = false;
   /** The program, the vertex array and the framebuffer: deleted by remove() or with the scene. */
   private readonly handles: GlObject[] = [];
@@ -175,22 +175,27 @@ export class GlLayer {
     layerViewProjection(mv, mv, k, near, MV_JITTERED, MV_JITTERED);
     layerViewProjection(mv, mv, k, near, MV_CURRENT, MV_CURRENT);
     // Last frame's with last frame's angle of view, so zooming moves the vectors too.
-    layerViewProjection(mv, mv, this.scale || k, near, MV_PREVIOUS, MV_PREVIOUS);
-    this.scale = k;
+    layerViewProjection(mv, mv, this.scales.get(velocity) ?? k, near, MV_PREVIOUS, MV_PREVIOUS);
+    this.scales.set(velocity, k);
     if (this.fbo === null) {
       const fbo = this.fbo = gl.createFramebuffer();
       this.holds(() => gl.deleteFramebuffer(fbo));
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
-    if (this.velocityTarget !== velocity) {
-      this.velocityTarget = velocity;
-      release(scene.mem, this.depth);
+    // The depth grows to the largest target asked for: a framebuffer draws where its attachments overlap.
+    const held = this.depth;
+    if (held === null || held.width < velocity.width || held.height < velocity.height) {
+      release(scene.mem, held);
       this.depth = createGlTexture(this.record, scene.mem, {
-        label: 'first person velocity depth', width: velocity.width, height: velocity.height, internalFormat: gl.DEPTH_COMPONENT24, bytesPerTexel: 4,
+        label: 'first person velocity depth', width: Math.max(velocity.width, held?.width ?? 0), height: Math.max(velocity.height, held?.height ?? 0),
+        internalFormat: gl.DEPTH_COMPONENT24, bytesPerTexel: 4,
       }, 'target');
       gl.bindTexture(gl.TEXTURE_2D, null);
-      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, velocity.handle, 0);
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, this.depth.handle, 0);
+    }
+    if (this.velocityTarget !== velocity) {
+      this.velocityTarget = velocity;
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, velocity.handle, 0);
     }
     gl.depthMask(true);
     gl.clearBufferfv(gl.DEPTH, 0, this.clear);
