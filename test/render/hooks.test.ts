@@ -91,7 +91,7 @@ test('the vertex hook goes between skinning and finishVertex, the surface hook a
   const both = def(`${SWAY}\n${TINT}`);
   for (const f of [0, MODULE_PLACED, MODULE_EXTENDED, MODULE_SPECULAR, MODULE_FOG, MODULE_BASE_UV, MODULE_DISPLAY_COLOR, MODULE_PLACED | MODULE_EXTENDED | MODULE_SPECULAR | MODULE_FOG]) {
     const text = hookForwardWgsl(forwardModuleWgsl(f), both);
-    assert.equal(text.split('let hooked = hookVertexApply(local, n, t, v.uv, hookUserOf(f.inst));').length - 1, 2, `module ${f}: vs_static and vs_skinned`);
+    assert.equal(text.split('let hooked = hookVertexApply(local, n, t, v.uv, f.inst.uv0, hookUserOf(f.inst));').length - 1, 2, `module ${f}: vs_static and vs_skinned`);
     assert.equal(text.split('@location(8) @interpolate(flat) hookUser: vec3f,').length - 1, 1, `module ${f}: the user values reach the fragment stage`);
     assert.equal(text.split('let s = hookSurfaceApply(in, sampleSurface(in, front));').length - 1, 3, `module ${f}: fs_opaque, fs_mask, fs_blend`);
     assert.ok(!text.includes(FORWARD_VERTEX_ANCHOR) && !text.includes(FORWARD_SURFACE_ANCHOR));

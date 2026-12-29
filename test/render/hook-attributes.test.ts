@@ -66,7 +66,7 @@ test('the forward module takes the stream at the entry points; a surface hook ge
   assert.ok(!vertex.includes(FORWARD_STATIC_ENTRY) && vertex.includes('fn vs_static(v: StaticIn, @builtin(instance_index) ii: u32, ha: HookAttrIn) -> VsOut {'));
   assert.ok(vertex.includes('fn vs_skinned(v: SkinnedIn, @builtin(instance_index) ii: u32, ha: HookAttrIn) -> VsOut {'));
   assert.ok(vertex.includes('struct HookAttrIn {\n  @location(6) a0: vec3f,\n  @location(7) a1: f32,\n}'));
-  assert.equal(vertex.split('hookVertexApply(local, n, t, v.uv, hookUserOf(f.inst), hookAttributesOf(ha));').length - 1, 2);
+  assert.equal(vertex.split('hookVertexApply(local, n, t, v.uv, f.inst.uv0, hookUserOf(f.inst), hookAttributesOf(ha));').length - 1, 2);
   assert.ok(!vertex.includes('hookAttr0'), 'a vertex hook alone carries no attribute to the fragment stage');
   const surface = hookForwardWgsl(forwardModuleWgsl(0), defOf(OVERLAY));
   // A surface hook alone still reads the stream in the vertex stage, and hands its attributes on.
@@ -91,7 +91,7 @@ fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * s.a
   for (const f of [0, MODULE_PLACED, MODULE_EXTENDED, MODULE_SPECULAR, MODULE_FOG, MODULE_BASE_UV, MODULE_DISPLAY_COLOR, MODULE_PLACED | MODULE_EXTENDED | MODULE_SPECULAR | MODULE_FOG]) {
     const text = hookForwardWgsl(forwardModuleWgsl(f), all);
     assert.equal(text.split('ha: HookAttrIn) -> VsOut {').length - 1, 2, `module ${f}: vs_static and vs_skinned take the stream`);
-    assert.equal(text.split('let hooked = hookVertexApply(local, n, t, v.uv, hookUserOf(f.inst), hookParamsOf(f.inst.material, frame.counts.w), hookAttributesOf(ha));\n  var o = finishVertex(f, hooked.position').length - 1, 2, `module ${f}`);
+    assert.equal(text.split('let hooked = hookVertexApply(local, n, t, v.uv, f.inst.uv0, hookUserOf(f.inst), hookParamsOf(f.inst.material, frame.counts.w), hookAttributesOf(ha));\n  var o = finishVertex(f, hooked.position').length - 1, 2, `module ${f}`);
     assert.equal(text.split('  o.hookAttr1 = ha.a1;\n  return o;').length - 1, 2, `module ${f}: the attributes reach the varyings`);
     assert.ok(text.includes('@location(8) @interpolate(flat) hookUser: vec3f,\n  @location(9) hookAttr0: vec3f,\n  @location(10) hookAttr1: f32,'), `module ${f}`);
     assert.equal(text.split('let s = hookSurfaceApply(in, sampleSurface(in, front));').length - 1, 3, `module ${f}`);
