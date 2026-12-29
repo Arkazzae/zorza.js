@@ -392,3 +392,25 @@ for (const order of [['decals', 'probes'], ['probes', 'decals']] as const) {
     assert.ok(gl.draws() > 0);
   }));
 }
+
+test('webgl2: scenes in turn on one engine take the same units each time, and a destroyed one holds none', () => onWebGl(async (gl, engine) => {
+  const seen = new Set<string>();
+  for (let i = 0; i < 50; i++) {
+    for (const from of [content(), withMaterial(BUMP)]) {
+      const r = await run(engine, from);
+      await settle(r, [decalsOn(r.scene), createReflectionProbes(r.scene, { max: 2, size: 64 }), add(r.scene, PLAIN, 'added')]);
+      seen.add(`${from.materials!.length > 1 ? 'bump' : 'plain'} ${(await units(gl, r)).join(' ')}`);
+      r.scene.destroy();
+    }
+  }
+  assert.equal(seen.size, 2, [...seen].join('; '));
+  // One whose scene went while it loaded leaves nothing held either.
+  const r = await run(engine);
+  const lost = assert.rejects(decalsOn(r.scene), /destroyed/);
+  r.scene.destroy();
+  await lost;
+  const next = await run(engine);
+  await settle(next, [decalsOn(next.scene), add(next.scene, PLAIN, 'added')]);
+  assert.deepEqual([...gl.conflicts], []);
+  assert.equal(next.scene.destroy(), undefined);
+}));
