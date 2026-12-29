@@ -4,6 +4,7 @@
 // presents (and 'loadeddata', 'seeked' and 'resize' mark the changes it does not), and `push` hands over a VideoFrame.
 // So a paused or ended video costs nothing, and a frame nobody draws is never copied. The copy itself is each
 // backend's: copyExternalImageToTexture and the mip pipeline on WebGPU, texSubImage2D and generateMipmap on WebGL 2.
+// A WebGPU queue may refuse a video as the source (Firefox: a TypeError); that engine's pictures then go through a canvas.
 
 import { fail } from '../core/assert.ts';
 import type { HeldTextures } from '../render/texture-holders.ts';
@@ -18,6 +19,9 @@ import { createCopy } from './webgpu.ts';
 
 /** What a backend copies: a picture of the texture's own size. */
 export type VideoPicture = HTMLVideoElement | VideoFrame | OffscreenCanvas;
+
+// Learnt from the first refusal rather than the browser's name, so a browser that starts taking videos is used as it is.
+const throughCanvas = new WeakSet<Engine>();
 
 /** A scene texture that follows a video. */
 export interface VideoTexture {
@@ -82,9 +86,17 @@ export function createVideoTexture(engine: Engine, scene: Scene, texture: number
   /** `picture` of w × h into the texture; false to try again at the next frame. */
   function upload(picture: HTMLVideoElement | VideoFrame, w: number, h: number): boolean {
     try {
-      if (w === width && h === height) {
-        if (!copy!(picture)) return false;
-      } else {
+      let direct = w === width && h === height && !throughCanvas.has(engine);
+      if (direct) {
+        try {
+          if (!copy!(picture)) return false;
+        } catch (error) {
+          if (!(error instanceof TypeError)) throw error;
+          throughCanvas.add(engine);
+          direct = false;
+        }
+      }
+      if (!direct) {
         canvas ??= new OffscreenCanvas(width, height);
         // A CPU canvas: Chrome's WebGPU copy of an accelerated one gives black on Linux with Vulkan.
         const ink = canvas.getContext('2d', { willReadFrequently: true })!;

@@ -1,6 +1,7 @@
 // Video textures (zorzajs/video) on a GPU, with videos the page makes itself: a canvas stream (frames arrive, a
 // pause stops the copies, the stream changes size, the picture has mips), a recording of that canvas (seek while
-// paused, the end), pushed VideoFrames, and the textures going with the scene.
+// paused, the end), pushed VideoFrames, and the textures going with the scene. On WebGPU also the way round through a
+// canvas for a browser whose queue takes no video (Firefox), forced here, against the direct copy.
 // node tools/build.ts && node tools/gpu-pass.ts --only video-texture-check --frames 3
 import { createEngine, type Scene, type SceneContent } from '../../src/index.ts';
 import { createVideoTexture, type VideoTexture } from '../../src/video/index.ts';
@@ -25,6 +26,10 @@ function paint(corners: Corners): void {
   const w = source.width / 2, h = source.height / 2;
   corners.forEach((color, i) => { ink.fillStyle = color; ink.fillRect((i % 2) * w, Math.floor(i / 2) * h, w, h); });
 }
+
+/** Nothing between a texel and the screen, and the three quads filling it. */
+const PLAIN = { directOutput: false, autoExposure: false, toneMapper: 'none', dither: 0, vignette: 0, grain: 0, bloom: 0, sharpen: 0, taa: false, fxaa: false } as const;
+const VIEW = { projection: 'orthographic', height: 1, position: [0, 0, 3], target: [0, 0, 0] } as const;
 
 const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 /** Repaints until `ready` holds, for at most 3 s: a canvas stream sends a frame when the canvas is drawn. */
@@ -80,13 +85,77 @@ async function record(): Promise<Blob> {
   return new Blob(chunks, { type: 'video/webm' });
 }
 
+/** 128 × 128 of smooth colour that differs top from bottom and left from right. */
+function gradient(): VideoFrame {
+  const data = new Uint8Array(128 * 128 * 4);
+  for (let y = 0; y < 128; y++) for (let x = 0; x < 128; x++) data.set([x * 2, y * 2, 255 - x - y, 255], (y * 128 + x) * 4);
+  return new VideoFrame(data, { format: 'RGBA', codedWidth: 128, codedHeight: 128, timestamp: 0 });
+}
+
+/** Whether all of the 5 × 5 pixels around (x, y) are within 6 of it. */
+function even(p: Uint8ClampedArray, x: number, y: number): boolean {
+  const at = (y * width + x) * 4;
+  for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) for (let k = 0; k < 3; k++) {
+    if (Math.abs(p[at + (dy * width + dx) * 4 + k] - p[at + k]) > 6) return false;
+  }
+  return true;
+}
+
+/**
+ * The largest difference between the two pictures: over the whole frame's column, and over the recording's away from
+ * colour edges, where its halved chroma is filtered up differently by a canvas and by the copy.
+ */
+function apart(a: Uint8ClampedArray, b: Uint8ClampedArray): { frame: number; recording: number; compared: number } {
+  const most = { frame: 0, recording: 0, compared: 0 };
+  for (let y = 2; y < height - 2; y++) for (let x = 100; x < width; x++) {
+    const recording = x < 200;
+    if (recording && !even(a, x, y)) continue;
+    const at = (y * width + x) * 4, column = recording ? 'recording' : 'frame';
+    if (recording) most.compared++;
+    for (let k = 0; k < 3; k++) most[column] = Math.max(most[column], Math.abs(a[at + k] - b[at + k]));
+  }
+  return most;
+}
+
+/** The recording and a frame as one engine draws them, copied directly or, with `refuse`, round through a canvas. */
+async function drawn(recorded: HTMLVideoElement, refuse: boolean): Promise<{ pixels: Uint8ClampedArray; refusals: number; canvases: number; gpuErrors: number }> {
+  const canvas = document.createElement('canvas');
+  canvas.width = width; canvas.height = height;
+  // An engine of its own: one that was refused once goes through the canvas for good.
+  const engine = await createEngine(canvas, { tier: 'medium', backend: 'webgpu', fixedDt: 1 / 60, onError: fail });
+  Object.assign(engine.post, PLAIN);
+  const camera = engine.createCamera(VIEW);
+  const real = GPUQueue.prototype.copyExternalImageToTexture;
+  let refusals = 0, canvases = 0;
+  GPUQueue.prototype.copyExternalImageToTexture = function (from, to, size) {
+    const kind = from.source.constructor.name;
+    if (refuse && (kind === 'HTMLVideoElement' || kind === 'VideoFrame')) {
+      refusals++;
+      throw new TypeError('refused by the check');
+    }
+    if (kind === 'OffscreenCanvas') canvases++;
+    Reflect.apply(real, this, [from, to, size]);
+  };
+  try {
+    const scene = await engine.createScene(content);
+    const stored = createVideoTexture(engine, scene, 1, recorded), pushed = createVideoTexture(engine, scene, 2, 'frames');
+    pushed.push(gradient());
+    await until(() => stored.uploads > 0 && pushed.uploads > 0, () => engine.frame(scene, camera, 0));
+    engine.frame(scene, camera, 0);
+    return { pixels: readCanvas(canvas), refusals, canvases, gpuErrors: engine.stats.gpuErrors };
+  } finally {
+    GPUQueue.prototype.copyExternalImageToTexture = real;
+    engine.destroy();
+  }
+}
+
 async function run(): Promise<void> {
   const canvas = document.body.appendChild(document.createElement('canvas'));
   canvas.width = width; canvas.height = height;
   const engine = await createEngine(canvas, { tier: 'medium', backend, fixedDt: 1 / 60, onError: fail });
   harness.stats.backend = engine.backend;
-  Object.assign(engine.post, { directOutput: false, autoExposure: false, toneMapper: 'none', dither: 0, vignette: 0, grain: 0, bloom: 0, sharpen: 0, taa: false, fxaa: false });
-  const camera = engine.createCamera({ projection: 'orthographic', height: 1, position: [0, 0, 3], target: [0, 0, 0] });
+  Object.assign(engine.post, PLAIN);
+  const camera = engine.createCamera(VIEW);
 
   const recorded = video();
   recorded.src = URL.createObjectURL(await record());
@@ -180,6 +249,15 @@ async function run(): Promise<void> {
   const small = readCanvas(canvas);
   const at = (Math.round(height * 0.05) * width + 100) * 4;
   check('minified, the video reads its mips', Math.abs(small[at] - 188) <= 20, { got: small[at], want: 188 });
+
+  if (backend === 'webgpu') {
+    const direct = await drawn(recorded, false), round = await drawn(recorded, true);
+    const most = apart(direct.pixels, round.pixels);
+    const gpuErrors = direct.gpuErrors + round.gpuErrors;
+    const same = most.frame <= 2 && most.recording <= 2 && most.compared > 2000;
+    check('a queue that takes no video gets it through a canvas, the same picture', same && round.canvases >= 2 && gpuErrors === 0,
+      { ...most, refusals: round.refusals, canvases: round.canvases, directCanvases: direct.canvases, gpuErrors });
+  }
 
   scene.destroy();
   check('textures go with the scene', engine.stats.textureBytes === before, { textures: engine.stats.textureBytes, before });
