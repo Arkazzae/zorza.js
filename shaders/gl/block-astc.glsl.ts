@@ -140,16 +140,24 @@ void encodeBlock(vec4 count) {
   kept = Astc(WORST, 0u, 0u, false, 0u, 4, none, none, uvec2(0u), uvec2(0u));
   Astc one = Astc(WORST, solid ? 0x242u : 0x53u, 6u, false, solid ? 15u : 7u, 4, none, none, uvec2(0u), uvec2(0u));
   Astc two = Astc(WORST, 0x442u, solid ? 5u : 4u, solid, 3u, solid ? apart : 3, none, none, uvec2(0u), uvec2(0u));
-  tryBlock(one, RANGE192, lineLo, lineHi, count);
-  if (kept.err > 0.0) {
-    bvec4 own = equal(ivec4(0, 1, 2, 3), ivec4(two.plane));
-    principal(pick(mask, none, own));
-    vec4 lo = vec4(255.0), hi = none;
-    for (int i = 0; i < 16; i++) {
-      lo = min(lo, px[i]);
-      hi = max(hi, px[i]);
+  Astc form = one;
+  vec4 range = RANGE192, a = lineLo, b = lineHi;
+  for (int turn = 0; turn < 2; turn++) {
+    if (turn == 1) {
+      if (kept.err == 0.0) break;
+      bvec4 own = equal(ivec4(0, 1, 2, 3), ivec4(two.plane));
+      principal(pick(mask, none, own));
+      vec4 lo = vec4(255.0), hi = none;
+      for (int i = 0; i < 16; i++) {
+        lo = min(lo, px[i]);
+        hi = max(hi, px[i]);
+      }
+      form = two;
+      range = solid ? RANGE160 : RANGE48;
+      a = pick(lineLo, lo, own);
+      b = pick(lineHi, hi, own);
     }
-    tryBlock(two, solid ? RANGE160 : RANGE48, pick(lineLo, lo, own), pick(lineHi, hi, own), count);
+    tryBlock(form, range, a, b, count);
   }
   put(kept.mode, 11u);
   put(0u, 2u);

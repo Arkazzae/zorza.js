@@ -64,8 +64,11 @@ float flatColour(vec3 code, float m) {
   return least;
 }
 
-void trySplit(uint mode, uint indexMode, vec3 colourCode, vec3 alphaCode, float mc, float ma, vec4 lo, vec4 hi,
-  bool oneColour, bool oneAlpha, uint rotation) {
+void trySplit(int n, bool oneColour, bool oneAlpha, uint rotation) {
+  bool five = n == 0;
+  uint mode = five ? 5u : 4u, indexMode = n == 2 ? 1u : 0u;
+  vec3 colourCode = five ? CODE7 : CODE5, alphaCode = five ? CODE8 : CODE6;
+  float mc = n == 2 ? 7.0 : 3.0, ma = n == 1 ? 7.0 : 3.0;
   Split s = Split(WORST, mode, indexMode, rotation, vec4(0.0), vec4(0.0), uvec2(0u), uvec2(0u));
   float colourErr = WORST;
   if (oneColour) {
@@ -74,7 +77,7 @@ void trySplit(uint mode, uint indexMode, vec3 colourCode, vec3 alphaCode, float 
     s.b = flatB;
     s.colour = uvec2(uint(flatK) * 0x11111111u);
   } else {
-    vec4 a = lo, b = hi;
+    vec4 a = lineLo, b = lineHi;
     for (int turn = 0; turn < 3; turn++) {
       vec4 ca = nearestCode(a, colourCode), cb = nearestCode(b, colourCode);
       float err = assign(expand(ca, colourCode), expand(cb, colourCode), mc, vec4(1.0, 1.0, 1.0, 0.0));
@@ -103,13 +106,24 @@ void trySplit(uint mode, uint indexMode, vec3 colourCode, vec3 alphaCode, float 
   if (s.err < kept.err) kept = s;
 }
 
-void trySplits(bool oneAlpha, uint rotation) {
-  vec4 lo = lineLo, hi = lineHi;
-  bool oneColour = true;
-  for (int i = 1; i < 16; i++) oneColour = oneColour && px[i].xyz == px[0].xyz;
-  trySplit(5u, 0u, CODE7, CODE8, 3.0, 3.0, lo, hi, oneColour, oneAlpha, rotation);
-  trySplit(4u, 0u, CODE5, CODE6, 3.0, 7.0, lo, hi, oneColour, oneAlpha, rotation);
-  trySplit(4u, 1u, CODE5, CODE6, 7.0, 3.0, lo, hi, oneColour, oneAlpha, rotation);
+void trySplits(int splits, bool oneAlpha, bool mayRotate) {
+  int apart = 0;
+  uint rotation = 0u;
+  for (int turn = 0; turn < 2; turn++) {
+    if (turn == 1) {
+      if (!mayRotate || kept.err <= 16.0) break;
+      for (int i = 0; i < 16; i++) {
+        vec4 v = px[i];
+        px[i] = apart == 0 ? v.wyzx : apart == 1 ? v.xwzy : v.xywz;
+      }
+      rotation = uint(apart + 1);
+    }
+    principal(vec4(1.0, 1.0, 1.0, 0.0));
+    if (turn == 0) apart = apartChannel();
+    bool oneColour = true;
+    for (int i = 1; i < 16; i++) oneColour = oneColour && px[i].xyz == px[0].xyz;
+    for (int n = 0; n < splits; n++) trySplit(n, oneColour, oneAlpha && turn == 0, rotation);
+  }
 }
 
 void putIndices(uvec2 ids, uint bits) {
@@ -146,12 +160,9 @@ void writeSplit() {
   put(a.w, alphaBits);
   put(b.w, alphaBits);
   uint colourWide = mc == 7u ? 3u : 2u, alphaWide = ma == 7u ? 3u : 2u;
-  if (s.indexMode == 0u) {
-    putIndices(s.colour, colourWide);
-    putIndices(s.alpha, alphaWide);
-  } else {
-    putIndices(s.alpha, alphaWide);
-    putIndices(s.colour, colourWide);
+  for (int n = 0; n < 2; n++) {
+    bool ofColour = (s.indexMode == 0u) == (n == 0);
+    putIndices(ofColour ? s.colour : s.alpha, ofColour ? colourWide : alphaWide);
   }
 }
 
@@ -162,42 +173,31 @@ void encodeBlock() {
     oneAlpha = oneAlpha && px[i].w == px[0].w;
   }
   float flatAlpha = px[0].w;
+  bool oneValue = oneColour && oneAlpha;
   kept = Split(WORST, 6u, 0u, 0u, vec4(0.0), vec4(0.0), uvec2(0u), uvec2(0u));
-  if (oneColour && oneAlpha) {
-    trySplit(5u, 0u, CODE7, CODE8, 3.0, 3.0, px[0], px[0], true, true, 0u);
-    writeSplit();
-    return;
-  }
-  principal(vec4(1.0));
-  float err6 = WORST;
-  vec4 a6 = vec4(0.0), b6 = vec4(0.0), lo = lineLo, hi = lineHi;
+  vec4 a6 = vec4(0.0), b6 = vec4(0.0);
   uvec2 ids6 = uvec2(0u);
-  for (int turn = 0; turn < 3; turn++) {
-    for (int p = 0; p < 4; p++) {
-      float lowA = float(p & 1), lowB = float(p >> 1), parity = float(uint(flatAlpha) & 1u);
-      if (oneAlpha && (lowA != parity || lowB != parity)) continue;
-      vec4 a = clamp(round((lo - lowA) * 0.5), 0.0, 127.0) * 2.0 + lowA;
-      vec4 b = clamp(round((hi - lowB) * 0.5), 0.0, 127.0) * 2.0 + lowB;
-      float err = assign(a, b, 15.0, vec4(1.0, 1.0, 1.0, ALPHA_WEIGHT));
-      if (err < err6) { err6 = err; a6 = a; b6 = b; ids6 = chosen; }
-    }
-    if (err6 == 0.0 || !refit(ids6, 15.0)) break;
-    lo = fitLo;
-    hi = fitHi;
-  }
-  if (err6 > 0.0) {
-    principal(vec4(1.0, 1.0, 1.0, 0.0));
-    int apart = apartChannel();
-    kept.err = err6;
-    trySplits(oneAlpha, 0u);
-    if (kept.err > 16.0 && oneAlpha && !oneColour && (flatAlpha == 0.0 || flatAlpha == 255.0)) {
-      for (int i = 0; i < 16; i++) {
-        vec4 v = px[i];
-        px[i] = apart == 0 ? v.wyzx : apart == 1 ? v.xwzy : v.xywz;
+  if (!oneValue) {
+    principal(vec4(1.0));
+    float err6 = WORST;
+    vec4 lo = lineLo, hi = lineHi;
+    for (int turn = 0; turn < 3; turn++) {
+      for (int p = 0; p < 4; p++) {
+        float lowA = float(p & 1), lowB = float(p >> 1), parity = float(uint(flatAlpha) & 1u);
+        if (oneAlpha && (lowA != parity || lowB != parity)) continue;
+        vec4 a = clamp(round((lo - lowA) * 0.5), 0.0, 127.0) * 2.0 + lowA;
+        vec4 b = clamp(round((hi - lowB) * 0.5), 0.0, 127.0) * 2.0 + lowB;
+        float err = assign(a, b, 15.0, vec4(1.0, 1.0, 1.0, ALPHA_WEIGHT));
+        if (err < err6) { err6 = err; a6 = a; b6 = b; ids6 = chosen; }
       }
-      principal(vec4(1.0, 1.0, 1.0, 0.0));
-      trySplits(false, uint(apart + 1));
+      if (err6 == 0.0 || !refit(ids6, 15.0)) break;
+      lo = fitLo;
+      hi = fitHi;
     }
+    kept.err = err6;
+  }
+  if (kept.err > 0.0) {
+    trySplits(oneValue ? 1 : 3, oneAlpha, oneAlpha && !oneColour && (flatAlpha == 0.0 || flatAlpha == 255.0));
     if (kept.mode != 6u) { writeSplit(); return; }
   }
   if (indexAt(ids6, 0) > 7u) {
