@@ -251,7 +251,7 @@ function meshOf(
     uvMin: pin?.uvMin ? [...pin.uvMin] : [r.uv0Offset[0], r.uv0Offset[1]],
     uvMax: pin?.uvMax ? [...pin.uvMax] : [r.uv0Offset[0] + r.uv0Scale[0], r.uv0Offset[1] + r.uv0Scale[1]],
     ...(p.colors ? { vertexColors: true } : {}),
-    ...(p.pick ? { pick: true } : {}),
+    ...(p.pick ? { pick: p.pick } : {}),
     ...(p.stretch ? { stretch: true } : {}),
     ...(p.mutable ? { mutable: true } : {}),
     ...(attributes.length > 0 ? { attributes } : {}),
