@@ -2,7 +2,8 @@
 // light alone, whose occlusion texture is sampled on the second UV set (u and v exchanged) at its own placement and
 // with its own sampler. At points worked out from the camera and the UVs, the frame must equal that of a material
 // whose ORM red channel holds the one value the point's texel has, within one 8-bit step; the same placement on the
-// first UV set must give other values, and direct light alone must not be darkened. ?backend=webgl2 runs on WebGL 2.
+// first UV set must give other values, and direct light alone must not be darkened. Every scene also holds a mesh with
+// one UV set, hidden behind the quad. ?backend=webgl2 runs on WebGL 2.
 //   node tools/build.ts && node tools/shot.ts --page examples/material-states-check/index.html --frames 3
 
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
@@ -40,9 +41,10 @@ function content(material: MaterialDesc, lit = false, secondSet = true): SceneCo
       texture('occlusion columns', 4, x => [COLUMNS[x], 9, 9, 255]),
       ...COLUMNS.map(v => texture(`occlusion ${v} in ORM`, 1, () => [v, 255, 255, 255])),
     ],
-    meshes: [secondSet ? { ...quad, secondaryUv: second } : quad],
-    materials: [material],
-    statics: [{ mesh: 0, position: [0, 0, 0] }],
+    // A second quad with one UV set, hidden behind the first: its pipelines are compiled for every material, too.
+    meshes: [secondSet ? { ...quad, secondaryUv: second } : quad, { ...quad, name: 'behind', submeshes: quad.submeshes.map(s => ({ ...s, material: 1 })) }],
+    materials: [material, { name: 'behind' }],
+    statics: [{ mesh: 0, position: [0, 0, 0] }, { mesh: 1, position: [0, 0, -0.5] }],
     lights: lit ? [{ kind: 'directional', direction: [-0.3, -0.4, -0.85], color: [1, 1, 1], intensity: 3 }] : [],
   } as unknown as SceneContent;
 }
