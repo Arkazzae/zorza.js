@@ -89,3 +89,4 @@ These bodies also move differently on purpose:
 | A prepared edit that no frame publishes waits 50 ms | With no frame for 50 ms before it is ready, it publishes at once. |
 | The 3D engine on WebGL 2 needs 16 fragment texture units | It starts with [6](../start/requirements.md#texture-units-on-webgl-2), and a material with a colour map needs 7. Other maps that do not fit are left out in a fixed order and reported through `onError`. |
 | `engine.post.directOutput = true` in a running scene | The first frames still take the HDR way while the pipelines compile. |
+| With `msaa: 1` a particle kind's `soft` did nothing | It [fades](../reference/api/particles.md). While such a kind is in view on `high` or `ultra`, the main pass splits and copies the depth. Set `soft: 0` for the old look and cost. |

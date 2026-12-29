@@ -108,6 +108,6 @@ A scene has no fixed limit on its number of kinds; each takes its own buffers, 3
 | `blend`, `sort` | `'additive'`, `false` | `'additive'` or `'premultiplied'`; `sort: true` sorts live particles per emitter on CPU |
 | `texture`, `sheet` | none | Texture index in `SceneContent.textures`; sprite sheet `{ columns, rows, frames?, fps?, randomStart? }` |
 | `volumeFade` | `false` | Fades and scatters each particle through the volume in front of it. Experimental |
-| `soft` | `0` | Depth fade distance in meters (`high`/`ultra` tiers with MSAA: with `msaa: 1`, as the [upscaler](upscale.md) asks, edges stay hard) |
+| `soft` | `0` | Depth fade distance in meters. `high` and `ultra` tiers, any `msaa`; drawn hard in a [clipped view](camera-and-views.md) |
 | `lit`, `fog` | `false`, `true` | [Shade with the scene's light](#lit-particles); apply scene fog |
 | `forces` | `false` | Take the scene's [pushes and swirls](#forces) |

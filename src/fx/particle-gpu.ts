@@ -1,8 +1,9 @@
 // The GPU side of a scene's particles (ARCHITECTURE §18): one shader module for every kind, a pipeline per set of
 // kind features (and its soft twin on tiers with scene depth), and per kind a record buffer for all its emitters'
 // rings, its parameter block and a bind group. Everything is made while the scene loads, into the scene's memory
-// scope (src/gpu/resources.ts), so a frame creates nothing but the soft particles' depth bind group, the first frame
-// part A's depth exists and after a resize. The draw is encoded at the end of the main pass (forward-pass.ts LateDraws).
+// scope (src/gpu/resources.ts), so a frame creates nothing but the soft particles' depth bind group (and, with one
+// sample, the depth copy of particle-depth.ts), the first frame part A's depth exists and after a resize. The draw is
+// encoded at the end of the main pass (forward-pass.ts LateDraws).
 
 import { fail } from '../core/assert.ts';
 import type { HeldTextures } from '../render/texture-holders.ts';
@@ -60,9 +61,9 @@ export interface ParticleGpu {
   readonly pipelineNames: string[];
 }
 
-/** Whether this tier can draw soft particles: it has scene depth (depth of field), MSAA and the exact split. */
+/** Whether this tier can draw soft particles: it has scene depth (depth of field) and the exact split. */
 export function softCapable(r: Renderer): boolean {
-  return r.knobs.depthOfField && r.knobs.msaa > 1 && r.knobs.opaqueColor === 'exact';
+  return r.knobs.depthOfField && r.knobs.opaqueColor === 'exact';
 }
 
 function constants(names: readonly string[], k: Kind): Record<string, number> {

@@ -90,7 +90,10 @@ export interface ParticleKindDesc {
   readonly texture?: number;
   /** The texture is a sheet of columns × rows frames, played at fps (0: once over the life), from a random frame if asked. */
   readonly sheet?: { readonly columns: number; readonly rows: number; readonly frames?: number; readonly fps?: number; readonly randomStart?: boolean };
-  /** Fade out over this many metres in front of the scene's surfaces (soft particles; tiers with scene depth only; default 0). */
+  /**
+   * Fade out over this many metres in front of the scene's surfaces (soft particles; tiers with scene depth only, with or
+   * without multisampling; drawn hard in a clipped view; default 0).
+   */
   readonly soft?: number;
   /** Shade with the ambient light (environment and hemisphere) and the first directional light instead of the plain colour (default false: emissive). */
   readonly lit?: boolean;

@@ -139,3 +139,26 @@ test('webgl2 particles under display-space fog: every kind writes display RGB, f
   engine.destroy();
   assert.deepEqual(fake.misuse, []);
 });
+
+test('webgl2 soft particles with one sample: the depth alone is blitted, once, and nothing where none is in view', async () => {
+  const mist: ParticleKindDesc = { name: 'mist', capacity: 16, maxEmitters: 1, rate: 60, life: 1, size: 1, blend: 'premultiplied', soft: 0.5 };
+  const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+  const engine = await createEngine(new FakeCanvas(fake.gl, 64, 48).canvas, { backend: 'webgl2', tier: 'high', msaa: 1, fixedDt: 1 / 60 });
+  const camera = engine.createCamera();
+  lookAt(camera, 0, 0, 5, 0, 0, 0);
+  const scene = await engine.createScene(content, { particles: [mist] });
+  assert.equal(fake.named('shaderSource').map(c => c[2] as string).filter(t => t.includes('vec4 shadeParticle()') && t.includes('#define SOFT')).length, 1);
+  scene.addEmitter('mist', { position: [0, 0, 0] });
+  for (let f = 1; f <= 9; f++) engine.frame(scene, camera, f * 16);
+  fake.calls.length = 0;
+  engine.frame(scene, camera, 160);
+  assert.equal(engine.stats.opaqueDepth, 1);
+  assert.deepEqual(fake.named('blitFramebuffer').map(c => c[9]), [fake.gl.DEPTH_BUFFER_BIT], 'no colour copy');
+  lookAt(camera, 0, 0, 5, 0, 0, 100);
+  fake.calls.length = 0;
+  engine.frame(scene, camera, 176);
+  assert.equal(engine.stats.opaqueDepth, 0);
+  assert.equal(fake.named('blitFramebuffer').length, 0);
+  engine.destroy();
+  assert.deepEqual(fake.misuse, []);
+});

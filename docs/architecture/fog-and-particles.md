@@ -35,6 +35,8 @@ A lamp's wrap `(1 + n·L) / 2π` is linear in the normal, so any number of lamps
 
 Soft particles (`soft > 0`) on `high`/`ultra` tiers request a §20 main-pass split with `readerDepth` and fade over `soft` meters against scene depth (`+0.07 ms` GPU and `+19.4 MB` targets at 1080p on a desktop GPU; ignored on `low`/`medium`). `src/engine.ts` lazily imports `src/fx/` only when `SceneOptions.particles` is present (`+37.9 kB` minified / `15 kB` gzip).
 
+With one sample the depth target stays attached in part B. So WebGPU copies it between the parts (`src/fx/particle-depth.ts`, one copy with that of `sceneDepthAt`), and WebGL 2 blits it.
+
 Kinds with `forces` move the position of a particle's age by up to four pushes and swirls before the vertex stage reads it (`shaders/particles-forces.wgsl.ts`, `src/fx/particle-forces.ts`). Nothing is stored; culling grows an emitter's box by what the forces in reach can do to it.
 
 ### Measured performance (desktop GPU, Chrome 158)
