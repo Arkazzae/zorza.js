@@ -374,6 +374,8 @@ test('glass of the layer reads a picture with the water in it, with no other gla
     passes.length = 0;
     draw(engine, scene, camera);
     assert.ok(passes.includes('water picture'), passes.join());
+    // Nothing after the layer reads the depth, so it is not rewritten for a water, which has read it by then.
+    assert.ok(!passes.includes('first person depth lift'), passes.join());
   });
 });
 
