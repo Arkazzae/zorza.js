@@ -62,13 +62,18 @@ fn surface(s: SurfaceHookIn) -> SurfaceHookIn {
   return h;
 }`,
 };
+/**
+ * The hook without its vertex part, for the temporal check: what a vertex hook moves has no motion vectors, so the
+ * resolve keeps no history for it and its edges never settle.
+ */
+const painted: HookDesc = { name: 'tinted', instance: hook.instance, wgsl: hook.wgsl!.slice(hook.wgsl!.indexOf('fn surface')) };
 const ground = buildMesh({ name: 'floor', positions: [-6, 0, -6, 6, 0, -6, 6, 0, 6, -6, 0, 6], indices: [0, 2, 1, 0, 3, 2] });
 const lights = [{ kind: 'directional' as const, direction: [-0.5, -1, -0.4] as V3, intensity: 3, castShadows: true }];
 const floor = { name: 'floor', roughness: 0.9 };
 
 type How = 'reference' | 'unlifted' | 'fields' | 'edit';
 
-async function render(how: How, taa: boolean, places: readonly Place[] = PLACES) {
+async function render(how: How, taa: boolean, places: readonly Place[] = PLACES, shader = hook) {
   const canvas = document.createElement('canvas');
   canvas.width = width; canvas.height = height; document.body.append(canvas);
   const engine = await createEngine(canvas, { tier: 'medium', fixedDt: 1 / 60, backend });
@@ -89,7 +94,7 @@ async function render(how: How, taa: boolean, places: readonly Place[] = PLACES)
     }) as SceneContent;
     const options = reference ? { mergeStatics: false } : {
       // A spare field first in neither order: the ratios must follow the whole block, not the hook's part of it.
-      mergeStatics: false, hooks: [hook], instanceFields: { tint: 'vec3f', lift: 'f32', spare: 'vec4f' }, dynamicCapacity: 1,
+      mergeStatics: false, hooks: [shader], instanceFields: { tint: 'vec3f', lift: 'f32', spare: 'vec4f' }, dynamicCapacity: 1,
       editable: how === 'edit',
     };
     const scene = await engine.createScene(content, options as SceneOptions);
@@ -121,8 +126,9 @@ async function render(how: How, taa: boolean, places: readonly Place[] = PLACES)
       scene.fields.set([...q.tint, q.lift], s * scene.fieldStride);
       scene.markFields(s, 1);
     }
-    const frames = taa ? 24 : 4;
-    for (let i = 0; i < frames; i++) draw();
+    // The resolve's jitter has a phase: both sides are read after the same number of frames since the scene was made.
+    const until = taa ? 64 : frame + 4;
+    while (frame < until) draw();
     const pixels = readCanvas(canvas);
     // One ray down through each placement, from above its middle.
     const hit = createMeshHit();
@@ -151,12 +157,13 @@ async function main() {
     check(`${how}: the picture is the baked one's`, d.pixels <= 40, { pixels: d.pixels, maxDiff: d.maxDiff, at: d.at });
     check(`${how}: picking meets the stretched surfaces`, actual.picks.every((t, i) => t > 0 && Math.abs(t - flat.picks[i]) < 0.01), { got: actual.picks.join(), want: flat.picks.join() });
   }
-  const resolved = await render('fields', true);
+  // Without the lift, so against the reference without it. Wrong motion vectors would keep the two apart.
+  const resolved = await render('fields', true, PLACES, painted);
   if (resolved === null) harness.stats.taaSkipped = true;
   else {
-    const base = (await render('reference', true))!;
+    const base = (await render('unlifted', true))!;
     const d = diffImages(resolved.pixels, base.pixels, width, 24);
-    check('after the change the temporal resolve settles on the baked picture', d.pixels <= 400, { pixels: d.pixels, maxDiff: d.maxDiff });
+    check('after the change the temporal resolve settles on the baked picture', d.pixels <= 40, { pixels: d.pixels, maxDiff: d.maxDiff });
   }
   harness.stats.backend = backend;
   finishChecks();
