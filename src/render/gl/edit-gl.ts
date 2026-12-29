@@ -38,7 +38,7 @@ import { addedTextures, checkApplied, uploadedTextureBytes, writeMaterialSlots, 
 import { freeArenaMesh, moveMeshRows, placeInArena, replaceInArena } from '../edit-arena.ts';
 import { forwardVariantsFor, variantWord } from '../forward-variants.ts';
 import { checkImpostorEdit } from '../impostor-checks.ts';
-import { checkViewTargetEdit } from '../view-edits.ts';
+import { checkViewTargetEdit, noteEditedTargets } from '../view-edits.ts';
 import type { HookDef } from '../hook-core.ts';
 import { bindLiveHooks, checkHookedPlacement, checkHookTextureBudget, editHooksOf, hookMeshProblem, writeHookVertices } from '../hook-streams.ts';
 import type { FogSpace } from '../fog.ts';
@@ -303,7 +303,7 @@ async function prepareGlNow(scene: GlRenderScene, plan: EditPlan, taa: GlEditMov
   // An impostor it adds draws only on an impostor quad, as at createScene (impostor-checks.ts).
   checkImpostorEdit(plan, edits.meshes, edits.materials);
   // It keeps the scene's view targets as its build recorded them (view-edits.ts).
-  checkViewTargetEdit(plan, new Set(scene.viewTargets.map((t) => t.index)), edits.meshes, edits.materials);
+  checkViewTargetEdit(plan, new Set(scene.viewTargets.map((t) => t.index)));
   const mem = createMemory(scene.mem);
   try {
     // The vertex updates' runs, checked first: one this backend cannot apply fails before any GPU work.
@@ -453,6 +453,8 @@ async function prepareGlMaterials(
   const live = [...edits.meshes.keys()].filter(i => edits.meshes[i] !== undefined);
   const meshes = live.map(i => edits.meshes[i]!);
   const twins = live.map(i => scene.arena.twinGeometry[edits.meshArena[i]] >= 0 ? 1 : 0);
+  // In a scene a temporal view re-keyed, the added materials showing a view target take the engine's hook too.
+  if (scene.unjitter !== undefined) (await import('../view-unjitter.ts')).unjitterAdded(tables, slots, resolved, scene.viewTargets, scene.unjitter);
   const hookOf = slots.map(i => tables.hookOf[i]), gl = host.record.gl;
   // The scene's mode is settled: its volumes and irradiance grid sample beside the hook's textures too.
   checkHookTextureBudget(resolved, hookOf, host.programs.hooks.list, gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) as number,
@@ -796,6 +798,7 @@ function publishGlMaterials(scene: GlRenderScene, edits: GlEdits, m: GlPreparedM
     edits.groupKeys[g.index] = g.fullKey;
   }
   writeMaterialSlots(set, m.tables, m.n, m.indices);
+  noteEditedTargets(scene.dynamic, scene.viewTargets, m.indices, m.descs, m.n);
   m.indices.forEach((i, k) => {
     const g = keys.get(m.fullKeys[k])!;
     set.bindGroupOf[i] = g;

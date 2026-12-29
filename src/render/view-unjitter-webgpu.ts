@@ -18,9 +18,12 @@ import { unjitterHook, unjitterItems, unjitterMaterials, unjitterVariants } from
 export async function unjitterScene(r: Renderer, scene: RenderScene): Promise<void> {
   const materials = scene.materials, def = unjitterHook(r.forward.hooks);
   const rekeyed = unjitterMaterials(materials, scene.dynamic.targetMaterials, new Set(scene.viewTargets.map((t) => t.index)), def.id);
-  if (rekeyed.length === 0) return;
+  // A scene edit re-keys the materials it adds from here on (view-unjitter.ts unjitterAdded).
+  scene.unjitter = def.id;
+  if (rekeyed.length === 0 && scene.edits == null) return;
   // hooks.ts composes the custom variants' text (hookForwardWgsl).
   await loadHookTools();
+  if (rekeyed.length === 0) return;
   const { variants, byPlain } = unjitterVariants(r.forward.features, materials, scene.arena, rekeyed, def.id);
   // Drawing straight into the canvas, prepared later, needs these variants too.
   for (const v of variants) scene.directVariants?.add(v);

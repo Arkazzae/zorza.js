@@ -165,7 +165,8 @@ export function createReactive(up: TaaFrame, mem: GpuMemory, cache: PipelineCach
     },
     async forScene(scene) {
       read(scene);
-      if (any && up.movers !== null) await Promise.all([make(0), make(SKINNED)]);
+      // An edit of a scene with view targets may add the first material showing one (view-edits.ts).
+      if ((any || (scene.edits != null && scene.viewTargets.length > 0)) && up.movers !== null) await Promise.all([make(0), make(SKINNED)]);
     },
   };
 }

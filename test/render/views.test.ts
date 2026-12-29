@@ -105,17 +105,23 @@ test('an editable scene keeps its statics\' visibility bits through edits and it
     await publish((e) => e.addStatics([{ mesh: 0, position: [0.4, 0, 0], visibility: 4 }]));
     assert.equal(await counts(4), 1, 'the edit\'s static with bits 4 alone');
     assert.equal(await counts(2), 1);
-    // What would change which materials sample the target, or what draws with them, is refused by name.
-    const refused = async (stage: (e: ReturnType<typeof scene.edit>) => void, why: RegExp): Promise<void> => {
-      const edit = scene.edit();
-      stage(edit);
-      // The rejection is awaited from the start: the prepare refuses inside the frames that follow.
-      const rejected = assert.rejects(edit.commit(), why);
-      for (let k = 0; k < 4; k++) { await new Promise((r) => setImmediate(r)); engine.frame(scene, camera, 100 + k * 16); }
-      await rejected;
-    };
-    await refused((e) => e.addStatics([{ mesh: 1, position: [5, 0, 0] }]), /draws material 1, which samples a view target/);
-    await refused((e) => e.addMaterials([{ name: 'screen2', emissiveTexture: 0, emissive: [1, 1, 1] }]), /samples a view target/);
+    // An edit may add what samples the target: its materials are recorded as the build's are, and its statics give the
+    // view planner their visibility bits, as a spawned instance does.
+    const dynamic = scene.internal.dynamic, version = dynamic.targetBitsVersion;
+    let glow = -1;
+    await publish((e) => {
+      glow = e.addMaterials([{ name: 'screen2', emissiveTexture: 0, emissive: [1, 1, 1] }, { name: 'matte' }]);
+      e.addStatics([{ mesh: 1, position: [5, 0, 0], visibility: 8 }, { mesh: 0, position: [6, 0, 0], materials: [glow], visibility: 16 },
+        { mesh: 0, position: [7, 0, 0], materials: [glow + 1], visibility: 32 }]);
+    });
+    const slot = (i: number): number => scene.internal.materialSlot![i];
+    assert.deepEqual([dynamic.targetMaterials![slot(glow)], dynamic.targetMaterials![slot(glow + 1)]], [1, 0]);
+    assert.equal(dynamic.targetBits[0] & (8 | 16 | 32), 8 | 16, 'the two that draw with a sampling material');
+    assert.notEqual(dynamic.targetBitsVersion, version);
+    // The target itself stays the scene's.
+    const edit = scene.edit();
+    assert.throws(() => edit.release({ textures: [0] }), /texture 0/);
+    edit.abort();
     assert.throws(() => scene.edit().addStatics([{ mesh: 0, visibility: 0 }]), /visibility 0/);
     assert.equal(engine.stats.lateCompiles, 0);
     assert.equal(engine.stats.gpuErrors, 0);

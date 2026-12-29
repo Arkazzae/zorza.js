@@ -462,6 +462,8 @@ export interface SceneEffects extends LateDraws {
 
 export interface RenderScene {
   readonly backend: 'webgpu';
+  /** The engine's unjitter hook, once a temporal view of a view target re-keyed the scene (view-unjitter.ts). */
+  unjitter?: number;
   /** Set by createOcclusionCulling (zorzajs/occlusion): draws the main pass in executeForwardPass's place. */
   occlusion?: typeof executeForwardPass;
   /** Colour attachment format shared by the scene's pipelines and bundles. */

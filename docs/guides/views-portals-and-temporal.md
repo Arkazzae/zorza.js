@@ -189,6 +189,8 @@ When view `i` teleports or changes shots, call `views.cut(i)` so TAA drops its o
 
 With a temporal view in the list, an opaque material whose `baseColor` is a view target samples it without the frame's jitter, so the portal stays sharp. `prepareViews` throws if that material also uses a `hook`, `animatedUv` or `secondaryUv`.
 
+From 0.9.0 a [scene edit](world-streaming-and-edits.md) may add materials that sample a view target, and statics that draw with them. They are treated as the scene's own: instances, the upscaler's marks and the temporal views know them, and an edit refuses the same combinations. The targets are still made with the scene: an edit cannot release or replace one.
+
 Other materials that sample a target still sample it with jitter: masked, blended, additive, glass and impostor materials, a target in the emissive slot only, and geometry with morph targets or a secondary UV set.
 
 See [Camera views and portals](../reference/api/camera-and-views.md#camera-views-and-portals) for the full contract.

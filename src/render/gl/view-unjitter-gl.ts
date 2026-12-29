@@ -12,9 +12,17 @@ import type { GlRenderScene } from './scene.ts';
 export async function unjitterGlScene(programs: GlPrograms, scene: GlRenderScene): Promise<void> {
   const materials = scene.materials, def = unjitterHook(programs.hooks);
   const rekeyed = unjitterMaterials(materials, scene.dynamic.targetMaterials, new Set(scene.viewTargets.map((t) => t.index)), def.id);
-  if (rekeyed.length === 0) return;
-  // gl/hooks.ts composes the custom programs' text (hookForwardGlsl).
+  // A scene edit re-keys the materials it adds from here on (view-unjitter.ts unjitterAdded).
+  scene.unjitter = def.id;
+  // gl/hooks.ts composes the custom programs' text (hookForwardGlsl), an edit's too.
   await loadGlHookTools();
+  // The draws read the stream slot of their variant's hook (gl/renderer.ts): this one's is 0, the arena's alone.
+  if (scene.hookSlot.length <= def.id) {
+    const slots = new Uint8Array(def.id + 1);
+    slots.set(scene.hookSlot);
+    (scene as { hookSlot: Uint8Array }).hookSlot = slots;
+  }
+  if (rekeyed.length === 0) return;
   const features = scene.dynamic.features!, ggx = scene.environment.ggx, where = 'views: a material whose base colour is a view target';
   const { variants } = unjitterVariants(features, materials, scene.arena, rekeyed, def.id);
   const missing = variants.filter((v) => scene.variants[v] === undefined);
@@ -30,11 +38,5 @@ export async function unjitterGlScene(programs: GlPrograms, scene: GlRenderScene
   // An edit may have released a portal and reused its slot during compilation.
   const live = rekeyed.filter(m => scene.dynamic.targetMaterials![m] !== 0);
   if (live.length === 0) return;
-  // The draws read the stream slot of their variant's hook (gl/renderer.ts): this one's is 0, the arena's alone.
-  if (scene.hookSlot.length <= def.id) {
-    const slots = new Uint8Array(def.id + 1);
-    slots.set(scene.hookSlot);
-    (scene as { hookSlot: Uint8Array }).hookSlot = slots;
-  }
   unjitterItems(scene.dynamic, materials, scene.arena, live, def.id);
 }

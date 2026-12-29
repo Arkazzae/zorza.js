@@ -67,22 +67,39 @@ export function unjitterMaterials(
   const keyOf: string[] = [];
   for (const [key, group] of materials.keys) keyOf[group] = key;
   for (let m = 0; m < targetMaterials.length; m++) {
-    if (targetMaterials[m] === 0 || !targets.has(baseTextureOf(keyOf, materials, m))) continue;
-    const word = materials.featuresOf[m], own = materials.hookOf?.[m] ?? 0;
-    if (materials.alphaOf[m] !== ALPHA_OPAQUE || (word & (FEATURE_GLASS | FEATURE_ADDITIVE | FEATURE_IMPOSTOR | FEATURE_DISPLAY_COLOR)) !== 0 || own === hook) continue;
-    // Each text whole in its fail(), so a production build keeps the code and the values alone (tools/error-codes.ts).
-    if (own !== 0) {
-      fail(`views: material ${m} (${materials.names[m]}) has a view target as its base colour and a hook (MaterialDesc.hook), which a temporal view cannot sample without its jitter yet`);
-    }
-    if ((word & FEATURE_BASE_UV) !== 0) {
-      fail(`views: material ${m} (${materials.names[m]}) has a view target as its base colour with an animated placement (MaterialDesc.animatedUv), which a temporal view cannot sample without its jitter yet`);
-    }
-    if ((materials.secondaryOf?.[m] ?? 0) !== 0) {
-      fail(`views: material ${m} (${materials.names[m]}) has a view target as its base colour and reads a secondary UV set (MaterialDesc.secondaryUv), which a temporal view cannot sample without its jitter yet`);
-    }
-    out.push(m);
+    if (targetMaterials[m] !== 0 && targets.has(baseTextureOf(keyOf, materials, m)) && rekeys(materials, m, hook)) out.push(m);
   }
   return out;
+}
+
+/** Whether material `m`, whose base colour is a view target, takes the engine's hook; fails as unjitterMaterials does. */
+function rekeys(materials: Pick<MaterialSet, 'alphaOf' | 'featuresOf' | 'hookOf' | 'secondaryOf' | 'names'>, m: number, hook: number): boolean {
+  const word = materials.featuresOf[m], own = materials.hookOf?.[m] ?? 0;
+  if (materials.alphaOf[m] !== ALPHA_OPAQUE || (word & (FEATURE_GLASS | FEATURE_ADDITIVE | FEATURE_IMPOSTOR | FEATURE_DISPLAY_COLOR)) !== 0 || own === hook) return false;
+  // Each text whole in its fail(), so a production build keeps the code and the values alone (tools/error-codes.ts).
+  if (own !== 0) {
+    fail(`views: material ${m} (${materials.names[m]}) has a view target as its base colour and a hook (MaterialDesc.hook), which a temporal view cannot sample without its jitter yet`);
+  }
+  if ((word & FEATURE_BASE_UV) !== 0) {
+    fail(`views: material ${m} (${materials.names[m]}) has a view target as its base colour with an animated placement (MaterialDesc.animatedUv), which a temporal view cannot sample without its jitter yet`);
+  }
+  if ((materials.secondaryOf?.[m] ?? 0) !== 0) {
+    fail(`views: material ${m} (${materials.names[m]}) has a view target as its base colour and reads a secondary UV set (MaterialDesc.secondaryUv), which a temporal view cannot sample without its jitter yet`);
+  }
+  return true;
+}
+
+/**
+ * The same re-key for the materials a scene edit adds (at `slots`, with descriptions `descs`) to a scene a temporal view
+ * has re-keyed: names the engine's hook in the edit's own tables, before its variants are compiled.
+ */
+export function unjitterAdded(
+  tables: Pick<MaterialSet, 'alphaOf' | 'featuresOf' | 'hookOf' | 'secondaryOf' | 'names'>, slots: readonly number[],
+  descs: readonly { readonly colorTexture?: number }[], targets: readonly { readonly index: number }[], hook: number,
+): void {
+  descs.forEach((d, k) => {
+    if (targets.some((t) => t.index === d.colorTexture) && rekeys(tables, slots[k], hook)) (tables.hookOf as Uint8Array)[slots[k]] = hook;
+  });
 }
 
 /**
