@@ -71,9 +71,30 @@ The same bits choose which lights reach the instance, so give your lights both b
 
 ## What takes no decal
 
-Blended, additive and glass materials take no decal. Points, lines, particles and the background take none either.
+Glass, points, lines, particles and the background take none. Neither does a blended surface: `alphaMode` `'blend'`, `'additive'`, `'multiply'` or `'premultiplied'`.
+
+Surfaces with `depthBias`, `depthTest` or `depthWrite` take decals as others do. A depth bias does not move the surface, so put the box where the mesh is.
+
+## Know what a decal changes on your own shaders
+
+- An unlit surface takes the mark's colour.
+- A surface hook runs first, and the mark lies over what it returns. A light hook lights the marked surface.
+- A [shader definition](../reference/api/shaders-and-hooks.md) takes decals where it lights through `shade`. A colour it computes itself keeps none. On WebGL 2 its `compat` hook draws it, and that takes them.
+
+A mask surface keeps its holes: decals do not change alpha.
+
+## Count the textures on WebGL 2
+
+Many phones give one shader stage 16 textures, and decals add two. These are the counts of a lit surface with base colour, normal and ORM maps, its shadows and its lightmaps:
+
+| Scene | Without decals | With decals |
+| --- | --- | --- |
+| As above | 9 | 11 |
+| With a probe grid | 10 | 12 |
+
+An emissive map, specular maps, a clearcoat, lobes and hook textures add one each. Past the limit, `createDecals` fails with `the programs could not be made (decals add two fragment samplers ...)` and names the limit.
 
 > [!NOTE]
-> Call `createDecals` before `createUpscaler`: the other order is refused. Decals cost each marked pixel a walk over the decals that reach its part of the view.
+> Call `createDecals` before `createUpscaler`: the other order is refused. A save from `zorzajs/snapshot` does not hold decals. Decals cost each marked pixel a walk over the decals that reach its part of the view.
 
 `ray` and `hit` are those of [triangle picking](picking-and-lines.md). See the [decals API](../reference/api/decals.md) for every option and default.
