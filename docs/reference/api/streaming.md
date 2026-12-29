@@ -190,6 +190,10 @@ It takes `StreamLevelContent`, which `packLevel` returns: textures, materials, m
 
 A texture with a key in `textureKeys` is shared. The first level to bring a key owns the texture, later levels claim it, and it goes with the last level that uses it.
 
+An edit places a uniform scale only. From 0.9.0 the target therefore bakes a scale per axis, or a mirror, into a copy of the static's mesh, one for each pair of mesh and scale. It places the copy at scale 1, within `budgetMs` of work a slice.
+
+The copies are meshes of the level: they follow its own in `StreamPlacement.meshes` and go with it. `uploadBytes` does not count them. A pick names the static and its source node as usual.
+
 | `EditStreamTargetOptions` field | Default | Meaning |
 | --- | --- | --- |
 | `firstGroup` | 2³⁰ | The first edit group the target uses; it counts upward from here. A whole number from 1 to 2³¹ − 1. Keep the game's groups below it. |
@@ -214,7 +218,7 @@ A texture with a key in `textureKeys` is shared. The first level to bring a key 
 | `group` | The edit group of the level. |
 | `textures` | Scene index of each of the level's textures, shared ones included. |
 | `materials` | Scene index of each of the level's materials. |
-| `meshes` | Scene index of each of the level's meshes. |
+| `meshes` | Scene index of each of the level's meshes, then of its baked copies. |
 | `firstStatic` | Scene index of the level's first static. |
 | `staticCount` | How many statics the level added. |
 

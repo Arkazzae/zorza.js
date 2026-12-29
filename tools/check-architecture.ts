@@ -109,6 +109,7 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
     { to: 'src/render/materials.ts', from: ['src/scene/material-object.ts'], why: 'material properties write the renderer material store' },
     { to: 'src/render/volume-fields.ts', typeOnly: true, from: ['src/scene/volume-object.ts'], why: 'volume accessors share the renderer box and medium' },
     { to: 'src/render/volume-density.ts', typeOnly: true, from: ['src/scene/volume-object.ts'], why: 'volume writes use the density region description' },
+    { to: 'src/render/scaled-statics.ts', from: ['src/scene/stream-edits.ts'], why: 'a streamed level places a scale per axis as a baked copy of the mesh' },
     { to: 'src/render/lights.ts', why: 'Light properties write directly to the renderer light store' },
     { to: 'src/render/instance-layout.ts', from: ['src/scene/prefabs.ts'], why: 'a copy reads an instance record\'s light mask and joint offset' },
     { to: 'src/anim/player.ts', typeOnly: true, from: ['src/scene/prefabs.ts'], why: 'a copy of a model plays what it played' },

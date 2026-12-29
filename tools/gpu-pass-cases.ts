@@ -64,6 +64,7 @@ export const GPU_CASES: readonly GpuCase[] = [
   example('stream-check', 'both', { params: 'backend=webgpu', prepare: ['bench/gen/stream-check.ts', 'dist/examples/stream-check'] }),
   example('rooms-check', 'both', { params: 'backend=webgpu', prepare: ['bench/gen/rooms-check.ts', 'dist/examples/rooms-check'] }),
   example('stream-nodes-check', 'both', { params: 'backend=webgpu', prepare: ['bench/gen/platformer-door.ts', 'dist/examples/stream-nodes-check'] }),
+  example('stream-stretch-check', 'both', { params: 'backend=webgpu', prepare: ['bench/gen/stream-stretch-check.ts', 'dist/examples/stream-stretch-check'] }),
   example('platformer-room', 'both', { params: 'backend=webgpu', prepare: ['bench/gen/platformer-door.ts', 'dist/examples/platformer-room'] }),
   example('edit-budget', 'both', { params: 'statics=6000' }),
   example('edit-check', 'both'),

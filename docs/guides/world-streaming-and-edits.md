@@ -193,6 +193,8 @@ The view also has `height`, `approach` in metres per second, and the `drawn` and
 
 `packLevel` gives each texture a key in `textureKeys`. Two regions that use the same image get the same key. `createSceneStreamTarget` uploads that texture once, claims it for later regions, and frees it when the last region using it unloads.
 
+A static with a scale per axis, or a mirrored one, costs a mesh copy for each such scale of each mesh in a streamed level, because `edit.addStatics` itself refuses these scales.
+
 Three options of `createWorldStreamer` limit the work per frame:
 
 | Option | Default | Limits |
