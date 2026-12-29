@@ -218,7 +218,7 @@ The seven extensions from the Three.js comparison are sheen, anisotropy, iridesc
 | V3-1 Cone culling | independent | done | Measured and not adopted: 17% fewer triangles, 3% GPU time, more CPU time ([record](experiments/cone-culling.md)). |
 | V3-2 HLOD | independent | done | Measured and not adopted: the same triangles from 1% more bytes, and draws fall where the CPU was not the limit ([record](experiments/hlod.md)). |
 | V3-3 Shadow LOD | independent | done | [`shadowError`](experiments/shadow-budgets.md): casters use a coarser cut, chosen once at load. Median frame of a shadow-heavy scene 8.3 to 5.3 ms, WebGPU. No choice per view. |
-| V3-4 Rooms, portals and terrain | independent | absent | No connectivity or horizon test ([plan](plan-0.9.0.md#v3-conditional-work-for-large-scenes)). |
+| V3-4 Rooms, portals and terrain | independent | done | [Tried](experiments/rooms-portals-terrain.md): rooms with doorways hide much and keep the picture, worth an optional entry later; a terrain horizon costs more than it saves. |
 | V3-5 Software occlusion and precomputed visibility for WebGL 2 | none | deferred | [Follow-ups](plan-0.9.0.md#v3-conditional-work-for-large-scenes) if measurements justify them. |
 
 ## M2
@@ -284,7 +284,7 @@ Needs found while two games were built on the engine. In scope for 0.9.0 by the 
 | G20 Shadows of materials with a surface hook | addition | done | A hook without `fn vertex` casts the shadows of its meshes by default: [check page](../../examples/hook-shadow-check/main.ts). |
 | G21 Near plane and biases of a live shadow | addition | done | [`light.set`](../reference/api/shadow-slots.md) takes `near`, the two biases and `moveThreshold` of a light with a shadow, checked on [a GPU page](../../examples/shadow-slots-check/main.ts). |
 | G22 Unpacking off the page's thread | addition | done | [`zorzajs/fetch-pack`](../reference/api/pack-reader.md) loads and unpacks in a worker, and the reader itself works in slices of 8 ms. The browser page is still queued. |
-| G23 Edit slices of merged statics | addition | absent | [Merging](../../src/render/static-merge.ts) makes one slice of 50 to 200 ms where the budget is 2 ms. |
+| G23 Edit slices of merged statics | addition | done | An edit merges, encodes and records [in steps](../guides/world-streaming-and-edits.md): the longest slice of a chunk of 500 statics fell from 620 to 14 ms at most (preliminary). One step can still pass 2 ms. |
 | G24 Dynamic resolution while a level loads | addition | partial | Not reproducible at dev 8a7edbc2: 720 frames of the same level at scale 1, longest 4.63 ms. A test that the scale climbs again is in work. |
 | G25 A tier with single settings changed | addition | done | `createEngine({ tier, knobs })` changes [single settings of a tier](../guides/post-processing-and-quality.md): [check page](../../examples/knobs-check/main.ts). |
 | G26 One neutral colour table for the engine | addition | absent | [Each view list](../../src/render/post-chain.ts) computes its own. |
@@ -310,10 +310,10 @@ Needs found while two games were built on the engine. In scope for 0.9.0 by the 
 | G46 Scene depth in a material hook | addition | absent | Only [screen passes](../reference/api/shaders-and-hooks.md) read the depth of the scene, so a flame drawn as a mesh ends in a hard line at a wall. |
 | G47 Emitters shown to chosen views | addition | done | [`visibility`](../reference/api/particles.md) of an emitter, set at `addEmitter` or live, chooses the camera views that draw it. It is simulated all the same: [check page](../../examples/views-particles-check/main.ts). |
 | G48 Culling while a world loads | addition | done | [The culling](../../src/render/occlusion.ts) submits its boxes before a buffer can be freed; 111 of 111 checks on [a GPU page](../../examples/occlusion-check/main.ts). |
-| G49 A pixel that is not a number | addition | absent | [Temporal antialiasing](../../shaders/taa.wgsl.ts) keeps one for good, and a moving camera spreads it. |
+| G49 A pixel that is not a number | addition | done | No history [keeps such a pixel](../../examples/history-check/main.ts): temporal antialiasing, the upscaler, passes with history and the exposure meter. The page passes on both backends. |
 | G51 A volume that is a function | addition | done | [`zorzajs/volume-hooks`](../reference/api/volume-hooks.md): a WGSL function gives density, colour and glow at each point of a box, on both backends. |
 | G52 Lamps on particles | addition | done | [Lit particles](../reference/api/particles.md#lit-particles) take point and spot lights with their shadows, the irradiance grid and a light mask per emitter. |
-| G53 Decals on the live world | addition | absent | [Mesh decals](../reference/api/content-and-geometry.md) are cut out of geometry arrays into a new mesh; nothing lays a mark on placed statics while the game runs. |
+| G53 Decals on the live world | addition | done | [`zorzajs/decals`](../reference/api/decals.md): marks on whatever is hit, from a fixed pool, on statics and movers. [The page](../../examples/decals-check/main.ts) passes on both backends, 22 checks each. |
 | G54 Several waters | addition | absent | [Water](../../src/materials/index.ts) is one rectangle a scene with reflections from the screen only. |
 | G55 Which lamps cast shadows | addition | done | [`createShadowDirector`](../reference/api/shadow-slots.md) chooses the lamps by distance, view, brightness and priority: [check page](../../examples/shadow-director-check/main.ts). |
 | G56 Cloth | addition | done | [`zorzajs/cloth`](../reference/api/cloth.md): nets with pins, wind and colliders, drawn as skinned meshes; twenty nets step in 0.75 ms. |
