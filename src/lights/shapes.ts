@@ -8,28 +8,30 @@
 // holds the kind in its low byte and above it where the light's header starts, counted in vec4s:
 //   header 0: the feature's three numbers, its type (LAMP_*)
 //   header 1: up (xyz), where its data starts
-//   header 2: the data's dimensions
+//   header 2: the data's dimensions (xy), and decay - 2 of a lamp of withDecay (z; 0 is the square)
 // The forward texts read them with the edits below, applied only to the pipelines of a scene that has such a light.
 
 import { fail } from '../core/assert.ts';
-import { LAMP_AREA, LAMP_IES, LAMP_PROJECTOR } from './lamp-bits.ts';
+import { LAMP_AREA, LAMP_DECAY, LAMP_IES, LAMP_PROJECTOR } from './lamp-bits.ts';
 import { CONDITIONS } from '../render/forward-frame.ts';
 import { LIGHT_FLOATS, L_INFO, markLight, writeLight, type LightList } from '../render/lights.ts';
 import { Light } from '../scene/light-object.ts';
 import type { LightDesc, SceneContent } from '../scene-contract/content-types.ts';
 
-export { LAMP_AREA, LAMP_IES, LAMP_PROJECTOR };
+export { LAMP_AREA, LAMP_DECAY, LAMP_IES, LAMP_PROJECTOR };
 
 /** What a feature adds to one backend's forward text. */
 export interface LampSource {
   readonly declarations: string;
   /** [written, replacement] pairs applied where a text has `written`, and nowhere else. */
   readonly patches?: readonly (readonly [string, string])[];
+  /** The same feature in the volume march and in lit particles (LightList.decay). */
+  readonly other?: (textOrName: string) => string;
 }
 
 /** A feature's forward text. Its declarations load with the scene that draws it, in that backend's language only. */
 export interface LampText {
-  /** LAMP_AREA, LAMP_IES or LAMP_PROJECTOR. */
+  /** LAMP_AREA, LAMP_IES, LAMP_PROJECTOR or LAMP_DECAY. */
   readonly bit: number;
   /** The line it adds to a local light's term, the same in WGSL and GLSL. */
   readonly line: string;
@@ -45,14 +47,18 @@ export interface LampText {
 export interface LampShape {
   readonly text: LampText;
   /** The spot cone of its record, which every reader that knows no shapes lights with. */
-  readonly innerAngle: number;
-  readonly outerAngle: number;
+  /** The kind of a plain lamp of withDecay, which stays the point or spot light it is; it has no cone of its own. */
+  readonly kind?: 'point' | 'spot';
+  readonly innerAngle?: number;
+  readonly outerAngle?: number;
   /** The three numbers of header 0, the up vector, and the two dimensions of header 2. */
   readonly numbers: readonly [number, number, number];
   readonly up: readonly [number, number, number];
   readonly dims: readonly [number, number];
   /** vec4s of data, shared by the lights that name the same array, or its lazy loader. */
   readonly data: Float32Array | (() => Promise<Float32Array>);
+  /** What withDecay adds. */
+  readonly decay?: { readonly text: LampText; readonly value: number };
 }
 
 export interface ShapedLight { readonly shape: LampShape }
@@ -69,6 +75,7 @@ export interface Lamps {
 
 /** The shapes this page's scenes have loaded, by bit, with the declarations of each backend that asked. */
 const texts = new Map<number, { line: string; replaces: boolean; wgsl?: LampSource; glsl?: LampSource }>();
+const ALL = LAMP_AREA | LAMP_IES | LAMP_PROJECTOR | LAMP_DECAY;
 let commonGlsl: string | undefined;
 let commonWgsl: string | undefined;
 
@@ -87,7 +94,7 @@ async function load(text: LampText, gl: boolean): Promise<void> {
     const { LAMP_COMMON_WGSL } = await import('../../shaders/lamp-common.wgsl.ts');
     if (commonWgsl === undefined) {
       commonWgsl = LAMP_COMMON_WGSL;
-      CONDITIONS.push([LAMP_AREA | LAMP_IES | LAMP_PROJECTOR, DECLARE, `${commonWgsl}${DECLARE}`, 1, 1]);
+      CONDITIONS.push([ALL, DECLARE, `${commonWgsl}${DECLARE}`, 1, 1]);
     }
   }
   const declarations = await (gl ? text.glsl() : text.wgsl());
@@ -104,7 +111,7 @@ async function load(text: LampText, gl: boolean): Promise<void> {
 
 /** A WebGL 2 forward fragment text with the shapes of `features2` (gl/programs.ts). */
 function lampGlsl(fragment: string, features2: number): string {
-  const mode = features2 & (LAMP_AREA | LAMP_IES | LAMP_PROJECTOR);
+  const mode = features2 & ALL;
   // The unlit text has no light loop.
   if (mode === 0 || !fragment.includes(RADIANCE_GL)) return fragment;
   let declarations = commonGlsl!, out = fragment;
@@ -129,10 +136,16 @@ function guardShapes(): void {
   if (guarded) return;
   guarded = true;
   const proto = Light.prototype;
-  const shaped = (light: Light): boolean => light.alive && light._list.u32[light.index * LIGHT_FLOATS + L_INFO] > 255;
-  const refuse = (light: Light, what: string): never => fail(`${light.name !== null ? `light '${light.name}'` : `light ${light.index}`}: its ${what} is part of its shape (zorzajs/lights) and cannot change; remove it, or make the scene with another light`);
+  // A plain lamp with another decay has a header too, and stays free to change.
+  const shaped = (light: Light): boolean => {
+    const at = light.alive ? light._list.u32[light.index * LIGHT_FLOATS + L_INFO] >>> 8 : 0;
+    return at !== 0 && light._list.f32[at * 4 + 3] !== LAMP_DECAY;
+  };
+  const name = (light: Light): string => light.name !== null ? `light '${light.name}'` : `light ${light.index}`;
+  const refuse = (light: Light, what: string): never => fail(`${name(light)}: its ${what} is part of its shape (zorzajs/lights) and cannot change; remove it, or make the scene with another light`);
   const set = proto.set;
   proto.set = function (this: Light, fields) {
+    if (fields !== null && typeof fields === 'object' && 'decay' in fields) fail(`${name(this)}: its decay is fixed when the scene is made (withDecay); remove it, or make the scene with another light`);
     if (shaped(this) && fields !== null && typeof fields === 'object') {
       if (fields.kind !== undefined && fields.kind !== 'spot') refuse(this, 'kind');
       for (const cone of CONE) if (fields[cone] !== undefined && Math.fround(fields[cone]) !== this[cone]) refuse(this, cone);
@@ -180,8 +193,11 @@ export async function loadLamps(
     const shape = (light as Partial<ShapedLight>).shape;
     if (shape === undefined) return light;
     const { text, data, innerAngle, outerAngle } = shape;
-    needed.add(text);
-    mode |= text.bit;
+    for (const one of [text, shape.decay?.text]) {
+      if (one === undefined) continue;
+      needed.add(one);
+      mode |= one.bit;
+    }
     headers[i] = used;
     used += 3;
     if (!offsets.has(data)) {
@@ -191,7 +207,7 @@ export async function loadLamps(
     const { shape: _shape, lamp: _lamp, ...rest } = light as LightDesc & ShapedLight & { lamp: unknown };
     void _shape; void _lamp;
     if (text.bit === LAMP_AREA && rest.castShadows === true) fail(`light ${i}: an area light casts no shadows; leave castShadows off`);
-    return { ...rest, kind: 'spot', innerAngle, outerAngle } as LightDesc;
+    return (shape.kind !== undefined ? { ...rest, kind: shape.kind } : { ...rest, kind: 'spot', innerAngle, outerAngle }) as LightDesc;
   });
   for (const text of needed) {
     text.check?.(hooks, content as Pick<SceneContent, 'materials'>);
@@ -204,13 +220,15 @@ export async function loadLamps(
     m: mode,
     f(list) {
       spots.forEach((l, i) => writeLight(list, i, l));
+      if (mode & LAMP_DECAY) list.decay = texts.get(LAMP_DECAY)![programs === undefined ? 'wgsl' : 'glsl']!.other;
       const base = capacity * perRecord;
       for (const [data, at] of offsets) list.f32.set(loaded.get(data)!, (base + at) * 4);
       lights.forEach((light, i) => {
         const shape = (light as Partial<ShapedLight>).shape;
         if (shape === undefined) return;
         const at = base + headers[i];
-        const h = [...shape.numbers, shape.text.bit, ...shape.up, base + offsets.get(shape.data)!, ...shape.dims, 0, 0];
+        const decay = shape.decay === undefined ? 0 : shape.decay.value - 2;
+        const h = [...shape.numbers, shape.text.bit, ...shape.up, base + offsets.get(shape.data)!, ...shape.dims, decay, 0];
         list.f32.set(h, at * 4);
         list.u32[i * LIGHT_FLOATS + L_INFO] |= at << 8;
       });

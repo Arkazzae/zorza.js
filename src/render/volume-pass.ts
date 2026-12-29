@@ -155,9 +155,10 @@ export async function createGpuVolumePass(
       { format: FORMAT, blend: { color: MAX, alpha: MAX } },
     );
     const marching = (variant: number, layout: GPUBindGroupLayout): Promise<GPURenderPipeline> => {
-      const kind = `march.${variant}${coverageEnabled ? ".coverage" : ""}`;
       const medium = media[fieldVariants.indexOf(variant)];
-      const code = volumeMarchWgsl(msaa, (variant & 1) !== 0, (variant & 2) !== 0, coverageEnabled, (variant & 4) !== 0, (variant & 8) !== 0, (variant & 16) !== 0, (variant & 32) !== 0, (variant & 64) !== 0);
+      const code = (lighting.lights.decay ?? String)(volumeMarchWgsl(msaa, (variant & 1) !== 0, (variant & 2) !== 0, coverageEnabled, (variant & 4) !== 0, (variant & 8) !== 0, (variant & 16) !== 0, (variant & 32) !== 0, (variant & 64) !== 0));
+      // The name holds the text's length: a scene with a lamp of another decay draws with a march of its own.
+      const kind = `march.${variant}.${code.length}${coverageEnabled ? ".coverage" : ""}`;
       const march = shaderModule(cache, `${key}.${kind}`, medium?.wgsl(code) ?? code);
       return renderPipeline(cache, `${key}.${kind}`, {
         layout: pipelineLayout(cache, `${key}.${kind}`, medium ? [layout, medium.layout] : [layout]),
