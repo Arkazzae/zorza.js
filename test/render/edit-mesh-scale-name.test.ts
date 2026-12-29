@@ -1,4 +1,4 @@
-// The refusal of a scale per axis on a mesh that a scene edit added names the mesh, on both backends.
+// The refusal of a scale per axis on a mesh that a scene edit added names the mesh and what works, on both backends.
 
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
@@ -23,9 +23,9 @@ async function check(engine: Engine): Promise<void> {
     engine.frame(scene, camera, 16 * k);
   }
   await committed;
-  assert.throws(() => scene.add('later', { scale: [1, 2, 1] }), /on an instance of mesh \d+ \(later\): unequal or negative/);
+  assert.throws(() => scene.add('later', { scale: [1, 2, 1] }), /on an instance of mesh \d+ \(later\): unequal or negative components do not fit a mesh an edit added; give one scale, or put the mesh with stretch: true in the scene content from the start/);
   const h = scene.add('later');
-  assert.throws(() => h.scale.set(1, 2, 1), /\(later\): unequal or negative/);
+  assert.throws(() => h.scale.set(1, 2, 1), /\(later\): unequal or negative components do not fit a mesh an edit added; give one scale, or put the mesh with stretch: true in the scene content from the start/);
   engine.destroy();
 }
 
