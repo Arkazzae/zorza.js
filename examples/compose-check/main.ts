@@ -20,8 +20,6 @@ const only = params.get('only')?.split(',').map((s) => s.split(/[+ ]/));
 /** Seconds after which no new pair is started. */
 const LIMIT = 225;
 const TOLERANCE = 6, FRAMES = 12, LEAST = 30;
-/** In repair elsewhere: these share texture units on WebGL 2. */
-const KNOWN_UNITS = ['decals', 'reflectionProbes', 'litParticles'];
 
 /** Pairs where one feature hides the other by what it is: the one that may not show, and why. */
 const EXPECTED: Readonly<Record<string, string>> = {
@@ -245,8 +243,7 @@ async function pair(a: Feature, b: Feature): Promise<void> {
     outcomes.push(result.kind);
     if (result.kind === 'clash') continue;
     if (result.kind === 'refused') { refusal(name, result.message); continue; }
-    const known = backend === 'webgl2' && order.every((f) => KNOWN_UNITS.includes(f.id));
-    if (result.kind === 'thrown') { if (!known) finding(name, result.message); continue; }
+    if (result.kind === 'thrown') { finding(name, result.message); continue; }
     if (result.kind !== 'ok') continue;
     const problems = [...result.problems];
     const empty = await single(msaa, null), one = await single(msaa, a), two = await single(msaa, b);
@@ -270,7 +267,7 @@ async function pair(a: Feature, b: Feature): Promise<void> {
       const black = result.black - one.black - two.black;
       if (black > 40) problems.push(`${result.black} black pixels (${one.black} and ${two.black} alone)`);
     }
-    if (problems.length > 0 && !known) finding(name, problems.join('; '));
+    if (problems.length > 0) finding(name, problems.join('; '));
   }
   if (outcomes.includes('refused') && outcomes.includes('ok')) finding(`${a.id}+${b.id}`, `refused in one order only (${outcomes.join(', ')})`);
 }
