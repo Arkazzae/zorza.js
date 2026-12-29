@@ -11,9 +11,16 @@ import { decodeVertices, encodeSteps } from './vertex-layout.ts';
 
 interface Placed { readonly meshes: readonly MeshDesc[]; readonly statics: readonly StaticInstanceDesc[] }
 
-/** Whether `level` places a static that has to be baked before an edit can take it. */
+/** Whether `level` places a static that has to be baked before an edit can take it, or holds a mesh with a `stretch` flag. */
 export function needsBake(level: Placed): boolean {
-  return level.statics.some((s) => axesOf(level.meshes[s.mesh], s) !== null);
+  return level.meshes.some((m) => m.stretch) || level.statics.some((s) => axesOf(level.meshes[s.mesh], s) !== null);
+}
+
+/** `m` without its flag: the baked copies stand in for the stretch twins, which an edit refuses to make. */
+function unflagged(m: MeshDesc): MeshDesc {
+  if (!m.stretch) return m;
+  const { stretch: _stretch, ...rest } = m;
+  return rest;
 }
 
 /** The axes to bake into the mesh of static `s`, or null: also for a static or a mesh the edit is left to refuse. */
@@ -26,7 +33,7 @@ function axesOf(mesh: MeshDesc | undefined, s: StaticInstanceDesc): [number, num
 /** `level` with those statics on baked copies, appended to its meshes; a slice of `budgetMs` of work at a time. */
 export async function bakeScaledStatics<T extends Placed>(level: T, budgetMs: number, signal: AbortSignal): Promise<T> {
   const slicer = createEditSlicer(budgetMs, undefined, undefined, signal);
-  const meshes = level.meshes.slice(), statics = level.statics.slice(), made = new Map<string, number>();
+  const meshes = level.meshes.map(unflagged), statics = level.statics.slice(), made = new Map<string, number>();
   for (let i = 0; i < statics.length; i++) {
     const s = statics[i], axes = axesOf(level.meshes[s.mesh], s);
     if (axes === null) continue;
