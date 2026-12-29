@@ -502,6 +502,8 @@ export interface ViewRecordWriter extends ViewRecord {
   setJitter(x: number, y: number): void;
   /** The resolve starts afresh on a frame the record calls valid (its targets were remade). */
   dropColor(): void;
+  /** The resolve's history is at output size (the upscaler's): a change of raster alone keeps the colour history. */
+  outputHistory: boolean;
 }
 
 interface ViewRecordState extends ViewRecordWriter {
@@ -521,7 +523,7 @@ export function createViewRecord(): ViewRecordWriter {
   const record: ViewRecordState = {
     raster: new Int32Array(4), previousRaster: new Int32Array(4), output: new Int32Array(4), previousOutput: new Int32Array(4),
     view: mat4.create(), proj: mat4.create(), viewProj: mat4.create(), previousView: mat4.create(), previousProj: mat4.create(), previousViewProj: mat4.create(),
-    jitter: new Float32Array(2), previousJitter: new Float32Array(2), planes: new Float32Array(24),
+    jitter: new Float32Array(2), previousJitter: new Float32Array(2), planes: new Float32Array(24), outputHistory: false,
     frame: 0, colorAge: 0, visibilityAge: 0, colorValid: false, visibilityValid: false, reason: 'none',
     pending: 'first', scene: null, camera: null, ortho: false, resolved: false,
     write, invalidate, setJitter, dropColor,
@@ -556,11 +558,13 @@ function write(
   const r = this;
   const ortho = camera.proj[15] !== 0, raster = r.raster, output = r.output;
   let both: ViewInvalidation = r.pending, color: ViewInvalidation = 'none';
+  // Another raster loses what was kept at raster size; an output history keeps its colour and last frame's matrices.
+  const scaled = raster[2] !== rasterWidth || raster[3] !== rasterHeight;
   if (both === 'none') {
     if (r.scene !== scene) both = 'scene';
     else if (r.camera !== camera) both = 'camera';
     else if (view && frame !== r.frame + 1 && frame !== r.frame) both = 'continuity';
-    else if (raster[2] !== rasterWidth || raster[3] !== rasterHeight || output[2] !== outputWidth || output[3] !== outputHeight) both = 'resize';
+    else if (scaled && !r.outputHistory || output[2] !== outputWidth || output[3] !== outputHeight) both = 'resize';
     else if (r.ortho !== ortho) both = 'projection';
   }
   if (both === 'none' && resolve) {
@@ -570,8 +574,8 @@ function write(
       for (let k = 0; k < 16; k++) if (last[k] !== proj[k]) { color = 'projection'; break; }
     }
   }
-  const visibilityValid = both === 'none', colorValid = resolve && visibilityValid && color === 'none';
-  if (visibilityValid) {
+  const kept = both === 'none', visibilityValid = kept && !scaled, colorValid = resolve && kept && color === 'none';
+  if (kept) {
     r.previousRaster.set(raster); r.previousOutput.set(output);
     r.previousView.set(r.view); r.previousProj.set(r.proj); r.previousViewProj.set(r.viewProj);
     r.previousJitter.set(r.jitter);
@@ -580,7 +584,7 @@ function write(
   output[0] = outputX; output[1] = outputY; output[2] = outputWidth; output[3] = outputHeight;
   r.view.set(camera.view); r.proj.set(camera.proj); r.viewProj.set(camera.viewProj);
   r.jitter[0] = r.jitter[1] = 0;
-  if (!visibilityValid) {
+  if (!kept) {
     r.previousRaster.set(raster); r.previousOutput.set(output);
     r.previousView.set(r.view); r.previousProj.set(r.proj); r.previousViewProj.set(r.viewProj);
     r.previousJitter.set(r.jitter);
@@ -589,7 +593,8 @@ function write(
   r.colorAge = colorValid ? r.colorAge + 1 : 0;
   r.visibilityValid = visibilityValid;
   r.colorValid = colorValid;
-  if (both !== 'none') r.reason = both;
+  if (!kept) r.reason = both;
+  else if (scaled) r.reason = 'resize';
   else if (color !== 'none') r.reason = color;
   r.pending = 'none';
   r.scene = scene; r.camera = camera; r.ortho = ortho; r.frame = frame; r.resolved = resolve;

@@ -14,7 +14,7 @@
 // an upscaler removed leaves the picture and target bytes of an engine that never had one.
 //
 //   node tools/build.ts && node tools/shot.ts --page examples/upscale-check/index.html --frames 3 [--url-params backend=webgl2]
-// ?only=quality, extras, drawn, fallbacks, views, portal or reactive runs one part (each takes about a minute on a discrete GPU).
+// ?only=quality, extras, scales, drawn, fallbacks, views, portal or reactive runs one part (each takes about a minute on a discrete GPU).
 // ?bench=1 instead reports the median GPU frame time of each at 1920 × 1080 (preliminary, one machine); &lights=48 or
 // more makes it bound by shading. ?bench=cost pairs native TAA with the upscaler at 2/3, five times in alternating
 // order, each pair with a second native TAA run whose difference from the first is the noise of the measurement.
@@ -369,6 +369,33 @@ async function chain(): Promise<void> {
     for (let x = 0; x < W; x++) if (Math.abs(sharp[(y * W + x) * 4] - blurred[(y * W + x) * 4]) > 8) changed[(y < H / 2 ? 0 : 2) + (x < W / 2 ? 0 : 1)]++;
   }
   check('motion blur after it at 50%: all four quarters', changed.every((n) => n > 40), { changed: changed.join() });
+}
+
+/** A dynamic resolution's changes of scale keep the output history: one frame after each, no worse than the settled picture. */
+async function scales(): Promise<void> {
+  const still = await reference(() => {});
+  const r = await run({ upscaler: true, scale: 1 });
+  await settle(r, SETTLE);
+  const table: Record<string, Row> = {};
+  harness.stats.scales = table;
+  for (const [name, scale] of [['75%', 0.75], ['50%', 0.5], ['67%', 2 / 3], ['100%', 1]] as const) {
+    // A fresh history's first frame at this scale, to compare with.
+    const fresh = await run({ upscaler: true, scale });
+    do await fresh.step(); while (!fresh.upscaler!.active);
+    const started = meanAbsError(fresh.read(), still);
+    await settle(fresh, SETTLE);
+    const settled = meanAbsError(fresh.read(), still);
+    fresh.close();
+    r.engine.post.renderScale = scale;
+    await r.step();
+    const after = meanAbsError(r.read(), still);
+    table[name] = { after: fix(after), started: fix(started), settled: fix(settled) };
+    // A history started again would be at `started`; at full scale a first frame is already as good as a settled one.
+    check(`scale to ${name}: the history is kept`, r.engine.stats.renderWidth === Math.round(W * scale) && (scale === 1 || after < 0.75 * started) && after <= 1.35 * settled, table[name]);
+    await settle(r, SETTLE);
+  }
+  check('scale changes: no GPU errors or late compiles', clean(r), problems(r));
+  r.close();
 }
 
 /** A sky of bright squares, so that a background shows and has detail to reconstruct. */
@@ -837,7 +864,6 @@ async function fallbacks(): Promise<void> {
   }
   await same('multisampled', { scale: 0.5, msaa: 4 }, {}, 'multisampled');
   await same('multisampled taa', { scale: 0.5, msaa: 4 }, { taa: true }, 'multisampled');
-  await same('dynamic resolution', { scale: 1 }, { dynamicResolution: true, targetGpuMs: 1000 }, 'dynamic-resolution');
 
   // Removed, an upscaler leaves the picture of an engine that never had one, material bias included.
   const never = await run({ scale: 0.5 });
@@ -930,6 +956,7 @@ try {
   else {
     if (BACKEND === 'webgpu' && (only ?? 'quality') === 'quality') await quality();
     if (BACKEND === 'webgpu' && (only ?? 'extras') === 'extras') { await cut(); await others(); await chain(); }
+    if (BACKEND === 'webgpu' && (only ?? 'scales') === 'scales') await scales();
     if (BACKEND === 'webgpu' && (only ?? 'drawn') === 'drawn') await drawn();
     if (BACKEND === 'webgpu' && (only ?? 'views') === 'views') await views();
     if (BACKEND === 'webgpu' && (only ?? 'portal') === 'portal') await portal();

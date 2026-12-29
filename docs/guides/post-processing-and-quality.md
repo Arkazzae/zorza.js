@@ -210,7 +210,7 @@ engine.post.dynamicResolution = false;
 engine.post.renderScale = 0.75;
 ```
 
-Only the 3D scene changes resolution; HTML over the canvas stays sharp. The dynamic scale stays within the tier's `minRenderScale` and `maxRenderScale` (see [Quality tiers](#quality-tiers)). Changing the scale allocates nothing and rebuilds no pipeline.
+Only the 3D scene changes resolution; HTML over the canvas stays sharp. The dynamic scale stays within the tier's `minRenderScale` and `maxRenderScale` (see [Quality tiers](#quality-tiers)). Changing the scale allocates nothing and rebuilds no pipeline. An [upscaler](#temporal-upscaling-webgpu) keeps its history across the change; temporal antialiasing without one starts it again.
 
 `stats.renderScale`, `renderWidth` and `renderHeight` show the current values. `stats.renderScaleMin` is the lowest scale used so far, and `renderScaleChanges` counts the changes. How the controller steps is in [Rendering pipeline internals](../architecture/rendering-pipeline.md#post-processing-and-dynamic-resolution).
 
