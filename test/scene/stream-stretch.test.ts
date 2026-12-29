@@ -69,6 +69,15 @@ test('125 stretched placements of one mesh in 5 scales make 5 copies', async () 
   assert.deepEqual(out.statics.map((s) => s.mesh), Array.from({ length: 125 }, (_, i) => 1 + (i % 5)));
 });
 
+test('a mesh flagged for stretching loses the flag, which an edit refuses', async () => {
+  const mesh = { ...triangle(), stretch: true }, level = { meshes: [mesh], statics: [{ mesh: 0 }, { mesh: 0, scale: [1, 2, 1] }] };
+  assert.equal(needsBake({ ...level, statics: [{ mesh: 0 }] }), true);
+  const out = await bakeScaledStatics(level, 4, new AbortController().signal);
+  assert.deepEqual(out.meshes.map((m) => 'stretch' in m), [false, false]);
+  assert.deepEqual(out.statics.map((s) => s.mesh), [0, 1]);
+  assert.equal(mesh.stretch, true, 'the source is as it was');
+});
+
 test('normals take the inverse transpose, tangent signs follow the mirror and the winding turns with it', async () => {
   // A tilted triangle: its normal and tangent have all three components, so a wrong matrix shows.
   const n = [1, 2, 2].map((x) => x / 3), t = [2, 1, -2].map((x) => x / 3);
