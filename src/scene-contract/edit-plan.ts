@@ -102,8 +102,14 @@ export interface EditPlan {
   readonly cancellation: AbortController;
   /** The scene revision this edit publishes: the published revision + 1. */
   readonly revision: number;
-  /** Milliseconds of CPU merge and encoding work per slice between frames (commit's budgetMs). */
+  /**
+   * Milliseconds of CPU work the prepare may take of each frame while the engine draws frames (commit's budgetMs): a
+   * slice of it, then the next frame. Since 0.9.0; when no frame comes for 100 ms (no loop, a hidden tab), the slices
+   * follow each other. One unit of work longer than the budget is not cut.
+   */
   readonly budgetMs: number;
+  /** Calls `then` once, at the next frame the engine draws while this edit is the one in turn. */
+  readonly nextFrame: (then: () => void) => void;
   readonly addMeshes: EditRange<MeshDesc>;
   /** A replacement keeps the mesh's name, layout, submesh count and materials and its geometry features. */
   readonly replaceMeshes: readonly EditReplace<MeshDesc>[];

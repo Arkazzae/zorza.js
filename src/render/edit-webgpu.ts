@@ -26,7 +26,7 @@
 
 export { initSceneEdits } from './edit-build.ts';
 
-import { createEditSlicer } from './edit-slice.ts';
+import { createEditSlicer, frameYield } from './edit-slice.ts';
 import { leaveSceneLine, prepareInLine } from './scene-line.ts';
 import { adoptScope, createMemory, release, releaseScope, type GpuMemory } from '../gpu/resources.ts';
 import { copyArenaFree, freeRange, refill, type ArenaFree, type ArenaPool, type ArenaRange } from './arena-pages.ts';
@@ -533,7 +533,7 @@ async function prepareNow(r: Renderer, scene: RenderScene, plan: EditPlan): Prom
     // chunk by chunk, chunks recorded again. Its first slice starts now, after the loading above (textures decoded and
     // uploaded, pipelines compiled, added meshes written), which awaits the GPU and the network and is not timed: a
     // slice is what the prepare ran without yielding, and EditReport.longestSliceMs says so.
-    const slicer = createEditSlicer(plan.budgetMs, undefined, undefined, signal);
+    const slicer = createEditSlicer(plan.budgetMs, undefined, frameYield(plan.nextFrame, signal), signal);
     for (const m of [...meshes.descs, ...meshes.replaced.map((p) => p.desc)]) uploadBytes += m.vertices.byteLength + m.indices.byteLength;
     const written = new Set(mem.owned.keys());
     const view = materialsAfter(scene.materials, materials);

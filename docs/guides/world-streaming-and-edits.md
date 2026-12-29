@@ -19,7 +19,9 @@ const report = await edit.commit({ budgetMs: 4 });
 
 Open an edit with `scene.edit()`, stage changes on it, then `commit()`. The uploads, chunk rebuilds and pipeline compiles run while frames keep drawing. The whole edit publishes at once, between two frames.
 
-`budgetMs` is the CPU time in milliseconds each slice of the work may take between frames, default `4`. Each `add*` call returns the index of the first item it added.
+`budgetMs` is the CPU time in milliseconds the edit may take of each frame, default `4`. While the engine draws, the work runs one slice a frame, so a small budget publishes later: divide the work by the budget to count the frames. Each `add*` call returns the index of the first item it added.
+
+Since 0.9.0, when no frame comes for 100 ms (a loading screen, a stopped loop) the slices follow each other, and a hidden tab does the same. A loading screen that draws frames waits for them like the game does, so give it a larger budget there.
 
 An app that draws on demand, such as an editor, may draw no frame after the edit is prepared. Then the edit publishes by itself after 50 ms, so `await edit.commit()` still resolves.
 

@@ -76,8 +76,8 @@ export interface EditReport {
   /** Bytes the backend's prepare wrote to the GPU for this edit: buffers, texture levels, region texels. */
   readonly uploadBytes: number;
   /**
-   * The slices of CommitOptions.budgetMs the prepare's CPU work ran in, a frame able to run between two of them, and
-   * the longest slice in ms: a unit of work (a step of a chunk's merge or recording, or of a picking copy) is never cut,
+   * The slices of CommitOptions.budgetMs the prepare's CPU work ran in, one a frame while the engine draws (those of
+   * picking copies follow each other in tasks), and the longest slice in ms: a unit of work (a step of a chunk's merge or recording, or of a picking copy) is never cut,
    * so one past the budget shows here.
    * Timing starts once the prepare has loaded what the edit adds (textures decoded and uploaded, pipelines compiled,
    * materials and added meshes written): that load awaits the GPU and is neither sliced nor counted.
@@ -94,7 +94,11 @@ export interface EditAddOptions {
 }
 
 export interface CommitOptions {
-  /** Milliseconds of CPU work (merging, encoding, picking copies) per slice between frames (default 4). */
+  /**
+   * Milliseconds of CPU merge and encoding work the edit may take of each frame the engine draws (default 4). With no
+   * frame for 100 ms the work runs at full speed (EditPlan.budgetMs). Picking copies are cut to the same length, but
+   * their slices follow each other in tasks.
+   */
   readonly budgetMs?: number;
 }
 
@@ -196,10 +200,12 @@ export interface EditQueue {
   scheduled: boolean;
   /** The timer that publishes the head without a frame: set exactly while the head is prepared ('ready'). */
   timer: ReturnType<typeof setTimeout> | null;
+  /** Called and dropped at the next publish point: a prepare paces its slices by the frames (EditPlan.nextFrame). */
+  readonly waiting: (() => void)[];
 }
 
 export function createEditQueue(): EditQueue {
-  return { jobs: [], head: null, scheduled: false, timer: null };
+  return { jobs: [], head: null, scheduled: false, timer: null, waiting: [] };
 }
 
 export interface SceneEditorOptions {
@@ -248,6 +254,7 @@ export function createSceneEditor(queue: EditQueue, initial: EditLedger, applier
  */
 export function publishEdits(q: EditQueue): void {
   const r = q.head;
+  if (q.waiting.length > 0) for (const then of q.waiting.splice(0)) then();
   if (r === null || r.state !== 'ready') return;
   disarm(q);
   const ed = r.editor, plan = r.plan!, prepared = r.prepared;
@@ -784,6 +791,7 @@ function plan(ed: EditorState, r: EditRecord): void {
     cancellation: new AbortController(),
     revision: ed.revision + 1,
     budgetMs: r.budgetMs,
+    nextFrame: (then) => { ed.queue.waiting.push(then); },
     addMeshes: { first: r.base.mesh, descs: acc.meshes },
     replaceMeshes: replaced(acc.replaceMeshes, 'meshes'),
     updateMeshes: [...acc.updates].filter(([i]) => !isReleased('meshes', i)).sort((a, b) => a[0] - b[0]).map(([index, u]) => meshUpdate(index, u.before, u.after)),

@@ -8,7 +8,7 @@ import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type Scene } from '../../src/engine.ts';
 import type { MeshDesc, StaticInstanceDesc } from '../../src/scene-contract/content-types.ts';
 import type { RenderScene } from '../../src/render/renderer.ts';
-import { createEditSlicer } from '../../src/render/edit-slice.ts';
+import { createEditSlicer, frameYield, IDLE_MS } from '../../src/render/edit-slice.ts';
 import { poolBytes } from '../../src/render/arena-pages.ts';
 import { encodeSteps, encodeVertices } from '../../src/render/vertex-layout.ts';
 import { installFakeWebGpu } from './fakes.ts';
@@ -30,6 +30,102 @@ test('the slicer: a slice ends once it has run its budget, the task yields, and 
   await s.next();
   s.end();
   assert.deepEqual([s.slices, s.longestMs], [3, 6.5]);
+});
+
+/** A yield with frames and time of the test's own: what is waited for is in `frames` and `timers`. */
+function pacing(browserFrames = true) {
+  const at = { frames: [] as (() => void)[], animations: [] as (() => void)[], timers: new Set<() => void>(), tasks: 0, hidden: false };
+  const abort = new AbortController();
+  const next = frameYield((then) => { at.frames.push(then); }, abort.signal, async () => { at.tasks++; }, (ms, then) => {
+    assert.equal(ms, IDLE_MS);
+    at.timers.add(then);
+    return () => { at.timers.delete(then); };
+  }, () => at.hidden, browserFrames ? (then) => { at.animations.push(then); } : null);
+  /** Starts a yield, and says whether it has resolved after the microtasks it needs. */
+  const start = async (): Promise<() => Promise<boolean>> => {
+    let done = false;
+    void next().then(() => { done = true; });
+    const settled = async (): Promise<boolean> => { await new Promise((r) => setImmediate(r)); return done; };
+    await settled();
+    return settled;
+  };
+  const draw = (): void => { for (const then of at.frames.splice(0)) then(); };
+  const idle = (): void => { for (const then of [...at.timers]) { at.timers.delete(then); then(); } };
+  /** A frame of the browser's. */
+  const animate = (): void => { for (const then of at.animations.splice(0)) then(); };
+  /** The loop stops: IDLE_MS passes, then two frames of the browser's with none of the engine's. */
+  const stall = (): void => { idle(); animate(); animate(); };
+  return { at, abort, start, draw, idle, animate, stall };
+}
+
+test('the yield: while the engine draws, a slice waits for the next frame and starts a task after it', async () => {
+  const { at, start, draw } = pacing();
+  for (let k = 0; k < 3; k++) {
+    const done = await start();
+    assert.equal(await done(), false, 'no frame yet');
+    const tasks: number = at.tasks;
+    draw();
+    assert.equal(await done(), true);
+    assert.equal(at.tasks, tasks + 1);
+    assert.equal(at.timers.size, 0, 'the wait for a stopped loop is called off');
+  }
+});
+
+test('the yield: with no engine frame in the browser\'s frames the slices follow each other, until one is drawn again', async () => {
+  const { at, start, draw, stall } = pacing();
+  const first = await start();
+  stall();
+  assert.equal(await first(), true);
+  assert.equal(at.timers.size, 0);
+  for (let k = 0; k < 3; k++) assert.equal(await (await start())(), true, 'a task apart, nothing waited for');
+  assert.equal(at.frames.length, 1, 'one frame is still asked for, not one a slice');
+  draw();
+  const again = await start();
+  assert.equal(await again(), false, 'the loop runs again: wait');
+  draw();
+  assert.equal(await again(), true);
+});
+
+test('the yield: a late frame is not a stopped loop', async () => {
+  const { at, start, draw, idle, animate } = pacing();
+  // A busy GPU holds back the browser's frames with the game's: IDLE_MS passes, then both come together.
+  for (let k = 0; k < 3; k++) {
+    const done = await start();
+    idle();
+    assert.equal(await done(), false, 'time alone does not stop the loop');
+    idle();
+    animate();
+    draw();
+    assert.equal(await done(), true);
+    animate();
+    assert.equal(at.timers.size, 0);
+  }
+  const next = await start();
+  assert.equal(await next(), false, 'and the next slice waits as before');
+});
+
+test('the yield: where the browser draws no frames, or there are none to ask for, the wait ends by itself', async () => {
+  const quiet = pacing();
+  const done = await quiet.start();
+  for (let k = 0; k < 9; k++) quiet.idle();
+  assert.equal(await done(), false);
+  quiet.idle();
+  assert.equal(await done(), true, 'a second without any');
+  const worker = pacing(false);
+  const first = await worker.start();
+  worker.idle();
+  assert.equal(await first(), true);
+});
+
+test('the yield: an abort ends the wait, and a hidden page waits for nothing', async () => {
+  const { at, abort, start } = pacing();
+  at.hidden = true;
+  assert.equal(await (await start())(), true);
+  at.hidden = false;
+  const done = await start();
+  assert.equal(await done(), false);
+  abort.abort();
+  assert.equal(await done(), true);
 });
 
 const quad = (name: string): MeshDesc =>
@@ -188,6 +284,7 @@ test('webgpu: an edit of statics over 100 chunks prepares in slices of its budge
   // A tiny budget: a slice a chunk at most (every chunk is a unit past it), so about as many slices as chunks touched.
   assert.ok(sliced.report.slices > 50, `slices: ${sliced.report.slices}`);
   assert.ok(sliced.frames > whole.frames, `frames drawn while it prepared: ${sliced.frames} against ${whole.frames}`);
+  assert.ok(sliced.report.slices <= sliced.frames + 1, `no more than a slice a frame: ${sliced.report.slices} slices, ${sliced.frames} frames`);
   assert.deepEqual(sliced.cells, whole.cells, 'the same chunks, draws and triangles');
   assert.ok(sliced.cells.size >= 100, `chunks drawing: ${sliced.cells.size}`);
 });
