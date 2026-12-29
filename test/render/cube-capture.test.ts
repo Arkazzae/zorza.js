@@ -50,7 +50,7 @@ test('attach refuses a scene with display-space fog before it makes anything on 
   const capture = await createCubeCapture({ createEnvironment: async () => environment });
   // No renderer behind this scene: a capture that went on would fail on it with another message.
   const scene = { destroyed: false, internal: { host: [{ backend: 'webgpu' }, { time: 0, dt: 0, frame: 0 }], fog: { space: 'srgb' } } };
-  await assert.rejects(capture.attach(scene), /display-space fog/);
+  await assert.rejects(capture.attach(scene), /display-space fog keeps.*use fog space 'hdr'/);
 });
 
 const CONTENT = {

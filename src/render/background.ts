@@ -32,7 +32,7 @@ export async function createBackground(scene: BackgroundScene, desc: BackgroundD
   const core = (scene as unknown as { readonly internal?: SceneCore }).internal;
   if (core?.host === undefined) fail('createBackground: give the scene createScene returned');
   if (core.fog?.space === 'srgb') {
-    fail('createBackground: a scene with display-space fog keeps no linear colour to draw into; use fog space \'linear\'');
+    fail('createBackground: a scene with display-space fog keeps no linear colour to draw into; use fog space \'hdr\'');
   }
   if (core.dynamic.sky !== undefined || loading.has(core)) fail('createBackground: the scene has a background; remove() it first');
   if (desc === null || typeof desc !== 'object') fail('createBackground: give { image }, { sky } or { hook }');
