@@ -110,7 +110,7 @@ layer.shadowPoint = [x, y, z];     // or leave null: the eye
 - On WebGL 2, a glass instance that only the layer sees, with `fovY` wider than the camera's, reads no picture of what is behind it.
 - The world behind the layer is shaded before the layer covers it.
 - With `shadows`, a lamp without a world map is not darkened by walls. So is a named lamp whose world map the engine gave to another, until it has one again.
-- With `shadows`, a lamp gets a map only while the whole layer lies in front of it, within a cone of 120°. A lamp inside the hand gets none.
+- With `shadows`, a lamp gets a map only while the whole layer lies in front of it, within a cone of 120°. A lamp inside the hand gets none. The layer's bounds hold what a vertex hook's `maxDisplacement` adds, so a large one costs nearby lamps their maps.
 - With `shadows`, a hand that casts into the world's maps can shade some of the seven points. Set `shadowPoint` or turn its `castShadows` off.
 - `stats.dynamicDraws` and `stats.drawCalls` do not count the layer's draws.
 - With `zorzajs/upscale`, blended parts of the layer are not marked as reactive.
