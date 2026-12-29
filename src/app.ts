@@ -69,7 +69,7 @@ export async function createApp3D<K extends string = never>(
   if (given !== undefined) record(given, 'objects');
 
   // Snapshot the descriptions before requesting a device. Getters are evaluated once, including names.
-  const engineOptions = snapshot<EngineOptions>(settings, ['backend', 'tier', 'fixedDt', 'timestamps', 'transparent', 'onError', 'gpu']);
+  const engineOptions = snapshot<EngineOptions>(settings, ['backend', 'tier', 'knobs', 'msaa', 'fixedDt', 'timestamps', 'transparent', 'onError', 'gpu']);
   if (backend !== undefined) {
     if (engineOptions.backend !== undefined) fail('createApp3D: set backend only once, either at the top level or in engine');
     engineOptions.backend = backend;

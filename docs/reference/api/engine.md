@@ -43,6 +43,7 @@ isWebGPUAvailable(): Promise<boolean>
 | --- | --- | --- | --- |
 | `backend` | `'webgpu' \| 'webgl2' \| 'auto'` | `'auto'` | The renderer to start. See [Backends](#backends) |
 | `tier` | `'low' \| 'medium' \| 'high' \| 'ultra'` | `'high'` | Selects [quality knobs](../../guides/post-processing-and-quality.md#quality-tiers) |
+| `knobs` | `Partial<QualityKnobs>` | the tier's | Single settings changed once at the start, such as one shadow cascade on `low`. See [Quality tiers](../../guides/post-processing-and-quality.md#single-settings-of-a-tier). From 0.9.0 |
 | `msaa` | `1` | the tier's | `1` draws the main pass with one sample. [Temporal upscaling](upscale.md) needs it. Any other value throws. From 0.9.0 |
 | `fixedDt` | `number` | `0` | Finite and nonnegative. Positive values advance the clock by exactly that many seconds per frame |
 | `timestamps` | `boolean` | `true` | GPU timing where WebGPU has `timestamp-query` or WebGL 2 has `EXT_disjoint_timer_query_webgl2`; `false` turns it off |
