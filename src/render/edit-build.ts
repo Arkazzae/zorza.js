@@ -7,11 +7,11 @@ import type { FogSpace } from './fog.ts';
 import type { HookDef } from './hook-core.ts';
 import { editHooksOf } from './hook-streams.ts';
 import type { InstanceFieldLayout } from './instance-fields.ts';
-import { ALPHA_BLEND, FEATURE_IMPOSTOR, type MaterialSet, optional } from './materials.ts';
+import type { MaterialSet } from './materials.ts';
 import { LAYOUT_SKINNED, type MeshArena } from './meshes.ts';
 import type { SceneEdits } from './renderer.ts';
 import { staticChunksOfBuild } from './static-edits.ts';
-import type { StaticPlan } from './static-merge.ts';
+import { materialMerges, type StaticPlan } from './static-merge.ts';
 import { strideOf } from './vertex-layout.ts';
 
 /** SceneEdits.groupUsers and groupKeys of a material set built for `n` materials. */
@@ -65,9 +65,8 @@ export function initSceneEdits({
     ...groupState(materials, content.materials.length), groupPlainKeys: [], freeGroups: [],
     statics: {
       chunks: staticChunksOfBuild(content.meshes, content.statics, plan, chunkSize, noCast), handles, chunkSize, merge,
-      // As the build's (an impostor's quad turns to the camera about its instance: never merged).
-      mergeable: (set, m, added) => set.alphaOf[m] !== ALPHA_BLEND && (set.featuresOf[m] & FEATURE_IMPOSTOR) === 0
-        && !(set.hookOf !== undefined && set.hookOf[m] !== 0 && world.forward.hooks.list[set.hookOf[m]]!.vertex) && !optional.m?.ownSpace?.(added?.get(m) ?? descs[m]!),
+      mergeable: (set, m, added) => materialMerges(set.alphaOf[m], set.hookOf !== undefined && set.hookOf[m] !== 0 && world.forward.hooks.list[set.hookOf[m]]!.vertex,
+        set.featuresOf[m], added?.get(m) ?? descs[m]!),
       noCast: (set, m) => (set.noCastOf?.[m] ?? 0) !== 0,
       world,
       chunkObjects: [], chunkResources: [], chunkMerged: [],

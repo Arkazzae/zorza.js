@@ -4,8 +4,8 @@
 
 import { fail } from '../core/assert.ts';
 import type { ResolvedContent } from './content-defaults.ts';
-import { ALPHA_BLEND, alphaClass, optional } from './materials.ts';
-import { staticAxes, staysInstanced, staticReadsTargets } from './static-merge.ts';
+import { alphaClass, impostorFeatures } from './materials.ts';
+import { materialMerges, staticAxes, staysInstanced, staticReadsTargets } from './static-merge.ts';
 import type { StretchOptions, StretchPlan } from './forward-variants.ts';
 
 /**
@@ -16,11 +16,12 @@ import type { StretchOptions, StretchPlan } from './forward-variants.ts';
  */
 export function buildStretchPlan(
   content: ResolvedContent, opts: StretchOptions & { readonly hooks?: unknown; readonly shaders?: unknown }, readsTargets: ((m: number) => boolean) | null,
+  vertexStage: (m: number) => boolean = () => false,
 ): StretchPlan {
   // As renderer.ts's hookMap: with an empty list the scene has no hook, and its meshes with attributes stay instanced.
   const hooked = [opts.hooks, opts.shaders].some((list) => Array.isArray(list) && list.length > 0);
   for (const [i, s] of content.statics.entries()) checkStaticScale(s.scale, i);
-  const { listed, twins } = stretchMeshes(content, opts.stretch, readsTargets !== null && opts.mergeStatics !== false, hooked);
+  const { listed, twins } = stretchMeshes(content, opts.stretch, readsTargets !== null && opts.mergeStatics !== false, hooked, vertexStage);
   const own = readsTargets === null ? undefined : listed.slice();
   if (readsTargets !== null) for (const s of content.statics) {
     if (staticAxes(s.scale) && (content.meshes[s.mesh].clusterLod || content.meshes[s.mesh].clusterStream || staticReadsTargets(content.meshes, s, readsTargets))) listed[s.mesh] = twins[s.mesh] = 1;
@@ -50,7 +51,7 @@ export function checkStaticScale(scale: number | ArrayLike<number>, i: number): 
  * scale that stay instanced (merged ones bake theirs; `merge` is SceneOptions.mergeStatics).
  */
 function stretchMeshes(
-  content: ResolvedContent, stretch: StretchOptions['stretch'], merge: boolean, hooked: boolean,
+  content: ResolvedContent, stretch: StretchOptions['stretch'], merge: boolean, hooked: boolean, vertexStage: (m: number) => boolean,
 ): { listed: Uint8Array; twins: Uint8Array } {
   const n = content.meshes.length, listed = new Uint8Array(n), twins = new Uint8Array(n);
   if (stretch === true) listed.fill(1);
@@ -65,9 +66,8 @@ function stretchMeshes(
     // mesh stays instanced. A twin too many is not free: an edit replaces no mesh with twins.
     const meshes = !hooked ? content.meshes : content.meshes.map((m) =>
       (m.attributes?.length && !(m as { readonly mutable?: boolean }).mutable ? { ...m, attributes: undefined } : m));
-    const mergeable = (m: number, attributes?: unknown): boolean => !attributes && (!(m >= 0 && m < content.materials.length) || (alphaClass(content.materials[m]) !== ALPHA_BLEND
-      && content.materials[m].hook === undefined && content.materials[m].shader === undefined
-      && !optional.m?.ownSpace?.(content.materials[m])));
+    const mergeable = (m: number, attributes?: unknown): boolean => !attributes && (!(m >= 0 && m < content.materials.length)
+      || materialMerges(alphaClass(content.materials[m]), vertexStage(m), impostorFeatures(content.materials[m]), content.materials[m]));
     for (let si = 0; si < statics.length; si++) {
       if (staticAxes(statics[si].scale) === null) continue;
       if (!merge || staysInstanced(meshes, statics, uses, si, mergeable)) twins[statics[si].mesh] = 1;

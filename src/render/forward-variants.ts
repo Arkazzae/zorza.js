@@ -368,9 +368,10 @@ export interface StretchPlan {
 /** All exceptional values, including invalid input, reach the full scale validator before upload. */
 export async function planStretch(
   content: ResolvedContent, opts: StretchOptions, readsTargets: ((material: number) => boolean) | null,
+  vertexStage?: (material: number) => boolean,
 ): Promise<StretchPlan> {
   if (opts.stretch || content.meshes.some(m => m.stretch === true) || content.statics.some(s => typeof s.scale !== 'number' || !(s.scale > 0 && s.scale < Infinity))) {
-    return (await import('./stretch-plan.ts')).buildStretchPlan(content, opts, readsTargets);
+    return (await import('./stretch-plan.ts')).buildStretchPlan(content, opts, readsTargets, vertexStage);
   }
   const n = content.meshes.length;
   return { listed: new Uint8Array(n), twins: new Uint8Array(n) };

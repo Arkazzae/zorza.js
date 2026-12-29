@@ -19,8 +19,8 @@ import type { MeshArena } from '../meshes.ts';
 import type { ResolvedContent } from '../content-defaults.ts';
 import type { MeshDesc } from '../../scene-contract/content-types.ts';
 import type { HookDef } from '../hooks.ts';
-import { ALPHA_BLEND, FEATURE_GLASS, FEATURE_IMPOSTOR, type MaterialSet, type MaterialTables, optional } from '../materials.ts';
-import { planStatics, type MergedStatic, type StaticPlan } from '../static-merge.ts';
+import { FEATURE_GLASS, type MaterialSet, type MaterialTables } from '../materials.ts';
+import { materialMerges, planStatics, type MergedStatic, type StaticPlan } from '../static-merge.ts';
 
 /** How a WebGL 2 scene places its statics. */
 export interface GlStaticPlan {
@@ -55,8 +55,8 @@ export function planGlStatics(
   // frame's targets, and WebGPU spawns such statics into the dynamic set (staticReadsTargets), their meshes uploaded
   // for a later spawn; drawn as the fallback it is blended. An impostor's quad turns to the camera about its instance.
   // `hooks` is empty for a scene without any, whose meshes with attributes stay instanced.
-  const mergeable = (m: number, attributes?: MeshDesc['attributes']): boolean => (hooks.length > 0 || !attributes?.length) && tables.alphaOf[m] !== ALPHA_BLEND && (tables.featuresOf[m] & (FEATURE_GLASS | FEATURE_IMPOSTOR)) === 0
-    && !(tables.hookOf[m] !== 0 && hooks[tables.hookOf[m]]?.vertex === true) && !optional.m?.ownSpace?.(content.materials[m]);
+  const mergeable = (m: number, attributes?: MeshDesc['attributes']): boolean => (hooks.length > 0 || !attributes?.length) && (tables.featuresOf[m] & FEATURE_GLASS) === 0
+    && materialMerges(tables.alphaOf[m], tables.hookOf[m] !== 0 && hooks[tables.hookOf[m]]?.vertex === true, tables.featuresOf[m], content.materials[m]);
   const noCast = tables.noCastOf.includes(1) ? (m: number): boolean => tables.noCastOf[m] !== 0 : null;
   const plan = planStatics(content.meshes, content.statics, chunkSize, true, mergeable, null, noCast);
   const mergedAt = new Float64Array(plan.mergedMeshes.length * 3);
