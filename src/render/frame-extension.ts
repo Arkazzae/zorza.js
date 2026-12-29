@@ -1,0 +1,196 @@
+// Frame sets with a group 0 of their own: how an optional entry gives a scene's forward variants more bindings there
+// (zorzajs/decals). An extension is a frame set bit, the bindings it adds and its edit of the forward modules; a scene
+// may take several, and its set holds the bits of those it has. The engine's start loads none of this.
+//
+// extendFrame compiles the set's variants, then points the scene's draw resources at them and at a group made from the
+// entries the engine made its own from, and records the static bundles again, all while the scene loads. Whatever
+// compiles a variant for such a set later (an edit, the direct way, an upscaler's biased texts) comes through
+// ensureForwardVariants, which asks ForwardPipelines.alt for the pipelines to compile with.
+
+import { fail } from '../core/assert.ts';
+import { beginLoad, endLoad, pipelineLayout, bindGroupLayout, type PipelineCache } from '../gpu/pipeline-cache.ts';
+import { FRAME_GROUP, layoutEntries } from './bindings.ts';
+import { encodeDraws } from './draw-list-webgpu.ts';
+import type { DrawList, DrawResources } from './draw-list.ts';
+import { DEPTH_FORMAT, ensureForwardVariants, ensureMorphLayouts, pipelinesFor, type ForwardPipelines } from './forward-pipelines.ts';
+import type { Renderer, RenderScene } from './renderer.ts';
+
+export interface FrameExtension {
+  /** Its bit of the frame set, one that neither the sets of forward-frame.ts and cutoff.ts nor another extension has. */
+  readonly bit: number;
+  /** Names its group layout. */
+  readonly name: string;
+  /** What it adds to group 0: bindings past the engine's, none that another extension takes. */
+  readonly bindings: readonly GPUBindGroupLayoutEntry[];
+  /** `code`, a forward module's composed WGSL, with the feature in; null where the module does not take it. */
+  module(label: string, code: string): string | null;
+  /** The descriptor of a pipeline over a module it edited, where it changes any. */
+  pipeline?(d: GPURenderPipelineDescriptor): GPURenderPipelineDescriptor;
+}
+
+/** The engine's device, compiling forward modules with `active`'s edits in. */
+function editingDevice(real: GPUDevice, active: readonly FrameExtension[]): GPUDevice {
+  const edited = new WeakMap<GPUShaderModule, readonly FrameExtension[]>();
+  return {
+    queue: real.queue, limits: real.limits, features: real.features,
+    createShaderModule: (d: GPUShaderModuleDescriptor) => {
+      let code = d.code;
+      const took = active.filter((extension) => {
+        const next = extension.module(d.label ?? '', code);
+        if (next === null) return false;
+        code = next;
+        return true;
+      });
+      const module = real.createShaderModule({ label: d.label, code });
+      edited.set(module, took);
+      return module;
+    },
+    createRenderPipelineAsync: (d: GPURenderPipelineDescriptor) => {
+      const took = d.fragment === undefined ? undefined : edited.get(d.fragment.module);
+      return real.createRenderPipelineAsync(took?.reduce((made, extension) => extension.pipeline?.(made) ?? made, d) ?? d);
+    },
+    createBindGroupLayout: (d: GPUBindGroupLayoutDescriptor) => real.createBindGroupLayout(d),
+    createPipelineLayout: (d: GPUPipelineLayoutDescriptor) => real.createPipelineLayout(d),
+  } as unknown as GPUDevice;
+}
+
+/**
+ * A cache with modules, pipelines and pipeline layouts of its own (their names are those of `base`'s, their contents
+ * are not) that shares the group layouts, the load bracket and the counts.
+ */
+function ownCache(base: PipelineCache, device: GPUDevice): PipelineCache {
+  return {
+    device, shaderModules: new Map(), renderPipelines: new Map(), pipelineLayouts: new Map(),
+    bindGroupLayouts: base.bindGroupLayouts, checks: base.checks,
+    get frozen() { return base.frozen; }, set frozen(v) { base.frozen = v; },
+    get loading() { return base.loading; }, set loading(v) { base.loading = v; },
+    get lateCreations() { return base.lateCreations; }, set lateCreations(v) { base.lateCreations = v; },
+    get pipelineCount() { return base.pipelineCount; }, set pipelineCount(v) { base.pipelineCount = v; },
+  };
+}
+
+/**
+ * ForwardPipelines.alt over `extensions`: for a frame set with any of their bits, `fp` with a cache and a group-0 layout
+ * of its own; everything else (the tables by frame set, the loaders' text edits) is read through from `fp`.
+ */
+function alternative(extensions: readonly FrameExtension[]): (fp: ForwardPipelines, frame: number) => ForwardPipelines {
+  const made = new WeakMap<ForwardPipelines, Map<number, ForwardPipelines>>();
+  return (fp, frame) => {
+    const active = extensions.filter((extension) => (frame & extension.bit) !== 0);
+    if (active.length === 0) return fp;
+    let sets = made.get(fp);
+    if (sets === undefined) made.set(fp, sets = new Map());
+    const mask = active.reduce((bits, extension) => bits | extension.bit, 0);
+    let wrapped = sets.get(mask);
+    if (wrapped !== undefined) return wrapped;
+    const cache = ownCache(fp.cache, editingDevice(fp.cache.device, active));
+    const frameLayout = bindGroupLayout(cache, `forward.frame.${active.map((extension) => extension.name).join('.')}`, [
+      ...layoutEntries(FRAME_GROUP), ...active.flatMap((extension) => extension.bindings),
+    ]);
+    const layout = pipelineLayout(cache, 'forward', [frameLayout, fp.materialLayout, fp.drawLayout]);
+    wrapped = Object.create(fp, {
+      alt: { value: undefined },
+      cache: { value: cache },
+      frameLayout: { value: frameLayout },
+      layout: { value: layout },
+      // The morph layouts are `fp`'s to make; this set's pipeline layout over them is its own.
+      morphDrawLayout: { get: () => ensureMorphLayouts(fp) },
+      morphLayout: { get: () => pipelineLayout(cache, 'forward.morph', [frameLayout, fp.materialLayout, ensureMorphLayouts(fp)]) },
+    }) as ForwardPipelines;
+    sets.set(mask, wrapped);
+    return wrapped;
+  };
+}
+
+/** The extensions of an engine, by its pipelines, in the order of their bits: the order of their edits. */
+const installed = new WeakMap<ForwardPipelines, FrameExtension[]>();
+/** What each extension of a scene added to its group 0. */
+const added = new WeakMap<RenderScene, Map<number, readonly GPUBindGroupEntry[]>>();
+
+/** The variants a table holds. */
+function variantsOf(fp: ForwardPipelines, frame: number): number[] {
+  const out: number[] = [];
+  pipelinesFor(fp, frame).pages.forEach((page, p) => page.forEach((pipeline, i) => {
+    if (pipeline !== undefined) out.push(p * 256 + i);
+  }));
+  return out;
+}
+
+/** Points everything that draws the scene's forward variants at `frame`'s pipelines and `group`, and records the chunks again. */
+function swap(r: Renderer, scene: RenderScene, frame: number, group: GPUBindGroup): void {
+  const pipelines = pipelinesFor(r.forward, frame);
+  const world = scene.world, statics = scene.edits?.statics;
+  const holders = new Set<object>([scene.dynamicResources, world.resources]);
+  for (const resources of statics?.chunkResources ?? []) if (resources !== undefined) holders.add(resources);
+  // What an edit records its chunks with.
+  if (statics !== undefined) holders.add(statics.world);
+  for (const holder of holders) Object.assign(holder, { pipelines, frameBindGroup: group } satisfies Partial<DrawResources>);
+  // scene.frameBindGroup stays: the pipelines of particles and lines are made for the engine's layout of group 0.
+  Object.assign(scene, { frameSet: frame });
+  const record = (list: DrawList, label: string, resources: DrawResources): GPURenderBundle[] => {
+    const encoder = r.device.createRenderBundleEncoder({ label, colorFormats: [scene.colorFormat], depthStencilFormat: DEPTH_FORMAT, sampleCount: r.forward.sampleCount });
+    encodeDraws(encoder, list, 0, list.count, resources);
+    // A new array: occlusion culling records its own draws again when it sees one (occlusion.ts).
+    return [encoder.finish({ label })];
+  };
+  for (let c = 0; c < world.chunkCount; c++) {
+    const resources = statics?.chunkResources[c] ?? world.resources;
+    if (world.opaqueBundles[c] !== null) world.opaqueBundles[c] = record(world.casterLists[c], `static.chunk${c}.opaque`, resources);
+    if (world.blendBundles[c] !== null) world.blendBundles[c] = record(world.blendLists[c], `static.chunk${c}.blend`, resources);
+  }
+}
+
+/**
+ * Moves `scene` to the frame set with `extension`'s bit, its group 0 holding what `entries` gives beside the engine's
+ * entries. A load step: `entries` runs once the pipelines are made. `who` names the caller in a refusal, `adds` what the
+ * extension costs a shader stage.
+ */
+export async function extendFrame(
+  r: Renderer, scene: RenderScene, extension: FrameExtension, entries: () => readonly GPUBindGroupEntry[], who: string, adds: string,
+): Promise<void> {
+  // An upscaler compiles the scene's variants again with a mip bias and records its bundles; recording them here would
+  // drop that. It composes the other way round.
+  if ((r.post.taa as { views?: unknown } | null | undefined)?.views !== undefined) {
+    fail(`${who}: an upscaler is attached; call ${who} before createUpscaler`);
+  }
+  let extensions = installed.get(r.forward);
+  if (extensions === undefined) {
+    installed.set(r.forward, extensions = []);
+    r.forward.alt = alternative(extensions);
+  }
+  if (!extensions.some((other) => other.bit === extension.bit)) extensions.push(extension);
+  extensions.sort((a, b) => a.bit - b.bit);
+  // Drawing straight into the canvas may have been prepared, or be preparing, with the pipelines of before.
+  const direct = scene.directStarted || scene.direct !== null ? await import('./direct-pass.ts') : null;
+  let from: number, directly: boolean;
+  // Again where another extension moved the scene while these compiled: the set must hold both.
+  do {
+    from = scene.frameSet;
+    const frame = from | extension.bit, first = r.cache.checks.length;
+    directly = false;
+    beginLoad(r.cache);
+    try {
+      const variants = variantsOf(r.forward, from);
+      const jobs: Promise<unknown>[] = [ensureForwardVariants(r.forward, variants, frame)];
+      const compiled = direct !== null && scene.directVariants !== null ? direct.compileDirect(r.forward, scene.directVariants, frame) : null;
+      if (compiled !== null) { jobs.push(compiled); directly = true; }
+      jobs.push(...r.cache.checks.splice(first));
+      await Promise.all(jobs);
+    } catch (error) {
+      fail(`${who}: the pipelines could not be made (it adds ${adds} to the forward shader): ${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      endLoad(r.cache);
+    }
+    if (scene.mem.released || r.mem.released) fail(`${who}: the scene was destroyed while it loaded`);
+  } while (scene.frameSet !== from);
+  let mine = added.get(scene);
+  if (mine === undefined) added.set(scene, mine = new Map());
+  mine.set(extension.bit, entries());
+  const frame = from | extension.bit;
+  const group = r.device.createBindGroup({
+    label: 'frame.extended', layout: r.forward.alt!(r.forward, frame).frameLayout,
+    entries: [...scene.frameEntries, ...[...mine.values()].flat()],
+  });
+  swap(r, scene, frame, group);
+  if (direct !== null) scene.direct = directly ? direct.directScene(r, scene) : null;
+}

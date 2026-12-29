@@ -151,6 +151,8 @@ export interface ForwardPipelines {
   irradianceText?: (text: string, frame: number) => string;
   directText?: (text: string, name: string) => string;
   volumeText?: typeof import('../../shaders/volume-glass.wgsl.ts');
+  /** Set by frame-extension.ts: the pipelines to compile a frame set with, for the sets an optional entry adds. */
+  alt?: (fp: ForwardPipelines, frame: number) => ForwardPipelines;
   readonly frameLayout: GPUBindGroupLayout;
   readonly materialLayout: GPUBindGroupLayout;
   readonly drawLayout: GPUBindGroupLayout;
@@ -316,6 +318,7 @@ function compileVariant(fp: ForwardPipelines, variant: number, frame: number): P
 
 /** Compiles the variants in `variants` that frame set `frame` does not have yet (load time). */
 export async function ensureForwardVariants(fp: ForwardPipelines, variants: Iterable<number>, frame = 0): Promise<void> {
+  fp = fp.alt?.(fp, frame) ?? fp;
   const pipelines = pipelinesFor(fp, frame);
   const todo: number[] = [];
   for (const v of variants) if (pipelines.get(v) === undefined) todo.push(v);

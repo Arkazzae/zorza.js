@@ -518,6 +518,8 @@ export interface RenderScene {
   /** What asks this scene's frames to split the main pass (forward-pass.ts; test switches for now). */
   readonly split: SplitRequest;
   readonly frameBindGroup: GPUBindGroup;
+  /** What group 0 was made from, for a pass that draws with one of its own that holds more (zorzajs/decals). */
+  readonly frameEntries: readonly GPUBindGroupEntry[];
   readonly dynamicResources: DrawResources;
   joints: Float32Array;
   jointBuffer: GPUBuffer;
@@ -964,23 +966,21 @@ async function buildRenderScene(
   // Static skinned meshes draw in bind pose from a separate, never-reallocated identity block.
   const staticJoints = createBufferWithData(device, mem, 'joints.static', joints.subarray(0, IDENTITY_JOINTS * JOINT_FLOATS), GPUBufferUsage.STORAGE);
 
-  const frameBindGroup = device.createBindGroup({
-    label: 'frame', layout: r.forward.frameLayout,
-    entries: [
-      { binding: 0, resource: { buffer: r.frame.buffer } },
-      { binding: 1, resource: { buffer: lights.buffer } },
-      { binding: 2, resource: shadows.atlasView },
-      { binding: 3, resource: r.res.shadowSampler },
-      { binding: 4, resource: environment.specular },
-      { binding: 5, resource: r.res.envSampler },
-      { binding: 6, resource: lightmaps.createView({ dimension: '2d-array' }) },
-      { binding: 7, resource: { buffer: irradianceGrid?.buffer ?? r.res.emptyProbes } },
-      { binding: 8, resource: { buffer: clusters.gridBuffer } },
-      { binding: 9, resource: { buffer: clusters.listBuffer } },
-      { binding: 10, resource: ambientCube.view },
-      { binding: 11, resource: environment.brdf },
-    ],
-  });
+  const frameEntries: GPUBindGroupEntry[] = [
+    { binding: 0, resource: { buffer: r.frame.buffer } },
+    { binding: 1, resource: { buffer: lights.buffer } },
+    { binding: 2, resource: shadows.atlasView },
+    { binding: 3, resource: r.res.shadowSampler },
+    { binding: 4, resource: environment.specular },
+    { binding: 5, resource: r.res.envSampler },
+    { binding: 6, resource: lightmaps.createView({ dimension: '2d-array' }) },
+    { binding: 7, resource: { buffer: irradianceGrid?.buffer ?? r.res.emptyProbes } },
+    { binding: 8, resource: { buffer: clusters.gridBuffer } },
+    { binding: 9, resource: { buffer: clusters.listBuffer } },
+    { binding: 10, resource: ambientCube.view },
+    { binding: 11, resource: environment.brdf },
+  ];
+  const frameBindGroup = device.createBindGroup({ label: 'frame', layout: r.forward.frameLayout, entries: frameEntries });
 
   const world = buildStaticWorld({
     device, mem, forward: r.forward, pipelines: scenePipelines, colorFormat, arena, materials, frameBindGroup, jointBuffer: staticJoints,
@@ -1053,7 +1053,7 @@ async function buildRenderScene(
     nearOrder: new Int32Array(world.chunkCount), nearCount: 0, chunkMark: new Uint32Array(world.chunkCount), chunkMarkValue: 0, chunkSortShifts: 0,
     vis: { visible: new Int32Array(world.chunkCount), visibleCount: 0, blend: new Int32Array(world.chunkCount), blendCount: 0 },
     blendDistance: new Float32Array(world.chunkCount),
-    dynamic, lights, shadows, clusters, split: createSplitRequest(), frameBindGroup,
+    dynamic, lights, shadows, clusters, split: createSplitRequest(), frameBindGroup, frameEntries,
     hasBlendedGlass: !glassFallback && materials.alphaOf.some((a, i) => a === ALPHA_BLEND && readers[i] === 1),
     roughGlass,
     dynamicResources: dynamicResources(scenePipelines),

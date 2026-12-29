@@ -563,6 +563,7 @@ export const LAZY: readonly LazyModule[] = [
   { path: 'src/render/pass-times-state.ts', why: 'the live times of zorzajs/pass-times' },
   { path: 'src/render/pass-times-webgpu.ts', why: 'pass timestamps on WebGPU (zorzajs/pass-times)' },
   { path: 'src/render/gl/pass-times.ts', why: 'pass timer queries on WebGL 2 (zorzajs/pass-times)' },
+  { path: 'src/render/frame-extension.ts', why: 'group 0 of an optional entry\'s own (frame sets it adds)' },
   { path: 'src/occlusion/index.ts', why: 'the optional entry zorzajs/occlusion; the engine never loads it' },
   { path: 'src/render/occlusion-stats.ts', why: 'the options and figures of zorzajs/occlusion' },
   { path: 'src/render/occlusion.ts', why: 'hierarchical depth occlusion on WebGPU (zorzajs/occlusion)' },
