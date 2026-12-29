@@ -138,6 +138,26 @@ function update(dt: number): void {
 
 If the character walks through the back of a wall, check the order of its vertices. For example, swap the last two indices of each triangle to make the wall face the room. For a wall between two rooms, use a closed mesh with outward normals.
 
+### Follow the character with the camera
+
+A follow camera takes a pose of seven numbers: a position, then a quaternion. Write the character's position into the first three after it moves.
+
+```ts
+import { createFollowCamera, updateFollowCamera } from 'zorzajs';
+import { cameraObstruction } from 'zorzajs/physics';
+
+const rig = createFollowCamera({ anchor: [0, 0.5, 0], offset: [0, 2, 5] });
+const pose = new Float64Array([0, 0, 0, 0, 0, 0, 1]);
+const blocked = cameraObstruction(world, { filter: { excludeBody: hero.body } });
+
+function follow(dt: number): void {
+  hero.position.toArray(pose);
+  updateFollowCamera(rig, camera, pose, dt, blocked);
+}
+```
+
+Call `follow(dt)` after `update(dt)` in your frame. The camera looks 0.5 m above the capsule centre, and its arm shortens where a wall is in the way. The quaternion turns the camera only with `turnWithTarget: true`: write the character's heading there.
+
 ## Draw the colliders
 
 `debugDraw` writes line segments for the shapes, contacts and joints.

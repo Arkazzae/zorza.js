@@ -62,6 +62,16 @@ Use `statics` for the floor. Without `position` it sits at the origin. Lowering 
 
 With CSS dimensions and no `width` or `height` attributes, the engine follows the canvas size. Use [manual sizing](../reference/api/engine.md) for a canvas without layout. Continue to [Your first game](first-game.md) for controls and physics or [2D](../guides/2d.md) for sprites.
 
+Move the camera with `lookAt`: first the eye, then the point it looks at.
+
+```ts
+import { lookAt } from 'zorzajs';
+
+lookAt(camera, 0, 6, 8, 0, 0, 0);
+```
+
+`camera.position` and `camera.target` are plain `Float32Array`s, unlike the `position` of an object. `camera.position.set(x, y, z)` does not move the camera: it throws a `RangeError` or writes nothing.
+
 The setup runs inside `main()`: in a Vite build, an entry that awaits at its top level splits the start into many more files. The snippets in the guides await at the top level only to stay short.
 
 ## 2. Run the viewer from a clone

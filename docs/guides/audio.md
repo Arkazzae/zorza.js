@@ -110,6 +110,33 @@ audio.setReverb('hall');
 
 A bus name that does not exist throws an `EngineError` that lists the names that do. `setHostVolume(v)` is a second volume from 0 to 1, kept apart from the master, for a launcher or platform that sets the volume of your game.
 
+## Make a sound in code
+
+`registerBuffer` names an `AudioBuffer` that your code filled, so a sound needs no file. This footstep is 80 ms of fading noise.
+
+```ts
+import { createAudio } from 'zorzajs/audio';
+
+const audio = createAudio();
+const rate = audio.context.sampleRate;
+const buffer = audio.context.createBuffer(1, Math.round(rate * 0.08), rate);
+const samples = buffer.getChannelData(0);
+for (let i = 0; i < samples.length; i++) {
+  samples[i] = (Math.random() * 2 - 1) * (1 - i / samples.length) ** 3;
+}
+audio.registerBuffer('step', buffer);
+
+addEventListener('keydown', () => { audio.play('step', { volume: 0.4 }); });
+let last = performance.now();
+requestAnimationFrame(function frame(now) {
+  audio.update((now - last) / 1000);
+  last = now;
+  requestAnimationFrame(frame);
+});
+```
+
+The sound is ready at once. Press a key to hear it. The first press also unlocks the audio, so its own sound may be lost. Register the sound with `{ whenLocked: 'queue' }` to hear that one too.
+
 ## Place a loop in the world
 
 A sound with `spatial` set comes from a point in the world. Each frame, set where the listener is and where the sound is.

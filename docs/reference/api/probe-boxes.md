@@ -43,11 +43,53 @@ The value takes the place of an [irradiance grid](gi.md#rendering-the-grid), so 
 
 Probes, lobes, offsets and moments are in the box's own axes. To bake a turned room, give the [producer](gi.md) the room's geometry and lights turned back by the box's rotation.
 
+## Bake a box
+
+`irradiance` comes from the [diffuse light producer](../../guides/global-illumination.md). Give its grid the bounds of the box and as many probes as the box has.
+
+```ts
+import { createEngine, geometry } from 'zorzajs';
+import { createDiffuseGi } from 'zorzajs/gi';
+import { probeBoxes } from 'zorzajs/probe-boxes';
+
+const canvas = document.querySelector('canvas')!;
+const engine = await createEngine(canvas);
+const floor = geometry.box(8, 0.2, 8);
+const lamp = { kind: 'point', position: [0, 2.5, 0], intensity: 20, range: 10 } as const;
+
+const gi = createDiffuseGi({
+  bounds: { min: [-4.2, -0.2, -4.2], max: [4.2, 3.2, 4.2] },
+  size: [7, 3, 7],
+  raysPerProbe: 64,
+  maxRayDistance: 12,
+  meshes: [{ ...floor, position: [0, -0.1, 0], albedo: [0.8, 0.1, 0.1] }],
+  lights: [lamp],
+});
+const { irradiance } = gi.bake();
+
+const rooms = probeBoxes({ maxBoxes: 4, maxProbes: 1024, boxes: [
+  { id: 'room', position: [0, 1.5, 0], size: [8.4, 3.4, 8.4], probes: [7, 3, 7], fade: 0.1, irradiance },
+] });
+const scene = await engine.createScene({
+  materials: { red: { color: [0.8, 0.1, 0.1] }, white: { color: '#cccccc' } },
+  meshes: { floor: { ...floor, material: 'red' }, ball: { ...geometry.sphere({ radius: 0.6 }), material: 'white' } },
+  statics: [{ mesh: 'floor', position: [0, -0.1, 0] }, { mesh: 'ball', position: [0, 0.6, 0] }],
+  lights: [lamp],
+}, { irradianceGrid: rooms });
+
+const camera = engine.createCamera({ position: [4, 3, 5], target: [0, 0.5, 0] });
+engine.start(scene, camera);
+```
+
+The red floor tints the underside of the ball. For a turned box, give the producer the room's geometry and lights turned back by the box's rotation.
+
 ## Which box lights a point
 
 The smallest box around the point takes its weight. The next smallest takes that part of what is left, and so on. Outside every box the surface keeps its ambient light.
 
 A box's weight rises from 0 at its faces to its full value `fade` inward. Rooms that meet at a doorway must overlap there by their fade width, the larger of the two. Then their weights add to 1 across the join. In the shared stretch the smaller box has the larger part: two thirds at its middle. Boxes that only touch both weigh 0 on the shared face, and a dark line, or the ambient light, shows there.
+
+A surface that lies on a face takes nothing from the box, since the weight there is 0. Make the box at least `fade` larger than the room on every side. A small `fade`, such as 0.1 m, is enough for a room of its own.
 
 ## Changes
 
