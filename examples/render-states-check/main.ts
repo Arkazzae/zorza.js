@@ -6,6 +6,7 @@
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type Engine, type MaterialDesc, type SceneContent, type SceneOptions } from '../../src/engine.ts';
 import { lookAt } from '../../src/scene-contract/camera.ts';
+import { ambientOcclusion } from '../../src/screen-effects/index.ts';
 import { check, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
 
 const W = 320, H = 240;
@@ -139,6 +140,12 @@ async function main(): Promise<void> {
   const faded: number[] = [];
   for (const alpha of [0.25, 1]) faded.push(share(await take(hashed(alpha), fade)));
   check('with a fading cutoff the smaller share remains', Math.abs(faded[0] - 0.25) < 0.02 && faded[1] > 0.3 && faded[1] < 0.7, { faded: String(faded) });
+
+  // With a screen effect, opaque and mask pipelines write extra targets (WebGPU only).
+  if (BACKEND === 'webgpu') {
+    const lit = share(await take(hashed(0.25), { screen: ambientOcclusion({ radius: 0.6 }) }));
+    check('beside ambient occlusion the hash cuts the same', Math.abs(lit - 0.25) < 0.02, { share: lit });
+  }
 
   check('no late compiles or GPU errors', shots.every(s => s.late === 0 && s.errors === 0), { errors: shots.map(s => s.errors).join(''), late: shots.map(s => s.late).join('') });
   let refusal = '';
