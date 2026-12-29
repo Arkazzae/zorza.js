@@ -1,10 +1,11 @@
 // The static shadow cache on both backends: two engines draw the same scene through the same steps, one with the cache
 // off, and every picture is compared byte for byte. Movers alone, a moved light, static casters added and removed by
 // edits, a shadow slot handed to another light, a camera that scrolls the cascades, and statics a vertex hook moves
-// with time.
+// with time. Those steps force the cache on; a last run leaves it to its cost rule, which a heavy edit switches on and
+// the removal switches off.
 //   node tools/build.ts && node tools/shot.ts --page examples/shadow-cache-check/index.html [--url-params backend=webgl2]
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
-import { box } from '../../src/asset/primitives.ts';
+import { box, sphere } from '../../src/asset/primitives.ts';
 import { lookAt } from '../../src/scene-contract/camera.ts';
 import { createEngine, type Engine, type Scene, type SceneContent, type SceneOptions } from '../../src/engine.ts';
 import { moveShadow } from '../../src/scene/shadow-slots.ts';
@@ -22,7 +23,11 @@ const SWAY = {
 
 function content(sway: boolean): SceneContent {
   return {
-    meshes: [geometry('floor', box(24, 0.2, 18)), geometry('post', box(0.4, 1.6, 0.4)), geometry('crate', box(0.8, 0.8, 0.8))],
+    meshes: [
+      geometry('floor', box(24, 0.2, 18)), geometry('post', box(0.4, 1.6, 0.4)), geometry('crate', box(0.8, 0.8, 0.8)),
+      // About 40,000 triangles.
+      geometry('ball', sphere(0.3, 200, 100)),
+    ],
     materials: [
       { name: 'm', color: [0.8, 0.8, 0.8], roughness: 1 }, { name: 'sway', color: [0.8, 0.5, 0.3], roughness: 1, ...(sway ? { hook: 'sway' } : {}) },
     ],
@@ -39,7 +44,7 @@ function content(sway: boolean): SceneContent {
   };
 }
 
-async function run(sway: boolean): Promise<void> {
+async function run(sway: boolean, rule = false): Promise<void> {
   const side = async (cached: boolean) => {
     const canvas = document.createElement('canvas');
     canvas.width = W; canvas.height = H;
@@ -51,11 +56,11 @@ async function run(sway: boolean): Promise<void> {
     const options: SceneOptions = { ambient: { intensity: 0.05 }, editable: true, ...(sway ? { hooks: [SWAY] } : {}) };
     const scene: Scene = await engine.createScene(content(sway), options);
     scene.envIntensity = 0;
-    const shadows = scene.internal.shadows as unknown as { cacheEnabled: boolean; cache?: { on: boolean; texture: unknown; held: Uint8Array } };
+    const shadows = scene.internal.shadows as unknown as { cacheEnabled: boolean; cache?: { on: boolean; force: boolean; texture: unknown; held: Uint8Array; use: Uint8Array } };
     if (!cached) {
       if (shadows.cache !== undefined) shadows.cache.on = false;
       else shadows.cacheEnabled = false;
-    }
+    } else if (shadows.cache !== undefined) shadows.cache.force = !rule;
     let now = 0, errors = 0;
     return {
       engine, scene, camera, shadows, mover: null as ReturnType<Scene['add']> | null,
@@ -70,7 +75,7 @@ async function run(sway: boolean): Promise<void> {
   };
   const on = await side(true), off = await side(false), sides = [on, off];
   type Side = typeof on;
-  const label = (name: string) => (sway ? `statics moved by time: ${name}` : name);
+  const label = (name: string) => (rule ? `by the cost rule: ${name}` : sway ? `statics moved by time: ${name}` : name);
   let step = 0, last = on.draw();
   off.draw();
   /** `frames` pictures of both sides after `change`, each pair compared; `moves`: the mover steps before every frame. */
@@ -97,20 +102,41 @@ async function run(sway: boolean): Promise<void> {
   };
   const pending = new Map<Side, Promise<unknown>>();
 
+  if (rule) {
+    const uses = () => (backend === 'webgl2' ? { texture: on.shadows.cache!.texture !== null, use: on.shadows.cache!.use.join('') } : null);
+    const passes = () => backend !== 'webgl2' || on.shadows.cache!.use.includes(1);
+    compare('a light scene stays without the cache', s => { s.mover = s.scene.add('crate'); });
+    check(label('and has no second array'), backend !== 'webgl2' || (!passes() && on.shadows.cache!.texture === null), { ...uses(), bytes: on.engine.stats.shadowBytes });
+    await edit(s => {
+      const e = s.scene.edit();
+      e.addStatics(Array.from({ length: 120 }, (_, i) => ({ mesh: 3, materials: [0], position: [-5 + (i % 20) * 0.5, 0.3, -1.5 + Math.floor(i / 20) * 0.6], group: 2 })));
+      pending.set(s, e.commit());
+    });
+    compare('heavy still casters added by an edit');
+    check(label('the edit switches views on'), passes(), { ...uses(), bytes: on.engine.stats.shadowBytes });
+    await edit(s => {
+      const e = s.scene.edit();
+      e.removeStatics(2);
+      pending.set(s, e.commit());
+    });
+    compare('and removed again');
+    check(label('the removal switches them off'), backend !== 'webgl2' || !passes(), { ...uses() });
+    for (const s of sides) s.close();
+    return;
+  }
   compare('the same without a mover', () => {}, false);
   compare('a mover over still casters', s => { s.mover = s.scene.add('crate'); });
   compare('the mover at rest', () => {}, false);
   compare('a moved light', s => { s.scene.lights.spot.position.set(1, 5, 2.5); });
-  let added = -1;
   await edit(s => {
     const e = s.scene.edit();
-    added = (e.addStatics([{ mesh: 1, materials: [0], position: [-2, 0.8, 0] }, { mesh: 1, materials: [1], position: [2, 0.8, 0] }]));
+    e.addStatics([{ mesh: 1, materials: [0], position: [-2, 0.8, 0], group: 1 }, { mesh: 1, materials: [1], position: [2, 0.8, 0], group: 1 }]);
     pending.set(s, e.commit());
   });
   compare('static casters added by an edit');
   await edit(s => {
     const e = s.scene.edit();
-    e.removeStatics(added);
+    e.removeStatics(1);
     pending.set(s, e.commit());
   });
   compare('static casters removed by an edit');
@@ -122,7 +148,7 @@ async function run(sway: boolean): Promise<void> {
   if (backend === 'webgl2') {
     const cache = on.shadows.cache!;
     check(label('the cache was made and holds views, and only where it is on'), cache.texture !== null && cache.held.some(h => h !== 0) && off.shadows.cache!.texture === null,
-      { held: cache.held.join(''), bytes: on.engine.stats.shadowBytes, without: off.engine.stats.shadowBytes, added });
+      { held: cache.held.join(''), bytes: on.engine.stats.shadowBytes, without: off.engine.stats.shadowBytes });
   }
   for (const s of sides) s.close();
 }
@@ -130,6 +156,7 @@ async function run(sway: boolean): Promise<void> {
 async function main(): Promise<void> {
   await run(false);
   await run(true);
+  await run(false, true);
   harness.stats.measured = checks.map(c => [c.name, c.measured]);
   finishChecks();
   const tick = (): void => { harness.frame++; requestAnimationFrame(tick); };

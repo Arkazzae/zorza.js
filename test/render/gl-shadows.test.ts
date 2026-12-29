@@ -6,6 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
+import { sphere } from '../../src/asset/primitives.ts';
 import { createEngine, type Engine, type Scene, type SceneContent } from '../../src/engine.ts';
 import { lookAt } from '../../src/scene-contract/camera.ts';
 import { F_SHADOW_ATLAS, F_SHADOW_MATRICES, F_SHADOW_PARAMS, F_SHADOW_RECTS, FrameStruct } from '../../src/render/material-layout.ts';
@@ -240,6 +241,8 @@ async function withMover() {
   };
   frame();
   const still = engine.stats.shadowBytes;
+  // The content is far below the cost rule.
+  sh.cache!.force = true;
   const mover = scene.add('crate');
   mover.position.set(2, 0.5, 2.6);
   frame();
@@ -321,7 +324,53 @@ async function withRefusal() {
   const sh = glScene(scene).shadows, camera = engine.createCamera();
   lookAt(camera, 0, 6, 10, 0, 0, 0);
   engine.frame(scene, camera, 16);
+  sh.cache!.force = true;
   scene.add('crate').position.set(2, 0.5, 2.6);
   engine.frame(scene, camera, 32);
   return { fake, engine, scene, sh, camera };
 }
+
+test('webgl2 shadow cache: a view uses it only while its still casters cost more than the copy, decided again by an edit', async () => {
+  const { fake, engine } = await start();
+  const c = content();
+  // 80,000 triangles a ball, against some 580,000 for a tile of the high tier's side.
+  const ball = sphere(0.3, 200, 201);
+  const meshes = [...c.meshes, buildMesh({ name: 'ball', positions: ball.positions, indices: ball.indices })];
+  const scene = await engine.createScene({ ...c, meshes }, { dynamicCapacity: 4, editable: true });
+  const sh = glScene(scene).shadows, camera = engine.createCamera();
+  lookAt(camera, 0, 6, 10, 0, 0, 0);
+  let now = 0, x = 0;
+  const mover = scene.add('crate');
+  const move = (): void => {
+    mover.position.set((x += 0.05), 0.5, 2);
+    fake.calls.length = 0;
+    engine.frame(scene, camera, (now += 16));
+  };
+  const commit = async (edit: ReturnType<typeof scene.edit>): Promise<void> => {
+    const done = edit.commit();
+    let settled = false;
+    void done.then(() => { settled = true; });
+    for (let f = 0; f < 200 && !settled; f++) { move(); await new Promise(resolve => setTimeout(resolve, 0)); }
+    await done;
+    move();
+    move();
+  };
+  move();
+  move();
+  const bytes = engine.stats.shadowBytes;
+  assert.equal(sh.cache!.texture, null, 'no view passes, no second atlas');
+  assert.deepEqual(depthCopies(fake), []);
+  const heavy = scene.edit();
+  heavy.addStatics(Array.from({ length: 40 }, (_, i) => ({ mesh: 2, position: [(i % 8) * 0.4 - 1.5, 0.5, Math.floor(i / 8) * 0.4], group: 2 })));
+  await commit(heavy);
+  assert.ok(sh.cache!.use.includes(1));
+  assert.equal(engine.stats.shadowBytes, 2 * bytes);
+  assert.ok(depthCopies(fake).length > 0);
+  const light = scene.edit();
+  light.removeStatics(2);
+  await commit(light);
+  assert.ok(!sh.cache!.use.includes(1), sh.cache!.use.join(''));
+  assert.deepEqual(depthCopies(fake), []);
+  engine.destroy();
+  assert.equal(fake.live.size, 0);
+});

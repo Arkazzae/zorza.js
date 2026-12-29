@@ -779,6 +779,8 @@ export function publishGlEdit(scene: GlRenderScene, prepared: GlPreparedEdit, pl
   // Casters drawn from vertices, materials or textures that changed: every shadow view draws its casters again.
   if (plan.updateMeshes.length > 0 || (meshes !== null && meshes.replaced.length > 0)
     || prepared.textures.length > 0 || prepared.regroups.length > 0 || m !== null) scene.shadows.staticValid.fill(0);
+  // Casters came, went or changed: each shadow view asks again whether its static cache pays (shadow-cache.ts).
+  if (prepared.statics.length > 0 || plan.removeStatics.length > 0 || plan.updateMeshes.length > 0 || meshes !== null || m !== null) scene.shadows.cache?.decided.fill(-1);
   // The statics: removed ones despawned, added ones spawned, each a dynamic instance as the build's are.
   for (const i of plan.removeStatics) {
     const h = edits.staticHandles.get(i);
