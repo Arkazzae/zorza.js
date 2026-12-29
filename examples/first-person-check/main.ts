@@ -1,8 +1,13 @@
 // zorzajs/first-person on a GPU: a weapon through a wall is drawn whole, its depth is the true distance, with the
 // camera's own angle of view it is byte for byte the weapon drawn as a world object (lamps, a shadowed sun, occlusion
 // culling), clustered and flat light walks draw one picture, motion blur shows that its motion vectors follow it on the
-// screen (also nearer than the world's near plane and while zooming), a glass part draws, and a cutoff fade leaves it. Both backends.
-import { createEngine, lookAt, type Camera, type Engine, type Scene, type SceneOptions, type Tier } from '../../src/index.ts';
+// screen (also nearer than the world's near plane and while zooming), a glass part draws, and a cutoff fade leaves it.
+// Skinned and morphing weapons, area and projector lights, a mirror view beside it, a resize mid-run and, on WebGPU,
+// temporal upscaling. Both backends.
+import { createEngine, lookAt, type Camera, type Engine, type MaterialDesc, type MeshDesc, type Scene, type SceneContent, type SceneOptions, type Tier } from '../../src/index.ts';
+import { areaLight, projectorLight } from '../../src/lights/index.ts';
+import { reflectCamera } from '../../src/materials/reflection.ts';
+import { createUpscaler, type Upscaler } from '../../src/render/upscale.ts';
 import { createFirstPersonLayer, type FirstPersonLayer } from '../../src/first-person/index.ts';
 import { createOcclusionCulling } from '../../src/occlusion/index.ts';
 import { ambientOcclusion, motionBlur, screenReflections } from '../../src/screen-effects/index.ts';
@@ -23,24 +28,55 @@ const mesh = (name: string, w: number, h: number, d: number) => {
   return buildMesh({ name, positions: shape.positions, indices: shape.indices, normals: shape.normals, uvs: shape.uvs });
 };
 
+/** A skinned copy of a box, every vertex on joint 0. */
+const skinned = (name: string, w: number, h: number, d: number): MeshDesc => {
+  const shape = box(w, h, d), count = shape.positions.length / 3;
+  return buildMesh({
+    name, positions: shape.positions, indices: shape.indices, normals: shape.normals, uvs: shape.uvs,
+    joints: new Array<number>(count * 4).fill(0), weights: Array.from({ length: count * 4 }, (_, i) => (i % 4 === 0 ? 1 : 0)),
+  });
+};
+
+/** The weapon's box with one morph target that raises its top face by `lift` metres. */
+const morphing = (name: string, lift: number): MeshDesc => {
+  const plain = mesh(name, 0.04, 0.04, 0.2), shape = box(0.04, 0.04, 0.2), count = shape.positions.length / 3;
+  const deltas = new Int16Array(count * 4);
+  for (let i = 0; i < count; i++) if (shape.positions[i * 3 + 1] > 0) deltas[i * 4 + 1] = 32767;
+  return {
+    ...plain, morph: { targetCount: 1, attributes: 1, deltas: new Uint8Array(deltas.buffer), scales: [lift, 0, 0], weights: [0] },
+    boundsMin: [-0.02, -0.02, -0.1], boundsMax: [0.02, 0.02 + lift, 0.1],
+  };
+};
+
+/** What a rig's content and engine take besides the plain ones. */
+interface More {
+  meshes?: MeshDesc[];
+  materials?: MaterialDesc[];
+  textures?: SceneContent['textures'];
+  lights?: NonNullable<SceneContent['lights']>;
+  msaa?: 1;
+}
+
 // Materials: the wall, the unlit weapon, the lit floor and weapon, glass, a floor that reflects.
 const WALL = 0, RED = 1, LIT = 2, GLASS = 3, GLOSS = 4;
 
 interface Rig { engine: Engine; scene: Scene; camera: Camera; canvas: HTMLCanvasElement; shot(): Uint8ClampedArray; close(): void }
 
-async function open(statics: { mesh: number; position: Vec; material?: number }[], options: SceneOptions = {}, tier: Tier = 'medium', lamps = 0, taa = false): Promise<Rig> {
+async function open(statics: { mesh: number; position: Vec; material?: number }[], options: SceneOptions = {}, tier: Tier = 'medium', lamps = 0, taa = false, more: More = {}): Promise<Rig> {
   const canvas = document.createElement('canvas');
   canvas.width = W;
   canvas.height = H;
   document.body.append(canvas);
-  const engine = await createEngine(canvas, { tier, backend, fixedDt: 1 / 60 });
+  const engine = await createEngine(canvas, { tier, backend, fixedDt: 1 / 60, msaa: more.msaa });
   Object.assign(engine.post, { toneMapper: 'none', dither: 0, sharpen: 0, renderScale: 1, bloom: 0, dynamicResolution: false, autoExposure: false, depthOfField: false, taa });
   const scene = await engine.createScene({
-    meshes: [mesh('wall', 2, 2, 0.02), mesh('floor', 8, 0.1, 8), mesh('post', 0.2, 1.4, 0.2), mesh('gun', 0.04, 0.04, 0.2), mesh('small', 0.02, 0.01, 0.01)],
+    textures: more.textures,
+    meshes: [mesh('wall', 2, 2, 0.02), mesh('floor', 8, 0.1, 8), mesh('post', 0.2, 1.4, 0.2), mesh('gun', 0.04, 0.04, 0.2), mesh('small', 0.02, 0.01, 0.01), ...more.meshes ?? []],
     materials: [
       { color: [0, 1, 0], unlit: true }, { color: [1, 0, 0], unlit: true }, { color: [0.8, 0.8, 0.8], roughness: 0.4 },
       { color: [0.8, 0.9, 1], roughness: 0.3, glass: { transmission: 1 } },
       { color: [0.9, 0.9, 0.9], roughness: 0.05, metallic: 1 },
+      ...more.materials ?? [],
     ],
     statics: statics.map((s) => ({ ...s, materials: [s.material ?? (s.mesh === 0 ? WALL : LIT)] })),
     lights: [
@@ -49,6 +85,7 @@ async function open(statics: { mesh: number; position: Vec; material?: number }[
         kind: 'point' as const, position: [(i % 20) * 0.3 - 2.85, -0.1 + (i % 3) * 0.15, -0.2 - Math.floor(i / 20) * 0.35] as Vec,
         color: [i % 3 === 0 ? 1 : 0.2, i % 3 === 1 ? 1 : 0.2, i % 3 === 2 ? 1 : 0.2] as Vec, intensity: 0.02, range: 0.6,
       })),
+      ...more.lights ?? [],
     ],
   }, { dynamicCapacity: 8, ...options });
   scene.clearColor.fill(0);
@@ -158,10 +195,12 @@ async function likeTheWorld(culling: boolean): Promise<void> {
 }
 
 /** The pixels motion blur changes after eight frames of `step`, against the same frames with the shutter shut. */
-async function blurred(step: (i: number, rig: Rig, object: ReturnType<typeof gun>, layer: FirstPersonLayer) => void, tier: Tier = 'medium'): Promise<{ pixels: number; lit: number; errors: number }> {
-  const rig = await open([], { screen: motionBlur({ shutter: 1 }) }, tier, 0, true);
+async function blurred(step: (i: number, rig: Rig, object: ReturnType<typeof gun>, layer: FirstPersonLayer) => void, tier: Tier = 'medium', upscale = false): Promise<{ pixels: number; lit: number; errors: number }> {
+  const rig = await open([], { screen: motionBlur({ shutter: 1 }) }, tier, 0, true, upscale ? { msaa: 1 } : {});
   const object = gun(rig, RED, [0, -0.01, -0.07], 'small');
+  const upscaler = upscale ? await upscaledBy(rig) : null;
   const layer = await layerOf(rig);
+  if (upscaler !== null) await settle(rig, upscaler);
   const run = (shutter: number): Uint8ClampedArray => {
     rig.scene.screen!.pass('motionBlur').params.shutter = shutter;
     let image!: Uint8ClampedArray;
@@ -354,6 +393,245 @@ async function screenSpace(): Promise<void> {
     { compared, differing, effect, errors });
 }
 
+/** The upscaler at two thirds of the canvas on each side, made before the layer. */
+async function upscaledBy(rig: Rig): Promise<Upscaler> {
+  const upscaler = await createUpscaler(rig.scene);
+  rig.engine.post.renderScale = 2 / 3;
+  return upscaler;
+}
+
+/** Frames until the upscaler's targets have arrived and its history holds a few. */
+async function settle(rig: Rig, upscaler: Upscaler): Promise<void> {
+  for (let i = 0; i < 120 && !(upscaler.active && i >= 16); i++) {
+    rig.shot();
+    await new Promise(requestAnimationFrame);
+  }
+  if (!upscaler.active) throw new Error(`the upscaler did not start: ${upscaler.reason}`);
+}
+
+const reds = (image: Uint8ClampedArray): number => {
+  let n = 0;
+  for (let i = 0; i < image.length; i += 4) if (image[i] > 128 && image[i + 1] < 100) n++;
+  return n;
+};
+
+/** Temporal upscaling at 0.67: the weapon is drawn whole through the wall, and its motion vectors follow it. */
+async function upscaled(): Promise<void> {
+  // The same green behind the weapon either way, so that its antialiased edge counts alike: a wall behind it, or one before.
+  const draw = async (wallAt: number, layered: boolean): Promise<{ red: number; errors: number }> => {
+    const rig = await open([{ mesh: 0, position: [0, 0, wallAt] }], {}, 'medium', 0, false, { msaa: 1 });
+    gun(rig, RED, [0.1, -0.06, -0.55]);
+    const upscaler = await upscaledBy(rig);
+    if (layered) await layerOf(rig, FOV);
+    await settle(rig, upscaler);
+    const red = reds(rig.shot()), errors = rig.engine.stats.gpuErrors;
+    rig.close();
+    return { red, errors };
+  };
+  const world = await draw(-0.8, false), hidden = await draw(-0.4, false), layer = await draw(-0.4, true);
+  const errors = world.errors + hidden.errors + layer.errors;
+  check('upscaled: the weapon does not sink into the wall',
+    hidden.red === 0 && world.red > 100 && Math.abs(layer.red - world.red) <= world.red * 0.06 && errors === 0,
+    { inTheOpen: world.red, throughTheWallAsWorld: hidden.red, throughTheWallAsLayer: layer.red, errors });
+  const held = await blurred((i, rig, object) => {
+    const x = (i - 7) * 0.006;
+    lookAt(rig.camera, x, 0, 0, x, 0, -1);
+    object.position.set(x, -0.01, -0.07);
+  }, 'medium', true);
+  const moving = await blurred((i, _rig, object) => object.position.set((i - 7) * 0.006, -0.01, -0.07), 'medium', true);
+  check('upscaled: a weapon held still is not blurred and a moving one is', held.lit > 300 && held.pixels < moving.pixels / 4 && moving.pixels > 200 && held.errors + moving.errors === 0,
+    { lit: held.lit, held: held.pixels, moving: moving.pixels, errors: held.errors + moving.errors });
+}
+
+type Pose = 'skinned' | 'morphing';
+
+/** The weapon of `pose` in the rig, bent by one joint or by its morph target; `pose` returns a write of a new pose. */
+function posedGun(rig: Rig, pose: Pose, position: Vec, layered: boolean): (amount: number) => void {
+  const visibility = layered ? 2 : 1;
+  if (pose === 'morphing') {
+    const weights = [1];
+    const object = rig.scene.add(5, { visibility, materials: [LIT], morphWeights: weights });
+    object.position.set(...position);
+    return (amount) => object.setMorphWeights([amount]);
+  }
+  const joint = rig.scene.allocateJoints(1);
+  const bend = (amount: number): void => {
+    const c = Math.cos(0.7), s = Math.sin(0.7);
+    rig.scene.joints.set([c, -s, 0, (amount - 1) * 0.3, s, c, 0, 0, 0, 0, 1, 0], joint * 12);
+    rig.scene.markJoints(joint, 1);
+  };
+  bend(1);
+  rig.scene.add(5, { visibility, materials: [LIT], jointOffset: joint }).position.set(...position);
+  return bend;
+}
+
+/** Skinned and morphing weapons: at the camera's angle the world object's picture, in the pose and in motion. */
+async function posed(pose: Pose): Promise<void> {
+  const meshes = [pose === 'skinned' ? skinned('arm', 0.04, 0.04, 0.2) : morphing('bulb', 0.05)];
+  const still: Uint8ClampedArray[] = [], moving: Uint8ClampedArray[] = [], sharp: Uint8ClampedArray[] = [];
+  let shown = 0, errors = 0;
+  // Posed once, without antialiasing, so that the two pictures are exact; then posed anew each frame, under motion blur.
+  for (const motion of [false, true]) for (const layered of [false, true]) {
+    const rig = await open([{ mesh: 1, position: [0, -0.5, -2] }], motion ? { screen: motionBlur({ shutter: 0 }) } : {}, 'medium', 0, motion, { meshes });
+    const bare = rig.shot();
+    const write = posedGun(rig, pose, [0.1, -0.08, -0.45], layered);
+    if (layered) await layerOf(rig, FOV);
+    if (!motion) {
+      rig.shot();
+      const image = rig.shot();
+      still.push(image);
+      shown = diffImages(bare, image, W, 8).pixels;
+    } else for (const shutter of [0, 1]) {
+      rig.scene.screen!.pass('motionBlur').params.shutter = shutter;
+      let image!: Uint8ClampedArray;
+      rig.engine.cut();
+      for (let i = 0; i < 8; i++) {
+        write(1 - (7 - i) * 0.12);
+        image = rig.shot();
+      }
+      (shutter === 0 ? sharp : moving).push(image);
+    }
+    errors += rig.engine.stats.gpuErrors;
+    rig.close();
+  }
+  const equal = diffImages(still[0], still[1], W, 1), alike = diffImages(moving[0], moving[1], W, 8);
+  const smeared = diffImages(sharp[1], moving[1], W, 8).pixels;
+  check(`a ${pose} weapon at the camera's angle is the world's picture`, equal.pixels === 0 && shown > 100 && errors === 0,
+    { pixels: equal.pixels, maxDiff: equal.maxDiff, at: equal.at, shown, errors });
+  // A change of morph weights has no velocity, in the world either.
+  check(`a ${pose} weapon in motion blurs as the world object does`, alike.pixels < Math.max(12, smeared / 10) && (pose === 'morphing' || smeared > 100) && errors === 0,
+    { differing: alike.pixels, blurred: smeared, at: alike.at, errors });
+}
+
+/** An area light and a projector light light the weapon as they light a world object. */
+async function shaped(): Promise<void> {
+  const picture = { width: 2, height: 2, data: new Uint8Array([255, 40, 40, 255, 40, 255, 40, 255, 40, 40, 255, 255, 255, 255, 255, 255]) };
+  const lamps = {
+    area: areaLight({ position: [0.5, 0.1, -0.2], direction: [-0.6, -0.3, -0.4], width: 0.4, height: 0.2, intensity: 6, range: 4 }),
+    projector: projectorLight(picture, { position: [0.3, 0.5, 0], direction: [-0.18, -0.6, -0.45], outerAngle: 0.5, range: 4, intensity: 6 }),
+  };
+  for (const [name, light] of Object.entries(lamps)) {
+    const draw = async (lit: boolean, layered: boolean): Promise<{ image: Uint8ClampedArray; errors: number }> => {
+      const rig = await open([{ mesh: 1, position: [0, -0.5, -2] }], {}, 'medium', 0, false, lit ? { lights: [light] } : {});
+      gun(rig, LIT, GUN_AT).rotation.set(0.2, 0.3, 0);
+      if (layered) await layerOf(rig, FOV);
+      rig.shot();
+      const image = rig.shot(), errors = rig.engine.stats.gpuErrors;
+      rig.close();
+      return { image, errors };
+    };
+    const world = await draw(true, false), layer = await draw(true, true), without = await draw(false, true);
+    const equal = diffImages(world.image, layer.image, W, 1), lit = diffImages(without.image, layer.image, W, 8).pixels;
+    check(`${name} light: the weapon is lit as a world object`, equal.pixels === 0 && lit > 100 && world.errors + layer.errors + without.errors === 0,
+      { pixels: equal.pixels, maxDiff: equal.maxDiff, at: equal.at, lit });
+  }
+}
+
+/** A mirror view beside the canvas view: the mirror draws the weapon as a world object, the canvas as the layer. */
+async function mirrored(): Promise<void> {
+  const pane = buildMesh({
+    name: 'pane', positions: [-0.3, -0.17, 0, 0.3, -0.17, 0, 0.3, 0.17, 0, -0.3, 0.17, 0], normals: [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1],
+    uvs: [0, 1, 1, 1, 1, 0, 0, 0], indices: [0, 1, 2, 0, 2, 3],
+  });
+  const more: More = {
+    textures: [{ name: 'mirror', usage: 'color', target: { width: 128, height: 72 } }],
+    materials: [{ unlit: true, colorTexture: 0 }],
+    meshes: [pane],
+  };
+  const draw = async (layered: boolean): Promise<{ views: Uint8ClampedArray; frame: Uint8ClampedArray; errors: number }> => {
+    const rig = await open([{ mesh: 0, position: [0, 0, -0.8] }], {}, 'medium', 0, false, more);
+    const monitor = rig.scene.add(5, { materials: [5], visibility: 4 });
+    monitor.position.set(-0.45, 0.2, -0.75);
+    gun(rig, RED, [0.1, -0.06, -0.55]);
+    if (layered) await layerOf(rig);
+    const mirror = rig.engine.createCamera({ fovY: FOV, near: NEAR });
+    reflectCamera(rig.camera, mirror, [1, 0, 0, 0.15]);
+    const list = await rig.engine.prepareViews(rig.scene, [{ camera: mirror, destination: 0, clip: [1, 0, 0, 0.15], mask: 3 }, { camera: rig.camera }]);
+    for (let i = 0; i < 3; i++) {
+      rig.engine.frameViews(rig.scene, list, 16 * i);
+      await new Promise(requestAnimationFrame);
+    }
+    rig.engine.frameViews(rig.scene, list, 48);
+    const views = readCanvas(rig.canvas);
+    rig.shot();
+    const frame = rig.shot(), errors = rig.engine.stats.gpuErrors;
+    list.release();
+    rig.close();
+    return { views, frame, errors };
+  };
+  const world = await draw(false), layer = await draw(true);
+  // The mirror's picture stands on the left of the canvas, the weapon on the right.
+  const left = (image: Uint8ClampedArray): number => {
+    let n = 0;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W / 2; x++) if (image[(y * W + x) * 4] > 200 && image[(y * W + x) * 4 + 1] < 60) n++;
+    return n;
+  };
+  let changed = 0;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W / 2; x++) {
+    const i = (y * W + x) * 4;
+    if ([0, 1, 2].some((c) => Math.abs(world.views[i + c] - layer.views[i + c]) > 1)) changed++;
+  }
+  check('a mirror view shows the weapon as a world object', left(world.views) > 20 && changed === 0 && layer.errors + world.errors === 0,
+    { reflected: left(world.views), changed, errors: layer.errors });
+  const beside = diffImages(layer.frame, layer.views, W, 1).pixels, drawn = diffImages(world.views, layer.views, W, 8).pixels;
+  check('a canvas view beside the mirror draws the layer as Engine.frame does', drawn > 100 && beside === 0 && layer.errors === 0,
+    { differsFromFrame: beside, layered: drawn });
+}
+
+/** The canvas resized while the layer is on: the picture is that of a layer made at the new size. */
+async function resized(upscale: boolean): Promise<void> {
+  const depthHook = { name: 'depth', depth: true, wgsl: 'fn grade(c: ScreenHookIn, hdr: vec3f) -> vec3f { return hdr + vec3f(sceneDepthAt(c.uv)) * 0.2; }' };
+  const W2 = 448, H2 = 252;
+  const draw = async (resize: boolean): Promise<{ image: Uint8ClampedArray; errors: number }> => {
+    const rig = await open([{ mesh: 0, position: [0, 0, -0.4] }, { mesh: 1, position: [0, -0.5, -2] }], upscale ? {} : { screen: depthHook }, 'medium', 0, false, upscale ? { msaa: 1 } : {});
+    gun(rig, LIT, GUN_AT).rotation.set(0.2, 0.3, 0);
+    const upscaler = upscale ? await upscaledBy(rig) : null;
+    if (!resize) rig.engine.resize(W2, H2, 1);
+    await layerOf(rig);
+    for (let i = 0; i < 3; i++) rig.shot();
+    if (upscaler !== null) await settle(rig, upscaler);
+    if (resize) rig.engine.resize(W2, H2, 1);
+    rig.shot();
+    if (upscaler !== null) await settle(rig, upscaler);
+    rig.engine.cut();
+    let image!: Uint8ClampedArray;
+    for (let i = 0; i < (upscale ? 32 : 2); i++) image = rig.shot();
+    const errors = rig.engine.stats.gpuErrors;
+    rig.close();
+    return { image, errors };
+  };
+  const fresh = await draw(false), grown = await draw(true);
+  // An upscaled picture depends on where its jitter sequence stands, so only its larger differences count.
+  const d = diffImages(fresh.image, grown.image, W2, upscale ? 40 : 1);
+  check(`${upscale ? 'upscaled: ' : ''}a resize with the layer on gives the picture of the new size`,
+    fresh.image.length === W2 * H2 * 4 && grown.image.length === fresh.image.length && d.pixels <= (upscale ? 40 : 0) && fresh.errors + grown.errors === 0,
+    { pixels: d.pixels, maxDiff: d.maxDiff, size: grown.image.length / 4, errors: fresh.errors + grown.errors });
+}
+
+/** A medium around the eye dims the world's weapon and not the layer's, with nothing else in view and with smoke. */
+async function media(): Promise<void> {
+  const volume = {
+    size: { width: 2, height: 2, depth: 2 }, position: [0, 0, 0] as Vec, halfSize: [3, 3, 3] as Vec,
+    medium: { scattering: [0.1, 0.1, 0.1] as Vec, extinction: 2 }, density: new Uint8Array(8).fill(200),
+  };
+  const rig = await open([{ mesh: 1, position: [0, -0.5, -2] }], { volumes: [volume] });
+  const at = pixelOf([0.1, -0.06, -0.55], LAYER_FOV), world = pixelOf([0.1, -0.06, -0.55], FOV);
+  gun(rig, RED, [0.1, -0.06, -0.55]);
+  rig.shot();
+  const dimmed = rgb(rig.shot(), world.x, world.y);
+  await layerOf(rig);
+  rig.shot();
+  const alone = rgb(rig.shot(), at.x, at.y);
+  // A glass part far off to the side: a blended or glass item in view must change nothing of the weapon.
+  rig.scene.add('gun', { materials: [GLASS] }).position.set(-0.4, 0.2, -0.8);
+  rig.shot();
+  const beside = rgb(rig.shot(), at.x, at.y);
+  check('a medium does not dim the weapon of the layer, with or without glass in view',
+    dimmed[0] < 240 && alone[0] > 250 && beside[0] > 250 && alone[1] < 5 && beside[1] < 5 && clean(rig),
+    { world: dimmed.join(), alone: alone.join(), withGlass: beside.join(), errors: rig.engine.stats.gpuErrors });
+  rig.close();
+}
+
 async function glass(): Promise<void> {
   const rig = await open([{ mesh: 1, position: [0, -0.5, -2] }, { mesh: 2, position: [0.2, -0.2, -1.2] }]);
   const bare = rig.shot();
@@ -377,6 +655,14 @@ async function main(): Promise<void> {
   await cutoff();
   await decals();
   await boxes();
+  await posed('skinned');
+  await posed('morphing');
+  await shaped();
+  await media();
+  await mirrored();
+  await resized(false);
+  if (backend === 'webgpu') await upscaled();
+  if (backend === 'webgpu') await resized(true);
   if (backend === 'webgpu') await culled();
   if (backend === 'webgpu') await screenSpace();
   harness.stats.backend = backend;
