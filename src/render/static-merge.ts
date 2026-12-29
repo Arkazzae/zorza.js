@@ -24,7 +24,7 @@
 import { bakeFrame, linearTRS } from '../core/math/bake-frame.ts';
 import type { MeshDesc } from '../scene-contract/content-types.ts';
 import type { ResolvedStatic } from './content-defaults.ts';
-import { decodeVertices, encodeVertices, type VertexStreams } from './vertex-layout.ts';
+import { decodeVertices, drain, encodeSteps, type VertexStreams } from './vertex-layout.ts';
 import * as mat34 from '../core/math/mat34.ts';
 import * as aabb from '../core/math/aabb.ts';
 import { DEFAULT_VISIBILITY } from '../scene-contract/views.ts';
@@ -138,6 +138,11 @@ export function staysInstanced(
 }
 
 export function mergeStatics(input: MergeInput): MergeResult {
+  return drain(mergeSteps(input));
+}
+
+/** mergeStatics in steps, a static or a run of vertices each, for a scene edit, which frames run between. */
+export function* mergeSteps(input: MergeInput): Generator<void, MergeResult> {
   const { meshes, statics } = input;
   let uses: ArrayLike<number>;
   if (input.uses !== undefined) uses = input.uses;
@@ -150,6 +155,7 @@ export function mergeStatics(input: MergeInput): MergeResult {
   const maxVertices = input.maxVertices ?? MERGE_MAX_VERTICES;
   const groups = new Map<string, { chunk: number; material: number; tint: readonly number[]; atlas: number; lightMask: number; colors: boolean; units: Unit[] }>();
   for (let si = 0; si < statics.length; si++) {
+    yield;
     const s = statics[si];
     const m = meshes[s.mesh];
     const materialOf = (k: number): number => s.materials?.[k] ?? m.submeshes[k].material;
@@ -205,44 +211,13 @@ export function mergeStatics(input: MergeInput): MergeResult {
     let vo = 0, io = 0;
     const sources: number[] = [];
     for (const u of g.units) {
-      const s = statics[u.stat];
-      const d = decode(u.mesh);
+      yield;
       sources.push(u.stat);
-      const [px, py, pz] = [s.position[0], s.position[1], s.position[2]];
-      const [qx, qy, qz, qw] = [s.rotation[0], s.rotation[1], s.rotation[2], s.rotation[3]];
-      const axes = staticAxes(s.scale);
-      const lm = s.lightmap;
-      const rot = (x: number, y: number, z: number, o: Float32Array, at: number): void => {
-        const tx = 2 * (qy * z - qz * y), ty = 2 * (qz * x - qx * z), tz = 2 * (qx * y - qy * x);
-        o[at] = x + qw * tx + (qy * tz - qz * ty);
-        o[at + 1] = y + qw * ty + (qz * tx - qx * tz);
-        o[at + 2] = z + qw * tz + (qx * ty - qy * tx);
-      };
-      if (axes !== null) {
-        bakeStretched(u, d, out, vo, axes, lm, rot, px, py, pz, qx, qy, qz, qw);
-        for (let k = 0; k < u.local.length; k++) indices[io + k] = u.local[k] + vo;
-        vo += u.verts.length;
-        io += u.local.length;
-        continue;
-      }
-      const sc = staticUniform(s.scale);
-      for (let k = 0; k < u.verts.length; k++) {
-        const v = u.verts[k], w = vo + k;
-        rot(d.positions[v * 3] * sc, d.positions[v * 3 + 1] * sc, d.positions[v * 3 + 2] * sc, out.positions, w * 3);
-        out.positions[w * 3] += px; out.positions[w * 3 + 1] += py; out.positions[w * 3 + 2] += pz;
-        rot(d.normals[v * 3], d.normals[v * 3 + 1], d.normals[v * 3 + 2], out.normals, w * 3);
-        rot(d.tangents[v * 4], d.tangents[v * 4 + 1], d.tangents[v * 4 + 2], out.tangents, w * 4);
-        out.tangents[w * 4 + 3] = d.tangents[v * 4 + 3];
-        out.uv0[w * 2] = d.uv0[v * 2]; out.uv0[w * 2 + 1] = d.uv0[v * 2 + 1];
-        const u1 = d.uv1![v * 2], v1 = d.uv1![v * 2 + 1];
-        out.uv1![w * 2] = lm ? u1 * lm.scale[0] + lm.offset[0] : u1;
-        out.uv1![w * 2 + 1] = lm ? v1 * lm.scale[1] + lm.offset[1] : v1;
-      }
-      for (let k = 0; k < u.local.length; k++) indices[io + k] = u.local[k] + vo;
+      bakeUnit(u, statics[u.stat], decode(u.mesh), out, indices, vo, io);
       vo += u.verts.length;
       io += u.local.length;
     }
-    const enc = encodeVertices('static', out);
+    const enc = yield* encodeSteps('static', out);
     outMeshes.push({
       name: `merged.${outMeshes.length}.m${g.material}`,
       layout: 'static', vertexCount: vcount, vertices: enc.bytes,
@@ -256,6 +231,42 @@ export function mergeStatics(input: MergeInput): MergeResult {
     merged.push({ mesh: outMeshes.length - 1, chunk: g.chunk, material: g.material, tint: g.tint, atlas: g.atlas, lightMask: g.lightMask, sources });
   }
   return { instanced, meshes: outMeshes, merged };
+}
+
+/**
+ * One unit of a merged mesh: its vertices in world space into out at vertex vo, its indices at io. A plain function, so
+ * that the loops run as fast as outside the generator that calls it.
+ */
+function bakeUnit(u: Unit, s: ResolvedStatic, d: VertexStreams, out: VertexStreams, indices: Uint16Array | Uint32Array, vo: number, io: number): void {
+  const [px, py, pz] = [s.position[0], s.position[1], s.position[2]];
+  const [qx, qy, qz, qw] = [s.rotation[0], s.rotation[1], s.rotation[2], s.rotation[3]];
+  const axes = staticAxes(s.scale);
+  const lm = s.lightmap;
+  const rot = (x: number, y: number, z: number, o: Float32Array, at: number): void => {
+    const tx = 2 * (qy * z - qz * y), ty = 2 * (qz * x - qx * z), tz = 2 * (qx * y - qy * x);
+    o[at] = x + qw * tx + (qy * tz - qz * ty);
+    o[at + 1] = y + qw * ty + (qz * tx - qx * tz);
+    o[at + 2] = z + qw * tz + (qx * ty - qy * tx);
+  };
+  if (axes !== null) {
+    bakeStretched(u, d, out, vo, axes, lm, rot, px, py, pz, qx, qy, qz, qw);
+    for (let k = 0; k < u.local.length; k++) indices[io + k] = u.local[k] + vo;
+    return;
+  }
+  const sc = staticUniform(s.scale);
+  for (let k = 0; k < u.verts.length; k++) {
+    const v = u.verts[k], w = vo + k;
+    rot(d.positions[v * 3] * sc, d.positions[v * 3 + 1] * sc, d.positions[v * 3 + 2] * sc, out.positions, w * 3);
+    out.positions[w * 3] += px; out.positions[w * 3 + 1] += py; out.positions[w * 3 + 2] += pz;
+    rot(d.normals[v * 3], d.normals[v * 3 + 1], d.normals[v * 3 + 2], out.normals, w * 3);
+    rot(d.tangents[v * 4], d.tangents[v * 4 + 1], d.tangents[v * 4 + 2], out.tangents, w * 4);
+    out.tangents[w * 4 + 3] = d.tangents[v * 4 + 3];
+    out.uv0[w * 2] = d.uv0[v * 2]; out.uv0[w * 2 + 1] = d.uv0[v * 2 + 1];
+    const u1 = d.uv1![v * 2], v1 = d.uv1![v * 2 + 1];
+    out.uv1![w * 2] = lm ? u1 * lm.scale[0] + lm.offset[0] : u1;
+    out.uv1![w * 2 + 1] = lm ? v1 * lm.scale[1] + lm.offset[1] : v1;
+  }
+  for (let k = 0; k < u.local.length; k++) indices[io + k] = u.local[k] + vo;
 }
 
 /**
@@ -362,11 +373,16 @@ export function staticCell(
  * dynamic set instead (staticReadsTargets): they get no chunk and are neither merged nor instanced here, and the
  * others are planned exactly as without them, merging counting only their own placements.
  */
-export function planStatics(
+export function planStatics(...args: Parameters<typeof planSteps>): StaticPlan {
+  return drain(planSteps(...args));
+}
+
+/** planStatics in the steps of its merge (mergeSteps). */
+export function* planSteps(
   meshes: readonly MeshDesc[], statics: readonly ResolvedStatic[], chunkSize: number, merge: boolean,
   mergeableMaterial: (material: number) => boolean, readsTargets: ((material: number) => boolean) | null = null,
   noCastMaterial: ((material: number) => boolean) | null = null, uses: ArrayLike<number> | null = null,
-): StaticPlan {
+): Generator<void, StaticPlan> {
   const chunkOfStatic = new Int32Array(statics.length);
   const cells = new Map<string, number>();
   const casts: number[] = [];
@@ -393,7 +409,7 @@ export function planStatics(
   const own = kept === null ? statics : kept.map(i => statics[i]);
   const back = (j: number): number => (kept === null ? j : kept[j]);
   const result = merge
-    ? mergeStatics({ meshes, statics: own, mergeableMaterial, chunkOf: j => chunkOfStatic[back(j)], ...(uses !== null ? { uses } : {}) })
+    ? yield* mergeSteps({ meshes, statics: own, mergeableMaterial, chunkOf: j => chunkOfStatic[back(j)], ...(uses !== null ? { uses } : {}) })
     : { instanced: own.map((_, j) => j), meshes: [], merged: [] };
   const instanced = kept === null ? result.instanced : result.instanced.map(back);
   const merged = kept === null ? result.merged : result.merged.map(m => ({ ...m, sources: m.sources.map(back) }));

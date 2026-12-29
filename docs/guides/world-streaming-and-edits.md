@@ -39,6 +39,18 @@ When two groups share an asset, such as a common texture, call `edit.claim(group
 
 A dynamic instance spawned from an asset keeps that asset from being freed until you call `handle.remove()`. A released index is never reused, so a stale index cannot point to a new asset.
 
+### When to add statics with `merge: false`
+
+On WebGPU an edit merges the statics whose mesh is placed once, chunk by chunk and material by material. A chunk then draws in few calls. The merged mesh is a second copy: the mesh you added stays in the GPU buffers, beside the copy the chunk draws.
+
+Pass `merge: false` for data that is merged already, such as one mesh for each zone and material that your own tool baked. Merging it again saves few draw calls and can almost double the buffers: one game measured 329 MB against 174 MB. The edit also skips the merge work, so it publishes sooner.
+
+```ts
+edit.addStatics([{ mesh: zone, position: [0, 0, 0], merge: false }]);
+```
+
+Keep the default for many small meshes placed once, such as props. There the draw calls saved are worth more than the memory. WebGL 2 draws the statics of an edit as instances, so the option changes nothing there.
+
 ### Updating meshes and textures in place
 
 A mutable mesh can have its vertices updated in place. Build it with `mutable: true` and place it with `merge: false`. Give every build of it the same `ranges`, a box in metres that holds every position the mesh may reach:

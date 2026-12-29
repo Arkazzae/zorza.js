@@ -10,6 +10,7 @@ import type { MeshDesc, StaticInstanceDesc } from '../../src/scene-contract/cont
 import type { RenderScene } from '../../src/render/renderer.ts';
 import { createEditSlicer } from '../../src/render/edit-slice.ts';
 import { poolBytes } from '../../src/render/arena-pages.ts';
+import { encodeSteps, encodeVertices } from '../../src/render/vertex-layout.ts';
 import { installFakeWebGpu } from './fakes.ts';
 
 test('the slicer: a slice ends once it has run its budget, the task yields, and the next unit starts a new one', async () => {
@@ -189,6 +190,53 @@ test('webgpu: an edit of statics over 100 chunks prepares in slices of its budge
   assert.ok(sliced.frames > whole.frames, `frames drawn while it prepared: ${sliced.frames} against ${whole.frames}`);
   assert.deepEqual(sliced.cells, whole.cells, 'the same chunks, draws and triangles');
   assert.ok(sliced.cells.size >= 100, `chunks drawing: ${sliced.cells.size}`);
+});
+
+test('webgpu: the merge of one chunk is cut between its statics, and no frame draws part of it', async () => {
+  const run = async (budgetMs: number) => {
+    const fake = installFakeWebGpu();
+    try {
+      const engine = await createEngine(fake.canvas, { tier: 'high' });
+      const scene: Scene = await engine.createScene({ meshes: MESHES, materials: MATERIALS, statics: [{ mesh: 0 }] }, { editable: true });
+      const camera = engine.createCamera(), before = [...byCell(scene.internal)];
+      const edit = scene.edit();
+      const first = edit.addMeshes(OWN_MESHES.slice(0, 40));
+      edit.addStatics(Array.from({ length: 40 }, (_, k) => ({ mesh: first + k, position: [1 + k * 0.2, 0, 1] })));
+      let published = false;
+      const done = edit.commit({ budgetMs });
+      void done.then(() => { published = true; });
+      const seen = new Set<string>();
+      for (let t = 16; !published && t < 16000; t += 16) {
+        await new Promise((r) => setImmediate(r));
+        engine.frame(scene, camera, t);
+        seen.add(JSON.stringify([...byCell(scene.internal)]));
+      }
+      const report = await done, cells = [...byCell(scene.internal)];
+      // Every frame drew the chunk as it was or as the edit leaves it, never a part of the merge.
+      for (const s of seen) assert.ok(s === JSON.stringify(before) || s === JSON.stringify(cells), s);
+      assert.equal(engine.stats.lateCompiles, 0);
+      engine.destroy();
+      assert.deepEqual(fake.misuse, []);
+      return { report, cells };
+    } finally {
+      fake.restore();
+    }
+  };
+  const whole = await run(1e6), sliced = await run(1e-3);
+  assert.equal(whole.report.slices, 1);
+  // Two steps a static at least: its turn in the grouping and in the merged mesh.
+  assert.ok(sliced.report.slices > 80, `slices: ${sliced.report.slices}`);
+  assert.deepEqual(sliced.cells, whole.cells);
+});
+
+test('the stepped vertex encoding gives the bytes and boxes of the one-pass one', () => {
+  const n = 5000, f = (per: number) => Float32Array.from({ length: n * per }, (_, i) => Math.sin(i * 12.9898) * 3);
+  const streams = { count: n, positions: f(3), normals: f(3), tangents: f(4), uv0: f(2), uv1: f(2) };
+  const steps = encodeSteps('static', streams);
+  let count = 0, step = steps.next();
+  for (; !step.done; step = steps.next()) count++;
+  assert.ok(count >= 3, `steps: ${count}`);
+  assert.deepEqual(step.value, encodeVertices('static', streams));
 });
 
 test('webgpu: the report times the prepare from the end of its loading, so a slow texture upload is no slice', async () => {
