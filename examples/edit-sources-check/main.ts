@@ -3,7 +3,8 @@
 // cube into the target; the main camera sees the three panels. Built at createScene against added by one edit, without
 // and with temporal resolve in the main view: the pictures must agree, and nothing may compile inside a frame.
 // A temporal view's edges follow the jitter's phase, so the built scene first draws as many frames as the edited one
-// spent publishing, and both pictures are read at one phase.
+// spent publishing, and both pictures are read at one phase. The typed layer also comes from SceneOptions.hookShared,
+// for a material that gives no hookTextures, built and added.
 //   node tools/build.ts && node tools/shot.ts --page examples/edit-sources-check/index.html [--url-params backend=webgl2]
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { box } from '../../src/asset/primitives.ts';
@@ -53,7 +54,8 @@ async function main(): Promise<void> {
   let now = 0, errors = 0;
   const g = box(1, 0.6, 0.4);
 
-  const shot = async (edited: boolean, temporal: boolean, lead = 0): Promise<{ pixels: Uint8ClampedArray; lead: number }> => {
+  const shot = async (edited: boolean, temporal: boolean, lead = 0, shared = false): Promise<{ pixels: Uint8ClampedArray; lead: number }> => {
+    const described = shared ? PANELS.map((m) => (m.name === 'typed' ? { name: m.name, hook: m.hook } : m)) : PANELS;
     const panels = () => [{ mesh: 1, position: [0, 0, 0] as [number, number, number], visibility: MAIN },
       { mesh: 2, position: [0, 0, 0] as [number, number, number], visibility: MAIN }, { mesh: 3, position: [0, 0, 0] as [number, number, number], visibility: MAIN }];
     const content = {
@@ -61,19 +63,19 @@ async function main(): Promise<void> {
         panel('middle', 0, edited ? 0 : 2), panel('right', 2.1, edited ? 0 : 3)],
       textures: [{ name: 'map', usage: 'emissive', target: { width: 128, height: 128 } },
         texelTexture({ name: 'wear', dimension: '2d-array', width: 2, height: 2, depth: 2, data: texels })],
-      materials: [{ name: 'cube', color: [0, 0, 0], emissive: [0.9, 0.7, 0.2], roughness: 1 }, ...(edited ? [] : PANELS)],
+      materials: [{ name: 'cube', color: [0, 0, 0], emissive: [0.9, 0.7, 0.2], roughness: 1 }, ...(edited ? [] : described)],
       // The cube stands where only the map camera looks.
       statics: [{ mesh: 0, position: [0, 0, 10] as [number, number, number], visibility: MAP }, ...(edited ? [] : panels())],
       lights: [],
     } as unknown as SceneContent;
-    const scene = await engine.createScene(content, { hooks: HOOKS, editable: true, mergeStatics: false });
+    const scene = await engine.createScene(content, { hooks: HOOKS, editable: true, mergeStatics: false, ...(shared ? { hookShared: { textures: { wear: 1 } } } : {}) });
     const views = await engine.prepareViews(scene, [{ camera: map, destination: 0, mask: MAP }, { camera, mask: MAIN, ...(temporal ? { temporalScale: 1 } : {}) }]);
     let frames = 0;
     const draw = (): void => { engine.frameViews(scene, views, now += 1000 / 60); errors += engine.stats.gpuErrors; frames++; };
     draw();
     if (edited) {
       const edit = scene.edit();
-      const first = edit.addMaterials(PANELS);
+      const first = edit.addMaterials(described);
       // The panels' meshes name material 0, which draws nothing the eye tells from the background here.
       edit.addStatics(panels().map((p, i) => ({ ...p, materials: [first + i] })));
       const done = edit.commit();
@@ -104,6 +106,11 @@ async function main(): Promise<void> {
     check(`${label}the target is shown and sampled`, screen[0] > 80 && mirrored[0] > 80, { screen: screen.join(), mirrored: mirrored.join() });
     const d = diffImages(added, built, W, 3);
     check(`${label}added by an edit as built`, d.pixels === 0, { pixels: d.pixels, max: d.maxDiff, at: d.at });
+    if (temporal) continue;
+    for (const byEdit of [false, true]) {
+      const s = diffImages((await shot(byEdit, false, 0, true)).pixels, built, W, 3);
+      check(`the shared layer ${byEdit ? 'added by an edit' : 'at createScene'} as a material's own`, s.pixels === 0, { pixels: s.pixels, max: s.maxDiff });
+    }
   }
   check('no GPU errors', errors === 0, { errors });
   check('nothing compiled inside a frame', engine.stats.lateCompiles === 0, { lateCompiles: engine.stats.lateCompiles });

@@ -440,7 +440,8 @@ function openEdit(ed: EditorState): SceneEdit {
       r.ops.push({ op: 'writeTexture', write: captureTextureWrite(l, index, region, data, layout, ctx) });
     },
     addMaterials(descs, options) {
-      const l = staging(r, 'addMaterials'), given = listOf(descs, 'addMaterials'), list = ed.checks?.drawn?.(given) ?? given, owners = ownersOf(options, 'addMaterials'), first = ed.next.material;
+      const l = staging(r, 'addMaterials'), given = listOf(descs, 'addMaterials').map((d) => ed.checks?.share?.(d) ?? d);
+      const list = ed.checks?.drawn?.(given) ?? given, owners = ownersOf(options, 'addMaterials'), first = ed.next.material;
       addMaterials(l, first, list, owners, ctx);
       list.forEach((m, k) => { if (given[k].secondaryUv?.length && !m.secondaryUv?.length) r.lost.add(first + k); });
       r.ops.push({ op: 'addMaterials', first, descs: list, owners });

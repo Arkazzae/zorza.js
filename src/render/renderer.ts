@@ -448,6 +448,12 @@ export interface SceneOptions {
    * beside the others. Needs `lines`.
    */
   lineHooks?: readonly string[];
+  /**
+   * Textures every hook of the scene shares, by the name its `textures` declares: every material naming a hook with
+   * that name, an edit's too, samples this texture of the content (its index in `textures`), and may not give its own
+   * in hookTextures.
+   */
+  hookShared?: { textures?: Readonly<Record<string, number>> };
 }
 
 /**

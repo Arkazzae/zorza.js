@@ -265,6 +265,11 @@ export interface HookDef {
    * statics draw from the dynamic set.
    */
   readonly sceneDepth?: { readonly name: string; readonly group: readonly BindingDef[]; check(where: string, m: MaterialDesc): void };
+  /**
+   * The textures of `textures` that every material naming it takes from the scene (SceneOptions.hookShared), by name:
+   * a scene's own copy of the record carries them, never the registry's.
+   */
+  readonly sharedTextures?: Readonly<Record<string, number>>;
   /** It declares `fn light`: both light loops of its materials call it (hookForwardWgsl). */
   readonly light: boolean;
   /** Its surface function writes SurfaceHookIn.ambient or .reflection (hooks.ts surfaceOutputs). Absent otherwise. */

@@ -36,6 +36,7 @@
 // stand-in there. `compat`, required, is 'omit' or the name of a material hook (rung 1) that stands in
 // for the definition where it cannot run; it is checked at registration.
 
+import { shareHooks } from './hook-streams.ts';
 import { editText } from '../../shaders/edit-text.ts';
 import { HookShadowViewStruct, REGION_HOOK } from './material-layout.ts';
 import { fail } from '../core/assert.ts';
@@ -309,7 +310,7 @@ export async function registerShaders(reg: HookRegistry, device: GPUDevice, desc
  * that name later. `checkOpen` fails for an engine destroyed while they compiled, which then registers nothing.
  */
 export async function openSceneHooks(
-  reg: HookRegistry, device: GPUDevice, opts: { readonly hooks?: readonly HookDesc[]; readonly shaders?: unknown }, content: ResolvedContent, fog: FogSpace | null,
+  reg: HookRegistry, device: GPUDevice, opts: { readonly hooks?: readonly HookDesc[]; readonly shaders?: unknown; readonly hookShared?: unknown }, content: ResolvedContent, fog: FogSpace | null,
   checkOpen: () => void,
 ): Promise<{ readonly hooks: ReadonlyMap<string, HookDef>; readonly content: ResolvedContent }> {
   const descs = opts.hooks ?? [], names = new Set(HOOK_ENGINE_NAMES);
@@ -318,7 +319,7 @@ export async function openSceneHooks(
   await Promise.all(checked.filter((d) => !reg.byName.has(d.name)).map((d) => checkHookCompiles(device, d)));
   checkOpen();
   const hooks = registerCheckedHooks(reg, checked), shaders = await registerShaders(reg, device, opts.shaders, shaderEngineNames());
-  return { hooks: new Map([...hooks, ...shaders].map((h) => [h.name, h])), content: withShaderMaterials(content, shaders, fog) };
+  return shareHooks(new Map([...hooks, ...shaders].map((h) => [h.name, h])), withShaderMaterials(content, shaders, fog), opts.hookShared);
 }
 
 // ---------------------------------------------------------------------------

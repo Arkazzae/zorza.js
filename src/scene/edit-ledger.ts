@@ -119,6 +119,8 @@ export interface EditDescChecks {
   ): void;
   mesh?(desc: MeshDesc, index: number, materialCount: number): void;
   texture?(desc: TextureDesc, index: number): void;
+  /** The description with what the scene adds to it (SceneOptions.hookShared), before anything reads it. */
+  share?(desc: MaterialDesc): MaterialDesc;
   /** `textureAt`: the live texture at an index, for what a slot's texture has to be. */
   material?(desc: MaterialDesc, index: number, textureCount: number, textureAt: (t: number) => TextureDesc | undefined): void;
   static?(desc: EditStaticDesc, index: number, meshCount: number, materialCount: number): void;
