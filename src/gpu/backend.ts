@@ -80,6 +80,7 @@ export function checkBackendPreference(value: unknown, what: string): BackendPre
 export async function openBackend<M extends GlStart>(
   canvas: HTMLCanvasElement | OffscreenCanvas, what: string, loadGl: () => Promise<M>, options: OpenBackendOptions = {},
 ): Promise<OpenedBackend<M>> {
+  if (!canvas?.getContext) fail(`${what}: expected a canvas`);
   const preference = checkBackendPreference(options.backend, what);
   const skipped: BackendFailure[] = [];
   if (preference !== 'webgl2') {

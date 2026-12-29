@@ -7,6 +7,9 @@
 // material early (coat.ts, lobes.ts, gl/unit-fit.ts) and a scene edit's checks (edit-checks.ts) import it.
 
 import { fail } from '../core/assert.ts';
+// development only {
+import { checkNames } from '../core/check-names.ts';
+// } development only
 import { compose as composeUv, invert as invertUv, isIdentity as isIdentityUv, tangentFrame } from '../core/math/uv-affine.ts';
 import type { BindingDef } from './bindings.ts';
 import type { MaterialClearcoat, MaterialDesc, MaterialGlass, MaterialSpecular } from '../scene-contract/content-types.ts';
@@ -66,43 +69,12 @@ const GLASS_FIELDS = {
   transmission: 1, thickness: 1, refractionEdgeFade: 1, dispersion: 1, attenuationDistance: 1, attenuationColor: 1, transmissionTexture: 1,
   thicknessTexture: 1, transmissionUv: 1, thicknessUv: 1, thicknessScale: 1,
 } satisfies Record<keyof MaterialGlass, 1>;
-/** The names of 0.7, by what they are now. */
-const RENAMED: Readonly<Record<string, string>> = {
-  baseColorFactor: 'color (and alpha for its fourth number)', emissiveFactor: 'emissive', roughnessFactor: 'roughness', metallicFactor: 'metallic',
-  baseColorTexture: 'colorTexture', baseColorUv: 'colorUv', factor: 'strength', colorFactor: 'color', texture: 'strengthTexture',
-  transmissionFactor: 'transmission', thicknessFactor: 'thickness',
-};
-
-/** Edit distance of two names, letters compared without case. */
-function distance(a: string, b: string): number {
-  a = a.toLowerCase(); b = b.toLowerCase();
-  let row = Array.from({ length: b.length + 1 }, (_, j) => j);
-  for (let i = 1; i <= a.length; i++) {
-    const next = [i];
-    for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-    row = next;
-  }
-  return row[b.length];
-}
-
-/** Refuses a field `object` does not have, naming the material, the field and the closest name it has. */
-function checkFields(object: object, known: Readonly<Record<string, 1>>, where: string, prefix: string): void {
-  for (const key of Object.keys(object)) {
-    if (Object.hasOwn(known, key)) continue;
-    const renamed = RENAMED[key];
-    let closest = '', best = Infinity;
-    for (const name of Object.keys(known)) { const d = distance(key, name); if (d < best) { best = d; closest = name; } }
-    const hint = renamed !== undefined && Object.hasOwn(known, renamed.split(' ')[0]) ? `${prefix}${renamed}` : `${prefix}${closest}`;
-    fail(`${where}: unknown field ${prefix}${key}; did you mean ${hint}?`);
-  }
-}
-
 /** Every field of the material and of its specular, clearcoat and glass objects is one their types have. */
 function checkMaterialFields(m: MaterialDesc, where: string): void {
-  checkFields(m, MATERIAL_FIELDS, where, '');
-  if (m.specular != null && typeof m.specular === 'object') checkFields(m.specular, SPECULAR_FIELDS, where, 'specular.');
-  if (m.clearcoat != null && typeof m.clearcoat === 'object') checkFields(m.clearcoat, CLEARCOAT_FIELDS, where, 'clearcoat.');
-  if (m.glass != null && typeof m.glass === 'object') checkFields(m.glass, GLASS_FIELDS, where, 'glass.');
+  checkNames(m, MATERIAL_FIELDS, where, '');
+  if (m.specular != null && typeof m.specular === 'object') checkNames(m.specular, SPECULAR_FIELDS, where, 'specular.');
+  if (m.clearcoat != null && typeof m.clearcoat === 'object') checkNames(m.clearcoat, CLEARCOAT_FIELDS, where, 'clearcoat.');
+  if (m.glass != null && typeof m.glass === 'object') checkNames(m.glass, GLASS_FIELDS, where, 'glass.');
 }
 // } development only
 

@@ -139,11 +139,14 @@ const gpuLists = (scene: Scene) => {
   };
 };
 
+/** A canvas of its own for each of two engines that draw in turn: the later engine holds a canvas they would share. */
+const ownCanvas = (fake: ReturnType<typeof installFakeWebGpu>): HTMLCanvasElement => ({ ...fake.canvas }) as HTMLCanvasElement;
+
 test('webgpu: with the chunk tree the camera and every shadow view list the chunks they list without, before and after edits', async () => {
   const fake = installFakeWebGpu();
   try {
     const make = async (force: boolean) => {
-      const engine = await createEngine(fake.canvas, { tier: 'high' });
+      const engine = await createEngine(ownCanvas(fake), { tier: 'high' });
       const scene = await withHierarchy(force, () => engine.createScene(content(11, 500), { editable: true, chunkSize: 8 }));
       return { engine, scene, camera: engine.createCamera() };
     };
@@ -191,7 +194,7 @@ test('webgpu: an editable scene that edits take past the count gets the chunk tr
   const fake = installFakeWebGpu(), threshold = CULL_HIERARCHY.chunks;
   try {
     const make = async () => {
-      const engine = await createEngine(fake.canvas, { tier: 'high' });
+      const engine = await createEngine(ownCanvas(fake), { tier: 'high' });
       const scene = await engine.createScene(content(11, 100), { editable: true, chunkSize: 8 });
       return { engine, scene, camera: engine.createCamera(), world: (scene.internal as unknown as RenderScene).world };
     };

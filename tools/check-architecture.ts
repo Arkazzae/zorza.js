@@ -370,6 +370,10 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
     { to: 'src/core', why: 'shared app controls and creation checks' },
     { to: 'src/scene-contract', typeOnly: true, why: 'indexed geometry options' },
     { to: 'src/scene', typeOnly: true, why: 'typed instance handles' },
+    { to: 'src/option-keys.ts', why: 'the option names the app copies, which the engine checks against' },
+  ],
+  'src/option-keys.ts': [
+    { to: 'src/engine.ts', typeOnly: true, back: true, why: 'each list of names is checked against its options type' },
   ],
   'src/engine.ts': [
     { to: 'src/*', why: '§3: engine.ts is the public entry point and runs the modules' },
