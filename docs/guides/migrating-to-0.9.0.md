@@ -12,6 +12,7 @@ Most 0.8.2 projects run without a change. This page lists what a project of 0.8.
 | A separate occlusion map is left out, with a warning | It is [drawn](materials.md#separate-occlusion-maps), also from old packs. If a warning names a UV set the pack lacks, pack the model again. |
 | A material with a hook, glass or shader definition, from a pack that holds a separate occlusion map | It is drawn without the map, as before. The development copy names the material in the console. |
 | The edges of still things flicker in a view with `temporalScale` | They hold still. There is nothing to do. |
+| A wall exactly on the bounds of an [irradiance grid](global-illumination.md) can lose the light it throws back | It keeps it, so such a room can get brighter. |
 | On WebGPU a clear coat over glass with all seven maps is drawn without its normal map, with a warning | It [keeps the map](materials.md) on a device that samples more than 16 textures, as most do. |
 | A model loses sheen, anisotropy, iridescence, diffuse roughness and clips of factors | A model loaded with `loadGlb`, or packed again, [keeps them](../reference/gltf-support.md) and looks closer to its glTF. It can have more clips, so name a clip instead of `clips[0]`. |
 
