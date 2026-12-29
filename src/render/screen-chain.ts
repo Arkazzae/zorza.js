@@ -107,8 +107,8 @@ ${def.wgsl}
 fn fs_output(v: FullscreenOut) -> @location(0) vec4f {
   let hc = screenHookIn(v);
 ${body}  var hdr = ${straight};
-${def.grade ? '  hdr = grade(hc, hdr);\n' : ''}${def.display ? '  hdr = display(hc, hdr);\n' : ''}  return ${
-    pass.writesColor ? `vec4f(hdr${transparent ? ' * c.a' : ''}, c.a)` : 'vec4f(hdr, 1.0)'};
+${def.four ? `  return ${def.display ? 'display' : 'grade'}(hc, ${def.display && def.grade ? 'grade(hc, hdr)' : 'hdr'});` : `${def.grade ? '  hdr = grade(hc, hdr);\n' : ''}${def.display ? '  hdr = display(hc, hdr);\n' : ''}  return ${
+    pass.writesColor ? `vec4f(hdr${transparent ? ' * c.a' : ''}, c.a)` : 'vec4f(hdr, 1.0)'};`}
 }
 `;
 }

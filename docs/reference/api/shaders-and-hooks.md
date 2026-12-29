@@ -298,6 +298,16 @@ In every stage `sceneColorAt` reads the color as the pass finds it, and a hook w
 - The main pass splits to keep it, which glass does already and then shares. Otherwise it costs a copy of the scene color.
 - It needs a tier with exact `opaqueColor` and an HDR target, and a stage before the output pass. Elsewhere `createScene` refuses the pass, or `compat: 'skip'` leaves it out.
 
+**Four values.** From 0.9.0, a pass whose `output.format` is `'rgba8unorm'` or `'rgba16float'` may declare `fn grade` or `fn display` as returning `vec4f`. All four are stored, and a later pass reads them through its input.
+
+```wgsl
+fn grade(c: ScreenHookIn, hdr: vec3f) -> vec4f { return vec4f(light, transparency); }
+```
+
+- A pass without an `output`, or with another format, is refused by name.
+- With both functions, only `display` returns four.
+- The pass's own `'history'` input still reads `.a` as 1 while there is a last frame and 0 while there is none.
+
 **History.** An input `'history'` reads the pass's own output of the last frame. Its alpha is 0 while there is none: on the first frame, after a cut, after a resize, and when the view changes camera or misses a frame. `engine.cut()` cuts the single camera and `list.cut(i)` a camera view. With TAA, frames of a view list drawn between a single camera's own are not missed frames.
 
 **Targets.** Passes whose outputs are not needed at the same time share targets. Each view has its own, counted in `stats.targetBytes`, and `scene.destroy()` releases them.

@@ -71,6 +71,17 @@ test('beforeVolumes is a source no pass writes, refused after the output pass an
   await assert.rejects(plan([{ name: 'beforeVolumes', hook: SAME }], { splits: true }), /or is 'color', 'depth', 'history' or 'beforeVolumes'/);
 });
 
+test('a pass with an output of four channels may return vec4f; any other is refused by name', async () => {
+  const FOUR = { name: 'four', wgsl: 'fn grade(c: ScreenHookIn, hdr: vec3f) -> vec4f { return vec4f(hdr, c.uv.x); }' };
+  for (const format of ['rgba8unorm', 'rgba16float'] as const) {
+    assert.equal((await plan([{ name: 'x', hook: FOUR, output: { format } }])).passes[0].def.four, true);
+  }
+  await assert.rejects(plan([{ name: 'x', hook: FOUR }]), /screen pass x: it returns vec4f, which only a pass with an output stores/);
+  for (const output of [{}, { format: 'r8unorm' as const }]) {
+    await assert.rejects(plan([{ name: 'x', hook: FOUR, output }]), /screen pass x: it returns vec4f, and output.format '(color|r8unorm)' keeps no fourth value/);
+  }
+});
+
 test('every refusal names its pass', async () => {
   const bad: [readonly ScreenPassDesc[], RegExp][] = [
     [[], /empty list/],

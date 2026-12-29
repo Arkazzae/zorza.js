@@ -158,7 +158,7 @@ ${hook.text}
 void main() {
   ScreenHookIn hc = screenHookIn();
 ${read}  vec3 hdr = decodeScene(${straight});
-${def.grade ? `  hdr = ${hook.name('grade')}(hc, hdr);\n` : ''}${def.display ? `  hdr = ${hook.name('display')}(hc, hdr);\n` : ''}  fragColor = ${out};
+${def.four ? `  fragColor = ${hook.name(def.display ? 'display' : 'grade')}(hc, ${def.display && def.grade ? `${hook.name('grade')}(hc, hdr)` : 'hdr'});` : `${def.grade ? `  hdr = ${hook.name('grade')}(hc, hdr);\n` : ''}${def.display ? `  hdr = ${hook.name('display')}(hc, hdr);\n` : ''}  fragColor = ${out};`}
 }
 `;
 }
