@@ -1046,6 +1046,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       if (!skip && fx !== null) fx.draw(emptyVao!, opaqueDepth);
       if (lines !== null) lineDraws += encodeGlTopLines(lines, lineMask, skip);
       if (scene.firstPerson?.draw(layerHost, scene, taaOn || dofOn)) opaqueDepth = null;
+      triangles += scene.firstPerson?.core.triangles ?? 0;
       // Under MSAA the samples resolve first and the volumes composite onto the resolved colour.
       const resolvedFirst = !split && drawVolumes && samples > 1;
       if (resolvedFirst) blitScene(resolveFbo, gl.COLOR_BUFFER_BIT, rw, rh);
