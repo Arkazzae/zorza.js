@@ -1160,7 +1160,7 @@ export class AudioEngine {
   private realise(v: Voice, ch: Channel, now: number): void {
     this.reanchor(v, now);
     v.startOffset = v.anchorPos;
-    this.bindChannel(v, ch, now, now, true);
+    this.bindChannel(v, ch, Math.max(now, v.startTime), now, true);
     this.events.push(EV_REAL, v.handle, v.sound, now);
     this.duckDirty = true;
   }
@@ -1353,14 +1353,16 @@ export class AudioEngine {
   _resume(v: Voice): boolean {
     if (v.state !== V_PAUSED) return false;
     const now = this.now;
+    // A sound paused ahead of its scheduled time keeps that time.
+    const at = Math.max(now, v.startTime);
     v.anchorPos = v.pausedPos;
-    v.anchorTime = now;
-    v.startTime = now;
+    v.anchorTime = at;
+    v.startTime = at;
     setEnd(v);
     v.state = V_VIRTUAL; // positionAt must not report the paused position from here on
     if (v.media) { try { v.media.el.currentTime = v.pausedPos; } catch { /* */ } }
     const ch = this.acquireChannel(v, now, false);
-    if (ch) { v.startOffset = v.anchorPos; this.bindChannel(v, ch, now, now, true); }
+    if (ch) { v.startOffset = v.anchorPos; this.bindChannel(v, ch, at, now, true); }
     else if (!v.virtualize) { v.state = V_PAUSED; return false; }
     this.duckDirty = true;
     this.refreshDucking(now);
@@ -1756,7 +1758,9 @@ export class AudioEngine {
           break;
         case V_VIRTUAL: {
           if (!v.loop && v.buffer && now >= v.endTime) { this.finish(v, EV_ENDED, now); continue; }
-          this.measureAudibility(v, now);
+          // Ahead of its time a sound counts at the level it is to reach: its fade-in has not begun, and waiting for
+          // it to be heard would start the sound late.
+          this.measureAudibility(v, v.startTime > now ? Infinity : now);
           if (v.audibility > threshold * 2 || !v.virtualize) {
             const ch = this.acquireChannel(v, now, true);
             if (ch) { this.realise(v, ch, now); active++; continue; }

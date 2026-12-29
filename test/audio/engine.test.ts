@@ -621,3 +621,55 @@ test('stream seek while paused survives resume and clamps negative positions', (
   assert.ok(sound.resume());
   assert.equal(media.currentTime, 0);
 });
+
+// ---------------------------------------------------------------- a scheduled start without a channel yet
+
+/** The gate and fade gains behind a source, as its channel wired them. */
+function gains(s: MockSource): { gate: MockParam; amp: MockParam } {
+  const gate = [...s.outputs][0] as unknown as { gain: MockParam; outputs: Set<{ gain: MockParam }> };
+  return { gate: gate.gain, amp: [...gate.outputs][0]!.gain };
+}
+
+test('voices: a scheduled loop that waits for a channel still starts at its time, fade-in included', () => {
+  const r = rig({ audio: { maxVoices: 1 } });
+  clip(r, 'a', 4, { loop: true });
+  clip(r, 'b', 4, { loop: true });
+  const first = r.audio.play('a', { priority: 9 });
+  const later = r.audio.play('b', { when: 2, priority: 0, fadeIn: 0.5 });
+  assert.equal(later.state, 'virtual');
+  step(r, 0.1);
+  first.stop();
+  step(r, 0.1); step(r, 0.1);
+  assert.equal(later.state, 'playing', 'the free channel is taken ahead of the time');
+  assert.deepEqual(lastSource(r).started, { when: 2, offset: 0 });
+  const g = gains(lastSource(r));
+  near(g.gate.at(2), 0); near(g.gate.at(2.01), 1);
+  near(g.amp.at(2), 0); near(g.amp.at(2.25), 0.5, 1e-6); near(g.amp.at(2.5), 1);
+});
+
+test('voices: a scheduled loop whose channel is taken before its time starts at its time all the same', () => {
+  const r = rig({ audio: { maxVoices: 1 } });
+  clip(r, 'a', 4, { loop: true });
+  clip(r, 'b', 4, { loop: true });
+  const later = r.audio.play('b', { when: 2, priority: 0 });
+  const first = r.audio.play('a', { priority: 9 });
+  assert.equal(later.state, 'virtual');
+  step(r, 0.1);
+  first.stop();
+  step(r, 0.1); step(r, 0.1);
+  assert.deepEqual(lastSource(r).started, { when: 2, offset: 0 });
+});
+
+test('voices: resume() before the scheduled time keeps that time, after it starts at once', () => {
+  const r = rig();
+  clip(r, 'a', 4, { loop: true });
+  const early = r.audio.play('a', { when: 2 });
+  early.pause();
+  step(r, 0.5);
+  assert.equal(early.resume(), true);
+  assert.deepEqual(lastSource(r).started, { when: 2, offset: 0 });
+  early.pause();
+  step(r, 3);
+  early.resume();
+  assert.deepEqual(lastSource(r).started, { when: 3.5, offset: 0 });
+});
