@@ -141,6 +141,7 @@ Packs the GLB files of `inputs`, in their order, into one pack. It is synchronou
 | `authored` | `boolean` | Preserve the hierarchy, cameras, lights and visibility. Defaults to false. | `--authored` |
 | `extras` | `readonly string[]` | Keys to keep on nodes and the scene. Requires `authored`. | `--extra` per key |
 | `sharedGeometry` | `boolean` | Keep a mesh that several copies show once ([shared geometry](#shared-geometry)). Defaults to false. | `--shared-geometry` |
+| `positionStep` | `number` | Round positions to a grid that meshes share ([the grid](#a-grid-that-meshes-share)). | `--position-step` |
 | `statics` | `(node) => PackStatic \| void` | Make every mesh node a static with its own flags ([statics](#statics-with-their-own-flags)). | |
 | `nodes` | `(string \| number)[]` | Nodes the game addresses at run time, by unique name or glTF node index (`TocModel.nodes`). | `--node` |
 | `attributes` | `string[]` | Application vertex attributes to keep, without their leading `_` (`TocMesh.attributes`). | `--attribute` |
@@ -164,6 +165,28 @@ npx zorzajs pack forest.glb --shared-geometry --out forest.bin
 - A mesh that one copy shows is baked, so a model without copies keeps its bytes.
 - Readers before 0.9.0 ignore the placements and draw one copy. Do not use it for packs those must read.
 - It does not go with `impostor`, and `addMany` refuses such a model.
+
+### A grid that meshes share
+
+From 0.9.0 `positionStep` rounds vertex positions to multiples of a step, in each mesh's own coordinates. Separate meshes then give one point the same float32, so no background shows between them. For meshes made in code, `buildAlignedMesh(input, step)` of `zorzajs/geometry` does the same, and `buildAlignedMeshes` splits a large input as `buildMeshes` does.
+
+```sh
+npx zorzajs pack level.glb --position-step 1/2048 props.glb --out level.bin
+```
+
+- The step is a power of two, in metres; another value is refused. 1/2048 m rounds a corner by 0.25 mm at most.
+- Use it for level geometry. The corners, and the distances between the origins, of meshes that shall meet are multiples of the step.
+- A mesh wider than 65,535 steps (32 m at 1/2048 m) takes the step doubled until it fits, and `--stats` names the step it took. Its points may round apart from a finer neighbour's.
+- Meshes within 32,768 steps of the origin of their frame (16 m at 1/2048 m) decode a shared point from the same bytes, so it is the same float32 on every GPU. Farther out, meshes share a box by tiles of that size.
+- A mesh moved by changing both pairs of boxes keeps its bytes, so this holds for it too. Meshes built each about its own origin do not share them.
+- Other meshes, and placements with different origins, give the same float32 where the GPU rounds its multiply and add separately. One that fuses them differs by at most step / 512 (about 1 µm at 1/2048 m), which can still leave a rare single pixel.
+- A node or a placement that turns or scales a mesh rounds it again. A corner in the middle of a neighbour's edge still leaves a crack.
+- Skinned meshes keep their own box, since a posed surface meets nothing exactly. So do impostor models, whose quad is measured by its box. `buildClusterMesh` has no such option.
+- Static merging keeps the grid, so the draw calls stay as they were. A merged chunk wider than 65,535 steps takes a coarser step, as a mesh does.
+- The mesh gets `positionStep`, a box of 65,535 steps in `aabbMin` and `aabbMax`, and its own box in `boundsMin` and `boundsMax`, which culls it. Code that moves such a mesh moves both pairs; `createScene` refuses bounds outside the wide box, which catches some such mistakes.
+- `updateMesh` keeps the culling box, as it keeps the other boxes. Vertices that leave it are refused: add the mesh with wider `boundsMin` and `boundsMax`, or use `replaceMesh`.
+- `SceneOptions.cutoff` with `fade` measures the wide box in its shader, so these objects do not fade: they go at once at the end of the range.
+- A reader before 0.9.0 opens the pack and culls by the wide box, so it draws more.
 
 ### Statics with their own flags
 
