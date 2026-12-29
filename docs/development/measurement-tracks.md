@@ -157,8 +157,8 @@ node bench/tracks/run.ts --mode timed --track city100k --width 1920 --height 108
 | WebGPU, cutoff | 0.44 | 0.9 | 396,360 |
 | WebGPU, fade | 0.44 | 0.9 | 396,360 |
 | WebGL 2, none | 0.73 | 1.4 | 352,648 |
-| WebGL 2, cutoff | under 0.64, clock not held | 2.7 | 94,372 |
-| WebGL 2, fade | under 0.66, clock not held | 2.7 and 3.4 | 261,804 |
+| WebGL 2, cutoff | under 0.65, clock not held | 2.7 | 94,372 |
+| WebGL 2, fade | under 0.67, clock not held | 2.7 and 3.4 | 261,804 |
 
 WebGPU draws this city's statics by chunk, and no chunk is ever that small, so those rows show only the price of the variant. On WebGL 2 every instance is judged alone. The fade keeps drawing what is inside the band, hence more triangles.
 

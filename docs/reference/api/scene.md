@@ -436,7 +436,7 @@ A set created with `pickable: true` can be picked under a cursor:
 const hit = createPrimitiveHit(); // clear manually with resetPrimitiveHit(hit)
 const view = { x: 0, y: 0, width: canvas.width, height: canvas.height };
 const x = (event.offsetX * canvas.width) / canvas.clientWidth, y = (event.offsetY * canvas.height) / canvas.clientHeight;
-if (scene.pickLines(camera, view, x, y, hit, 2)) select(hit.object, hit.kind, hit.ordinal);
+if (scene.pickLines(camera, view, x, y, hit, 2)) select(hit.handle, hit.kind, hit.ordinal);
 ```
 
 - The cursor and the viewport are in output pixels from the top left of what the camera draws into; convert pointer positions with the drawing buffer's size over the element's, so a DPR change keeps picks right. The camera must have been updated with the viewport's aspect.

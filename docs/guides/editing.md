@@ -3,10 +3,10 @@
 `zorzajs/editing` holds the tools an editor needs: a rectangle selection, an outline around what is selected, and a gizmo that moves, turns and scales it. A scene that does not import it loads none of it.
 
 ```ts
-import { createGizmo, selectRect } from 'zorzajs/editing';
+import { createGizmo, selectRect, type GizmoChange } from 'zorzajs/editing';
 
 const scene = await engine.createScene(content, { lines: true });
-const undoStack = [];
+const undoStack: GizmoChange[] = [];
 const gizmo = createGizmo(scene, { camera, canvas, onEnd: change => undoStack.push(change) });
 const picked = selectRect(scene, { camera, canvas, rect: { x: 100, y: 80, width: 240, height: 160 } });
 if (picked.objects[0]) gizmo.attach(picked.objects[0]);

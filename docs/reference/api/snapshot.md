@@ -84,7 +84,7 @@ A light, a camera or a packed node cannot be the root. Save the group that holds
 
 ```ts
 const room = saveScene(scene, { root: roomGroup });
-const copy = addSubtree(engine, scene, room, { parent: house });
+const copy = addSubtree(engine, scene, room, { parent: annexGroup });
 copy.remove();
 ```
 

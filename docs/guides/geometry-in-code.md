@@ -60,7 +60,7 @@ A radius larger than half the smallest side is clamped to it, and 0 gives `geome
 
 ```ts
 const scene = await engine.createScene(content, { lines: true });
-const outline = scene.createLines({ kind: 'lines', positions: geometry.edges(geometry.box(), Math.PI / 6) });
+const outline = scene.createLines({ kind: 'segments', positions: geometry.edges(geometry.box(), Math.PI / 6) });
 ```
 
 The default angle is 1°. A box gives 12 segments, and at 30° a cylinder gives its two rims.

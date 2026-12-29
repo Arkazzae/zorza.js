@@ -12,8 +12,9 @@ import { compileGraph, createAnimWorld, loadModelAnimations } from 'zorzajs/anim
 const { skeleton, clips, nodes } = await loadModelAnimations(pack, 'hero');
 const graph = compileGraph(graphDesc, skeleton, clips);
 const anim = createAnimWorld();
-const inst = anim.add(skeleton, graph, scene, meshHandle);
-anim.update(dt);
+const hero = anim.add(skeleton, { graph, sink: scene });
+scene.add(meshHandle, { jointOffset: hero.jointOffset });
+anim.update(dt); // once a frame, before the scene draws
 ```
 
 ### Setup & world
@@ -26,7 +27,7 @@ anim.update(dt);
 | `createMask`, `clipMask` | `(skeleton, joints) => JointMask` | Builds bone masks for layered animation blending |
 | `compileGraph` | `(desc: GraphDesc, skel: Skeleton, clips: ClipSet) => AnimGraph` | Compiles a layered state-machine / blend-tree graph |
 | `createAnimWorld` | `(options?: AnimWorldOptions) => AnimWorld` | Creates a world managing animated instances, pose evaluation, and GPU joint uploads |
-| `world.add`, `world.remove`, `world.get` | `(skeleton, graph, scene, handle, opts?) => AnimInstance` | Registers, removes, or retrieves an animated instance |
+| `world.add`, `world.remove`, `world.get` | `(skeleton, { graph?, sink?, jointOffset?, visible? }?) => AnimInstance` | Registers, removes, or retrieves an animated instance |
 | `world.update(dt)` | `(dt: number) => void` | Advances all active graphs, evaluates poses, runs IK/springs, and writes joints to the scene |
 | `world.setParam`, `world.trigger`, `world.crossfade` | graph control | Drives float/bool/trigger graph parameters and manual state crossfades |
 | `world.setVisible`, `world.setWorldTransform`, `world.rootMotionWorld`, `world.bindMorph` | instance state | Culling, root-motion extraction, and morph-target binding |
