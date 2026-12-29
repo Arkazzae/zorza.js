@@ -197,11 +197,8 @@ async function makeSlot(r: Renderer, scene: RenderScene, spec: RenderViewSpec, i
   Object.assign(view, {
     mem, targets, hdrTargets: targets, displayTargets: targets, fpass, post, output, timer, span, record,
   });
-  const plan = scene.chain?.plan;
-  const chainDepth = plan !== undefined && (toTarget ? plan.textureDepth : plan.needsDepth);
-  if ((temporal || chainDepth || (!toTarget && scene.screen?.values.def.depth)) && post.depth === null && sampleCount > 1) {
-    post.depth = await initDepthResolve(r.cache);
-  }
+  // For whatever reads the view's depth: its resolve, a screen pass, an outline made before or after the list.
+  if (post.depth === null && sampleCount > 1) post.depth = await initDepthResolve(r.cache);
   if (temporal) {
     const { loadTaaFrame } = await import('./taa-frame.ts');
     const copy = toTarget && spec.temporalScale === 1 ? temporalViewCopy : undefined;
