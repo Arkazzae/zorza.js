@@ -65,7 +65,7 @@ Most 0.8.2 projects run without a change. These points are the most likely to me
 - **[Animation](../guides/animation.md).** Directional 2D blends, clips that hold differences, glTF animation pointers, and fewer poses for characters that are small on screen.
 - **[Cloth](../guides/cloth.md).** Curtains, flags and coats with pins, wind and colliders.
 - **[Particles](../guides/particles.md)** take lamps and probes, stand in the shadow of a casting sun, and appear in every camera view. A kind with `forces: true` gives way to [pushes and swirls](../guides/particles.md#dust-that-gives-way) that the game sets.
-- **[Breaking things](../reference/api/physics.md).** `removeColliders(ids)` takes any number of shapes off a body with one update of its mass.
+- **[Breaking things](../reference/api/physics.md).** `removeColliders(ids)` takes any number of shapes off a body with one update of its mass, and what stays moves on as before. Falling rubble costs less: with 60 pieces of wall breaking up over 4,000 buildings, the mean step takes 1.6 ms instead of 2.6.
 - **[Digging](../guides/world-streaming-and-edits.md#digging-marching-cubes-chunks).** `zorzajs/marching-cubes` turns a field into a surface that the game changes.
 - **[Sound in rooms](../guides/audio.md#sound-in-rooms).** Up to eight reverbs with a send for each sound, a distance curve, a low-pass, and your answer to what is blocked.
 
@@ -87,7 +87,7 @@ Most 0.8.2 projects run without a change. These points are the most likely to me
 - **Bounced light.** Walls that stand exactly on the bounds of an irradiance grid throw their light back into the room.
 - **Far from the origin.** Volumes stay in place when the camera is far from the origin of the world.
 - **React's strict mode.** It starts a second engine on the canvas and destroys the first. On WebGPU that no longer stops the second one from drawing.
-- **Physics.** Boxes and hulls come to rest on uneven triangle ground, and hulls whose origin lies outside them no longer fall through. [Some replays differ](../guides/migrating-to-0.9.0.md#physics-replays).
+- **Physics.** Boxes and hulls come to rest on uneven triangle ground, and hulls whose origin lies outside them no longer fall through. [Record your replays again](../guides/migrating-to-0.9.0.md#physics-replays).
 - **Damaged packs.** What a pack can make its reader do is bounded by its size, so a broken or hostile file ends in an error.
 
 ## Size

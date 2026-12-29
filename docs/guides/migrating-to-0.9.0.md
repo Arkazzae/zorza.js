@@ -71,11 +71,13 @@ The packer uses `unorm8x4` for attributes of two or more normalized bytes.
 
 ## Physics replays
 
-Hulls whose origin lies outside them no longer fall through triangle meshes, and boxes and hulls come to rest on uneven ground.
+Record your replays again. The contacts of moving bodies are found in another order, so a replay made with 0.8.2 plays differently. This is about `zorzajs/physics`; replays of `zorzajs/physics2d` change only through the last point below.
 
-A replay differs from 0.8.2 in a world with a triangle mesh, a heightfield, or a hull whose origin is not at its centre. The replays of the other worlds are the same.
+These bodies also move differently on purpose:
 
-A world that adds colliders to a moving dynamic body, or removes them, also plays differently. The velocity now follows the centre of mass to its new place, so what stays moves on as before.
+- A hull whose origin lies outside it no longer falls through a triangle mesh.
+- Boxes and hulls come to rest on uneven triangle ground.
+- A moving body that gains or loses colliders keeps its motion. The velocity follows the centre of mass to its new place, so what stays moves on as before.
 
 ## Running
 
