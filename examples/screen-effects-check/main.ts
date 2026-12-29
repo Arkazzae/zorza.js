@@ -199,6 +199,34 @@ async function reflections(tier: 'low' | 'high'): Promise<void> {
   rig.engine.destroy(); rig.canvas.remove();
 }
 
+/** SurfaceHookIn.screenReflection on the mirror floor: 0 the picture without the effect, 1 today's, 0.5 half way in light. */
+async function share(tier: 'low' | 'high'): Promise<void> {
+  const rig = await makeEngine(tier);
+  Object.assign(rig.engine.post, { toneMapper: 'none' });
+  const hook = { name: 'share', params: { share: 'f32' as const }, wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.screenReflection = s.params.share; return o; }' };
+  const base = room(true);
+  const floor = (value: number | null): SceneContent => value === null ? base
+    : { ...base, materials: base.materials!.map((m, i) => i === 0 ? { ...m, hook: 'share', hookParams: { share: value } } : m) };
+  const shot = (value: number | null, effect: boolean): Promise<Uint8ClampedArray> => shoot(rig, floor(value),
+    { ...(value === null ? {} : { hooks: [hook] }), ...(effect ? { screen: screenReflections() } : {}) });
+  const off = await shot(0, false), today = await shot(null, true), none = await shot(0, true), half = await shot(0.5, true), whole = await shot(1, true);
+  show(none, `${tier} share 0`); show(half, `${tier} share 0.5`); show(whole, `${tier} share 1`);
+  const nothing = diffImages(off, none, width, 0), all = diffImages(today, whole, width, 1), effect = diffImages(off, whole, width, 8);
+  check(`${tier}: share 0 is the picture without the effect, to the bit`, nothing.pixels === 0 && clean(rig.engine), { pixels: nothing.pixels, maxDiff: nothing.maxDiff });
+  check(`${tier}: share 1 is the effect as without the field`, all.pixels === 0 && effect.pixels > 500 && clean(rig.engine), { pixels: all.pixels, maxDiff: all.maxDiff, reflected: effect.pixels });
+  // In linear light, where the composite adds: 8-bit sRGB decoded, over the pixels the effect changes.
+  const linear = (v: number): number => v <= 10.31 ? v / 3294.6 : ((v / 255 + 0.055) / 1.055) ** 2.4;
+  let moved = 0, off_ = 0;
+  for (let i = 0; i < off.length; i += 4) for (let c = 0; c < 3; c++) {
+    const a = linear(off[i + c]), b = linear(whole[i + c]);
+    if (Math.abs(b - a) < 0.05) continue;
+    moved++;
+    off_ += Math.abs((linear(half[i + c]) - a) / (b - a) - 0.5);
+  }
+  check(`${tier}: share 0.5 is half of the difference`, moved > 500 && off_ / moved < 0.05 && clean(rig.engine), { channels: moved, meanError: off_ / Math.max(1, moved) });
+  rig.engine.destroy(); rig.canvas.remove();
+}
+
 /** A dark slab before a bright wall: with occlusion at 4x MSAA its edge stays a blend of the two. */
 async function edges(): Promise<void> {
   const rig = await makeEngine('high');
@@ -462,7 +490,7 @@ async function main(): Promise<void> {
     check('compat skip draws without it on WebGL 2', around(skipped, [160, 200]) > 20 && clean(rig.engine), {});
     rig.engine.destroy();
   } else {
-    for (const tier of ['high', 'low'] as const) { await occlusion(tier); await reflections(tier); }
+    for (const tier of ['high', 'low'] as const) { await occlusion(tier); await reflections(tier); await share(tier); }
     await edges();
     await monitors();
     for (const tier of ['high', 'low'] as const) await everything(tier);

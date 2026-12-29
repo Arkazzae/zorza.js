@@ -285,6 +285,8 @@ export interface HookDef {
   /** Its surface function writes SurfaceHookIn.ambient or .reflection (hooks.ts surfaceOutputs). Absent otherwise. */
   readonly ambient?: boolean;
   readonly reflection?: boolean;
+  /** Its surface function writes or reads SurfaceHookIn.screenReflection, which screen-space reflections read. */
+  readonly screenReflection?: boolean;
   /** Its surface function writes or reads SurfaceHookIn.custom, which the light function then reads. */
   readonly custom?: boolean;
   readonly maxDisplacement: number;

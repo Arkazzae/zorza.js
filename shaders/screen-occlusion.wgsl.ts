@@ -187,7 +187,8 @@ fn fs_main(v: FullscreenOut) -> @location(0) vec4f {
   let code = surfaceAt(p);
   let rough = f32(code.z & 255u) / 255.0;
   let limit = effect[1].x;
-  if (d <= 0.0 || code.x == 0u || rough >= limit) { return vec4f(0.0); }
+  // No reflectance, as SurfaceHookIn.screenReflection = 0 leaves it: nothing a hit could add, so no march.
+  if (d <= 0.0 || code.x == 0u || rough >= limit || (code.z >> 8u) + code.w == 0u) { return vec4f(0.0); }
   let centre = vec2f(p) + 0.5;
   let origin = worldAt(centre, d);
   let n = normalOf(code.xy);

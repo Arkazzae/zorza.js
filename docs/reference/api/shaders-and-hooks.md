@@ -35,12 +35,13 @@ const scene = await engine.createScene({ ...content, materials: [{ name: 'leaf',
 
 ### Ambient and reflected light from a surface hook
 
-From 0.9.0 a surface function may write two more fields of `SurfaceHookIn`, for light the game computes itself, such as a room's own irradiance or a reflection probe:
+From 0.9.0 a surface function may write more fields of `SurfaceHookIn`, for light the game computes itself, such as a room's own irradiance or a reflection probe:
 
 | Field | Replaces | Taken through |
 |---|---|---|
 | `ambient: vec3f` | The engine's ambient light for this surface: the ambient cube, the environment's irradiance, lightmaps and the irradiance grid | The material's diffuse part and `occlusion`, as the engine's own |
 | `reflection: vec3f` | The environment's specular light, the coat's too, whatever the environment and its intensity | The material's specular terms and `occlusion`, as the engine's own |
+| `screenReflection: f32` | Nothing. It is the share of the reflection that [screen reflections](screen-effects.md#ambientocclusion-and-screenreflections) may replace | Clamped to 0…1 |
 
 ```wgsl
 fn surface(s: SurfaceHookIn) -> SurfaceHookIn {
@@ -51,9 +52,11 @@ fn surface(s: SurfaceHookIn) -> SurfaceHookIn {
 }
 ```
 
-A field starts negative, and a fragment that leaves its `x` negative takes the engine's value. Put light that is emitted in `emissive`, which occlusion does not darken. The engine has a field only when the source names it (`.ambient`, `.reflection`), so another hook keeps its shader. A light function reads the values the surface function wrote. An unlit material refuses such a hook.
+`ambient` and `reflection` start negative, and a fragment that leaves their `x` negative takes the engine's value. Put light that is emitted in `emissive`, which occlusion does not darken. The engine has a field only when the source names it (`.ambient`, `.reflection`, `.screenReflection`), so another hook keeps its shader. A light function reads the values the surface function wrote. An unlit material refuses such a hook.
 
 `ambient` also replaces the scene's own flat or hemisphere light (`SceneOptions.ambient`), which is part of the ambient cube: a hook that wants both adds it itself. `reflection` is the light that arrives, before the material's Fresnel factor. The engine applies that factor and the roughness response, so a value that already holds them counts them twice.
+
+`screenReflection` starts at 1: screen reflections take the place of the whole reflection where a ray hits. 0 keeps the surface's own, and no ray is traced for it. Writing `reflection` alone changes nothing about that, so a reflection probe keeps the screen on top of it. The field has no effect in a scene without `screenReflections()`, on WebGL 2, or on a surface the effect does not reach.
 
 ### Values from the surface function to the light function
 

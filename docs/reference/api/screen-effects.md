@@ -81,6 +81,8 @@ Unlike the other two, they are not passes over the finished picture. The opaque 
 
 Occlusion takes away ambient light only, never direct light or emission. A reflection takes the place of the environment's specular light where its ray finds a surface; where it finds none, the environment's stays.
 
+A surface hook says how much the effect may take with `SurfaceHookIn.screenReflection`. A floor with its own planar mirror writes `o.reflection = mirror; o.screenReflection = 0.0;`, so that rays which end at a thin thing or at the screen's edge do not patch the mirror's picture ([hook fields](shaders-and-hooks.md#ambient-and-reflected-light-from-a-surface-hook)).
+
 - Volumes, blended surfaces, glass, particles and water come afterwards and receive neither effect.
 - A clear coat's own reflection stays the environment's. Sheen and iridescence are treated as part of the base reflection, approximately.
 - A reflection shows only what is on screen. It fades near the screen's edge.

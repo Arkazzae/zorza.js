@@ -245,7 +245,7 @@ export function hookId(m: MaterialDesc, i: number, features: number, hooks: Read
     fail(`${where}: hook '${m.hook}' uses adjustUv, which requires shared primary UVs and no alpha mask`);
   }
   def.sceneDepth?.check(`${where}: hook '${m.hook}'`, m);
-  if ((def.ambient || def.reflection) && (features & UNLIT) !== 0) fail(`${where}: hook '${m.hook}' writes ambient or reflection light, and an unlit material draws its base colour without any`);
+  if ((def.ambient || def.reflection || def.screenReflection) && (features & UNLIT) !== 0) fail(`${where}: hook '${m.hook}' writes ambient or reflection light, and an unlit material draws its base colour without any`);
   return def.id;
 }
 

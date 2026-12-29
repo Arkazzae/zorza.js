@@ -12,6 +12,7 @@ import {
 import { shadowDepthWgsl } from '../../shaders/shadow.wgsl.ts';
 import { irradianceGridWgsl } from '../../shaders/irradiance-grid.wgsl.ts';
 import { irradianceGridGlsl } from '../../shaders/gl/irradiance-grid.glsl.ts';
+import { INPUT_AMBIENT, INPUT_SPECULAR, screenInputsWgsl } from '../../shaders/screen-inputs.wgsl.ts';
 import { forwardFragmentGlsl, forwardVertexGlsl, loadForwardText } from '../../shaders/gl/forward.glsl.ts';
 import { optionsOf } from '../../src/render/gl/programs.ts';
 import { hookForwardGlsl } from '../../src/render/gl/hooks.ts';
@@ -131,4 +132,54 @@ test('a field of a struct of the hook\'s own is no output, and an output beside 
   assert.deepEqual(surfaceOutputs(`// struct Look { ambient: vec3f }\n${surface('o.ambient = vec3f(1.0);')}`), ['ambient']);
   const own = `${look('ambient')}${surface('o.emissive = look().ambient;')}`;
   assert.equal(def(own).ambient, undefined);
+});
+
+const SHARE = surface('o.screenReflection = s.uv.x;');
+
+test('screenReflection is a share: one until written, clamped, and no light of the engine\'s', () => {
+  assert.deepEqual(surfaceOutputs(SHARE), ['screenReflection']);
+  // It is not the reflection output, and writing that one changes no share.
+  const reflection = def(surface('o.reflection = vec3f(0.4);'));
+  assert.deepEqual([reflection.reflection, reflection.screenReflection], [true, undefined]);
+  const d = def(`${SHARE}\n${LIGHT}`);
+  assert.deepEqual([d.screenReflection, d.reflection, d.ambient], [true, undefined, undefined]);
+  const stock = forwardModuleWgsl(0), text = hookForwardWgsl(stock, d);
+  assert.equal(count(text, 'var<private> hookScreenReflection: f32;'), 1);
+  assert.equal(count(text, 'hookScreenReflection = saturate(h.screenReflection);'), 1);
+  assert.match(text, /fn hookSurfaceApply[\s\S]*?s0\.emissive, 1\.0, /);
+  assert.match(text, /fn hookLightSurface[\s\S]*?s0\.emissive, hookScreenReflection, /);
+  assert.equal(count(text, '!lightmapped && frame.time.w == 0.0)'), 1);
+  const plain = hookForwardWgsl(stock, def(surface('o.base = s.base * 0.5;')));
+  assert.ok(!/screenReflection|hookScreenReflection/.test(plain));
+});
+
+test('the screen-space outputs take the share from the specular light and from the reflectance, and nothing else', () => {
+  const stock = forwardModuleWgsl(MODULE_EXTENDED), d = def(SHARE);
+  for (const inputs of [INPUT_SPECULAR, INPUT_SPECULAR | INPUT_AMBIENT]) {
+    const text = screenInputsWgsl(hookForwardWgsl(stock, d), inputs);
+    assert.equal(count(text, 's.occlusion, vec3f(0.0), vec3f(1.0)) * hookScreenReflection;'), 1);
+    assert.equal(count(text, 'vec4f(screenSpecularOut * hookScreenReflection, 0.0)'), 2);
+    assert.equal(count(text, 'vec4f(screenAmbientOut, 0.0)'), inputs & INPUT_AMBIENT ? 2 : 0);
+  }
+  // Fog fades what the reflection puts back, share included.
+  assert.equal(count(screenInputsWgsl(hookForwardWgsl(forwardModuleWgsl(MODULE_FOG), d), INPUT_SPECULAR), 'applyFog(vec4f(screenSpecularOut * hookScreenReflection, 0.0), clip).rgb'), 2);
+  assert.ok(!screenInputsWgsl(hookForwardWgsl(stock, d), INPUT_AMBIENT).includes('* hookScreenReflection'));
+  assert.ok(!screenInputsWgsl(stock, INPUT_SPECULAR).includes('hookScreenReflection'));
+});
+
+test('WebGL 2 takes the share and draws what it drew', () => {
+  const d = def(`${SHARE}\n${LIGHT}`);
+  for (const word of [0, TEX_ALL]) {
+    const o = optionsOf(word, 0, 0, false);
+    const { fragment } = hookForwardGlsl(forwardVertexGlsl(o, ''), forwardFragmentGlsl(o), d);
+    assert.equal(count(fragment, 'float hookScreenReflection;'), 1);
+    assert.equal(count(fragment, 'hookScreenReflection = h.screenReflection;'), 1);
+    assert.match(fragment, /s0\.emissive, 1\.0, /);
+    assert.ok(fragment.indexOf('float hookScreenReflection;') < fragment.indexOf('hookScreenReflection = h.screenReflection;'));
+  }
+});
+
+test('an unlit material refuses the share as it refuses the other outputs', () => {
+  const hooks = new Map([['out', { ...def(SHARE), id: 1 }]]);
+  assert.throws(() => materialHookIds([resolveMaterial({ name: 'u', unlit: true, hook: 'out' }, 0)], hooks, null, false), /hook 'out' writes ambient or reflection light/);
 });

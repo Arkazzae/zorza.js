@@ -36,6 +36,8 @@ const LIFT: HookDesc = {
   wgsl: 'fn vertex(v: VertexHookIn) -> VertexHookOut { return VertexHookOut(v.position + vec3f(0.0, v.attributes.bend, 0.0), v.normal, v.tangent); }',
 };
 
+const SHARED: HookDesc = { name: 'shared', wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.screenReflection = s.uv.x; return o; }' };
+
 /** Name and composed text of every case. */
 export function screenInputCases(): [string, () => string][] {
   const full = EXTENDED | SPECULAR;
@@ -63,6 +65,7 @@ export function screenInputCases(): [string, () => string][] {
     ['toon hook', () => hooked(base(), toon())],
     ['rim hook', () => hooked(base(full), rim())],
     ['matcap hook', () => hooked(base(EXTENDED), matcap())],
+    ['hook with a share of the screen reflection', () => hooked(base(full | FOG), SHARED)],
     ['hook with a vertex attribute', () => hooked(base(), LIFT)],
   ];
 }

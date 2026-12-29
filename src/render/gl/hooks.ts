@@ -17,7 +17,7 @@
 import { editText } from '../../../shaders/edit-text.ts';
 import { fail } from '../../core/assert.ts';
 import { MIN_ROUGHNESS } from '../material-layout.ts';
-import { checkHookDesc, OUTPUT_GLOBAL, registerCheckedHooks, surfaceOutputs, type HookDef, type HookDesc, type HookRegistry } from '../hooks.ts';
+import { checkHookDesc, OUTPUT_GLOBAL, registerCheckedHooks, surfaceOutputs, type HookDef, type HookDesc, type HookRegistry, type SurfaceOutput } from '../hooks.ts';
 import { HOOK_ENGINE_NAMES } from '../hook-engine-names.ts';
 import { MaterialStruct, REGION_HOOK, REGION_SHARED, SHARED_STRUCTS } from '../material-layout.ts';
 import { glslStruct, glslTableReader } from './struct-glsl.ts';
@@ -32,6 +32,8 @@ import { LINE_HOOK_FLOATS, LINE_HOOK_PARAMS_AT } from '../line-hooks.ts';
 import { glslIdentifiers } from './identifiers.ts';
 import { hookGlslNames, stripGlslLineComments } from '../../gpu/hooks/wgsl-glsl.ts';
 
+/** hooks.ts OUTPUT_START in GLSL. */
+const OUTPUT_START: Readonly<Record<SurfaceOutput, string>> = { ambient: 'vec3(-1.0)', reflection: 'vec3(-1.0)', custom: 'vec2(0.0)', screenReflection: '1.0' };
 const DEPTH_NAMES = ['sceneDepthAt', 'sceneWorldAt', 'sceneProject'];
 
 /** hooks.ts DEPTH_WGSL in GLSL, as a screen hook's (screen-depth-pass.ts): the depth's rows run upwards. */
@@ -260,7 +262,7 @@ vec2 hookUv() {
 `;
   // hooks.ts hookText: an optional output starts negative, and a light function reads what the surface function wrote.
   const outputs = surfaceOutputs(def.wgsl), written = outputs.filter((n) => def[n]);
-  const surfaceIn = (lit: boolean): string => `SurfaceHookIn(s0.base, s0.alpha, s0.n, s0.roughness, s0.metallic, s0.occlusion, s0.emissive, ${outputs.map((n) => (lit && def[n] ? `${OUTPUT_GLOBAL[n]}, ` : n === 'custom' ? 'vec2(0.0), ' : 'vec3(-1.0), ')).join('')}${inputs}${frame})`;
+  const surfaceIn = (lit: boolean): string => `SurfaceHookIn(s0.base, s0.alpha, s0.n, s0.roughness, s0.metallic, s0.occlusion, s0.emissive, ${outputs.map((n) => `${lit && def[n] ? OUTPUT_GLOBAL[n] : OUTPUT_START[n]}, `).join('')}${inputs}${frame})`;
   // hooks.ts hookText's hookSurfaceApply: the hook's results replace the surface's.
   const surfaceGlue = !def.surface ? '' : `
 Surface hookSurfaceApply(Surface s0) {
@@ -290,7 +292,7 @@ vec3 hookLightApply(SurfaceHookIn s, LightHookIn l) {
   // Before shadeSurface (and the entry): the hook's text, its reads and its glue.
   const glue = `
 // ---- hook ${def.name}
-${def.custom ? `vec2 ${OUTPUT_GLOBAL.custom};\n` : ''}${def.sceneDepth ? DEPTH_GLSL : ''}${hook.text}${paramsGlsl(def)}${sharedGlsl(def)}${instanceGlsl(def, false)}${frameGlue}${uvGlue}${surfaceGlue}${lightGlue}`;
+${def.custom ? `vec2 ${OUTPUT_GLOBAL.custom};\n` : ''}${def.screenReflection ? `float ${OUTPUT_GLOBAL.screenReflection};\n` : ''}${def.sceneDepth ? DEPTH_GLSL : ''}${hook.text}${paramsGlsl(def)}${sharedGlsl(def)}${instanceGlsl(def, false)}${frameGlue}${uvGlue}${surfaceGlue}${lightGlue}`;
   // Even an unlit hook can read the view (the stock unlit shader normally elides VIEW_GLSL).
   // A volume-faded text has it already (shaders/gl/volume-glass.glsl.ts).
   if ((def.surfaceFrame || def.sceneDepth) && !fr.includes('#if 1\n')) fr = replaceOnce(fr, '#if !defined(UNLIT) || defined(FOG)', '#if 1', 'the active camera');
