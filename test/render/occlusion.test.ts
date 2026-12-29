@@ -975,3 +975,26 @@ test('records past what one dimension of a dispatch holds are culled in rows', a
     assert.ok(x <= 3 && y > 1 && x * y >= whole && x * y < whole + y, `${x} by ${y} for ${whole}`);
   });
 });
+
+test('the pyramid figures are of the view drawn last, not of the one resized last', async () => {
+  await withEngine(async (engine, fake) => {
+    const scene = await engine.createScene(content()), camera = engine.createCamera(), side = engine.createCamera();
+    lookAt(camera, 3, 0, 4, 3, 0, -5);
+    lookAt(side, 6, 0, 4, 3, 0, -5);
+    const culling = await createOcclusionCulling(scene);
+    const { width, height } = fake.canvas;
+    let time = 0;
+    const size = (): number[] => [culling.stats.pyramidWidth, culling.stats.pyramidHeight];
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+    for (let i = 0; i < 3; i++) { engine.frame(scene, camera, time += 16); await settle(); }
+    const whole = size();
+    assert.ok(whole[0] > 0);
+    const views = await engine.prepareViews(scene, [{ camera: side, rect: { x: 0, y: 0, width: Math.floor(width / 4), height } }]);
+    for (let i = 0; i < 3; i++) { engine.frameViews(scene, views, time += 16); await settle(); }
+    assert.ok(size()[0] < whole[0], `the quarter view has its own: ${size()}`);
+    engine.frame(scene, camera, time += 16);
+    assert.deepEqual(size(), whole);
+    views.release();
+    culling.remove();
+  });
+});
