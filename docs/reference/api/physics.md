@@ -148,6 +148,7 @@ The defaults suit objects from 1 cm to 10 m. For finer control of the solver, pa
 | `moveKinematic(position, quaternion, dt)` | `void` | Gives a kinematic body the velocities that reach the pose in `dt` s. `quaternion` may be null. |
 | `addCollider(def)` | `number` | Adds a collider from a [`ColliderDef`](#colliderdef) and returns its id. Throws on a removed body. |
 | `removeCollider(id)` | `boolean` | Removes one of this body's colliders. |
+| `removeColliders(ids)` | `number` | From 0.9.0. Removes several at once, with one mass update. Ignores ids that are not this body's. Returns how many it removed. |
 | `hasCollider(id)` | `boolean` | Whether `id` is a live collider of this body. |
 | `remove()` | `boolean` | Removes the body with its colliders and joints. False when it was gone already. |
 | `on(event, fn)` | `void` | Calls `fn(hit)` after the fixed step of a `'contact'`, `'contactEnd'`, `'enter'` or `'exit'`. Another name throws. |

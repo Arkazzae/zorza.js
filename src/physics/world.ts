@@ -601,11 +601,38 @@ export class World {
 
   /** @internal Removes a collider; its id is dead from this call on. False (nothing done) for a dead id. */
   _removeCollider(collider: number): boolean {
-    const C = this.colliders, B = this.bodies;
     const c = this.colliderSlotOf(collider);
     if (c < 0) return false;
-    const b = C.body[c];
+    const b = this.colliders.body[c];
     this.wake(b);
+    this.detachCollider(b, c);
+    this.updateMass(b);
+    this.syncBodyColliders(b, true);
+    return true;
+  }
+
+  /**
+   * @internal _removeCollider for every id of `ids` that is a live collider of the body in slot b, in their order, with
+   * one mass update and one refresh of the boxes after the last. Returns how many it removed.
+   */
+  _removeColliders(b: number, ids: Iterable<number>): number {
+    // Collected first: an iterable that throws leaves the body as it was, and an id given twice counts once.
+    const taken = new Set<number>();
+    for (const id of ids) {
+      const c = this.colliderSlotOf(id);
+      if (c >= 0 && this.colliders.body[c] === b) taken.add(c);
+    }
+    if (taken.size === 0) return 0;
+    this.wake(b);
+    for (const c of taken) this.detachCollider(b, c);
+    this.updateMass(b);
+    this.syncBodyColliders(b, true);
+    return taken.size;
+  }
+
+  /** Takes collider slot c of body b out with its contacts and proxy; the body's mass and boxes are the caller's. */
+  private detachCollider(b: number, c: number): void {
+    const C = this.colliders, B = this.bodies;
     // Destroy contacts that use this collider.
     for (let e = B.contactHead[b]; e >= 0;) {
       const k = e >> 1;
@@ -627,9 +654,6 @@ export class World {
     }
     this.destroyColliderProxy(c);
     C.free(c);
-    this.updateMass(b);
-    this.syncBodyColliders(b, true);
-    return true;
   }
 
   private destroyColliderProxy(c: number): void {
@@ -2867,6 +2891,11 @@ export class Body {
   }
   /** Removes one of this body's colliders. False when the id is not a live collider of this body. */
   removeCollider(id: number): boolean { return this.hasCollider(id) && this.world._removeCollider(id); }
+  /**
+   * Removes several of this body's colliders as removeCollider would one after another, but updates the mass and the
+   * boxes once. Ids that are not live colliders of this body are ignored. Returns how many it removed.
+   */
+  removeColliders(ids: Iterable<number>): number { return this.alive ? this.world._removeColliders(this.slot, ids) : 0; }
   /** True while `id` is a live collider of this body. */
   hasCollider(id: number): boolean {
     const w = this.world, c = w.colliderSlotOf(id);
