@@ -222,7 +222,7 @@ interface PassState {
   readonly uniform: GPUBuffer;
   readonly data: Float32Array;
   dirty: boolean;
-  /** One bind group for each history parity. */
+  /** One bind group for each turn of the view's own pairs, and for each of the kept ones beside it (turn). */
   readonly groups: GPUBindGroup[];
   readonly color: GPURenderPassColorAttachment;
   readonly desc: GPURenderPassDescriptor;
@@ -286,7 +286,7 @@ class ViewState implements ChainRun {
       if (lacksMotion(p, this.temporal ?? null)) {
         // Its readers must not see an earlier frame's motion. A pass on the scene colour just leaves it as it is.
         if (!p.writesColor) {
-          this.passes[i].color.view = p.pair ? this.histories[i]![this.parity].view : this.slots[p.slot]!.view;
+          this.passes[i].color.view = p.pair ? this.histories[i]![p.keep ? this.kept!.parity : this.parity].view : this.slots[p.slot]!.view;
           encoder.beginRenderPass(this.passes[i].clear).end();
         }
         continue;
@@ -314,7 +314,7 @@ class ViewState implements ChainRun {
       state.color.view = late ? this.screen!.view : t.sceneView!;
     } else {
       w = this.used[i * 2]; h = this.used[i * 2 + 1];
-      state.color.view = pass.pair ? this.histories[i]![this.parity].view : this.slots[pass.slot]!.view;
+      state.color.view = pass.pair ? this.histories[i]![pass.keep ? this.kept!.parity : this.parity].view : this.slots[pass.slot]!.view;
       if (pass.keep) this.kept!.written[i] = 1;
     }
     state.desc.timestampWrites = this.chain.timing?.(i);
@@ -322,7 +322,7 @@ class ViewState implements ChainRun {
     p.setViewport(0, 0, w, h, 0, 1);
     p.setScissorRect(0, 0, w, h);
     p.setPipeline(this.chain.pipelines[i]);
-    p.setBindGroup(0, state.groups[this.parity]);
+    p.setBindGroup(0, state.groups[this.parity | ((this.kept?.parity ?? 0) << 1)]);
     p.draw(3);
     p.end();
   }
@@ -457,8 +457,9 @@ class Chain implements ScreenChain {
       this.bind(v, t);
     }
     v.holds = historyHolds(v.key, at.frame, at.camera, at.cuts, at.continuous) && !made && !at.fresh;
-    // Kept textures outlive a view's targets, so their turn is the store's.
-    v.parity = kept === null ? v.parity ^ 1 : (kept.parity ^= 1);
+    // Kept textures outlive a view's targets, so their turn is the store's; the view's own pairs take turns with it.
+    v.parity ^= 1;
+    if (kept !== null) kept.parity ^= 1;
     this.uniforms(v, t, at);
     return v;
   }
@@ -514,7 +515,7 @@ class Chain implements ScreenChain {
       // Made by the frame's forward pass, after begin: the pass is bound as it is drawn (draw).
       if (t.opaqueColorLevel0 === null && pass.sources.some((s) => s.pass === BEFORE_VOLUMES)) continue;
       const colorView = pass.writesColor ? v.slots[pass.copySlot]!.view : pass.stage === 'after-output' ? v.screen!.view : t.sceneView!;
-      for (let parity = 0; parity < 2; parity++) {
+      for (let turn = 0; turn < (v.kept === null ? 2 : 4); turn++) {
         const entries: GPUBindGroupEntry[] = [
           { binding: 0, resource: { buffer: this.frameBuffer } }, { binding: 1, resource: colorView }, { binding: 2, resource: this.linear },
           { binding: 4, resource: { buffer: state.uniform } },
@@ -526,7 +527,8 @@ class Chain implements ScreenChain {
           const source = plan.passes[s.pass];
           // The picture before the volumes is the forward pass's; its own history is the other texture of the pair; an
           // earlier pass's output is the one just drawn. Of a pair, a read a frame late takes the other texture.
-          const view = s.pass === BEFORE_VOLUMES ? t.opaqueColorLevel0! : source.pair ? v.histories[s.pass]![isLate(s) ? parity ^ 1 : parity].view : v.slots[source.slot]!.view;
+          const view = s.pass === BEFORE_VOLUMES ? t.opaqueColorLevel0!
+            : source.pair ? v.histories[s.pass]![((source.keep ? turn >> 1 : turn) & 1) ^ (isLate(s) ? 1 : 0)].view : v.slots[source.slot]!.view;
           entries.push({ binding: 6 + k, resource: view });
         }
         if (motion) entries.push({ binding: 6 + pass.sources.length, resource: v.velocity! });
@@ -534,7 +536,7 @@ class Chain implements ScreenChain {
         // A typed texture's views are of its own shape (zorzajs/texels).
         for (const [k, texture] of bound.entries()) entries.push({ binding: at + k, resource: texture.createView() });
         if (bound.length > 0) entries.push({ binding: at + bound.length, resource: this.typed });
-        state.groups[parity] = device.createBindGroup({ label: `screen pass ${pass.name}`, layout: this.layouts[i], entries });
+        state.groups[turn] = device.createBindGroup({ label: `screen pass ${pass.name}`, layout: this.layouts[i], entries });
       }
     }
     if (v.screen !== null) {

@@ -324,7 +324,7 @@ class ViewState implements GlChainRun {
         // Its readers must not see an earlier frame's motion. A pass on the scene colour just leaves it as it is.
         if (!p.writesColor) {
           const gl = this.chain.owner.gl;
-          gl.bindFramebuffer(gl.FRAMEBUFFER, p.pair ? this.histories[i]![this.parity].fbo : this.slots[p.slot]!.fbo);
+          gl.bindFramebuffer(gl.FRAMEBUFFER, p.pair ? this.histories[i]![p.keep ? this.kept!.parity : this.parity].fbo : this.slots[p.slot]!.fbo);
           gl.clearBufferfv(gl.COLOR, 0, NO_MOTION);
         }
         continue;
@@ -349,7 +349,7 @@ class ViewState implements GlChainRun {
       color = copy;
     } else {
       w = this.used[i * 2]; h = this.used[i * 2 + 1];
-      into = pass.pair ? this.histories[i]![this.parity].fbo : this.slots[pass.slot]!.fbo;
+      into = pass.pair ? this.histories[i]![pass.keep ? this.kept!.parity : this.parity].fbo : this.slots[pass.slot]!.fbo;
       if (pass.keep) this.kept!.written[i] = 1;
       color = late ? this.screen!.texture.handle : this.color!.handle;
     }
@@ -365,7 +365,7 @@ class ViewState implements GlChainRun {
       else if (motion && u === 2 + sources) texture = this.temporal!.velocityTexture();
       else if (u > 1) {
         const s = pass.sources[u - 2], source = plan.passes[s.pass];
-        texture = s.pass === BEFORE_VOLUMES ? this.targets!.opaque!.handle : (source.pair ? this.histories[s.pass]![isLate(s) ? this.parity ^ 1 : this.parity] : this.slots[source.slot]!).texture.handle;
+        texture = s.pass === BEFORE_VOLUMES ? this.targets!.opaque!.handle : (source.pair ? this.histories[s.pass]![(source.keep ? this.kept!.parity : this.parity) ^ (isLate(s) ? 1 : 0)] : this.slots[source.slot]!).texture.handle;
       }
       gl.activeTexture(gl.TEXTURE0 + u);
       gl.bindSampler(u, u === 1 ? null : chain.sampler);
@@ -548,8 +548,9 @@ class Chain implements GlScreenChain {
       made = true;
     }
     v.holds = historyHolds(v.key, at.frame, at.camera, at.cuts, at.continuous) && !made && !at.fresh;
-    // Kept textures outlive a view's targets, so their turn is the store's.
-    v.parity = kept === null ? v.parity ^ 1 : (kept.parity ^= 1);
+    // Kept textures outlive a view's targets, so their turn is the store's; the view's own pairs take turns with it.
+    v.parity ^= 1;
+    if (kept !== null) kept.parity ^= 1;
     v.renderWidth = at.renderWidth; v.renderHeight = at.renderHeight;
     this.rectangles(v, at);
     return v;
