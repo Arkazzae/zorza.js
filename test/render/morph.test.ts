@@ -26,7 +26,9 @@ import { INSTANCE_FLOATS, I_POS_SCALE } from '../../src/render/instance-layout.t
 import { ALPHA_BLEND, ALPHA_MASK, ALPHA_OPAQUE, FEATURE_MORPH, SPECULAR_STATES, TEXTURE_SETS, TEX_ALL, UVX_NORMAL } from '../../src/render/materials.ts';
 import { LAYOUT_SKINNED, LAYOUT_STATIC, MORPH_WORDS as MESH_MORPH_WORDS } from '../../src/render/meshes.ts';
 import { createMeshArena } from '../../src/render/meshes-webgpu.ts';
-import { createMorphMeshes, createStaticMorphBlocks, MORPH_WORDS, writeMorphBlock } from '../../src/render/morph.ts';
+import type { DynamicSet } from '../../src/render/dynamic-draws.ts';
+import { forgetMesh } from '../../src/render/edit-dynamic.ts';
+import { createMorphMeshes, createStaticMorphBlocks, initMorph, MORPH_WORDS, writeMorphBlock, type DynamicMorph } from '../../src/render/morph.ts';
 import { loadMorph } from '../../src/render/morph-load.ts';
 import { forwardVariantsFor } from '../../src/render/renderer.ts';
 import { tablePages, tablePipelines } from '../../src/render/pipeline-table.ts';
@@ -490,4 +492,16 @@ test('morph variant numbers: the morph bit of the feature word, numbered by the 
   }
   // Base variants of one word share an index: 12 numbers per word.
   assert.equal(seen.size, (forward.features.next - FEATURE_INDEX_FIRST) * BASE_VARIANTS);
+});
+
+test('a mesh an edit appended or replaced has no morph targets: a spawn with it takes no block', () => {
+  const targets = Uint32Array.of(2);
+  const dm = { meshes: { targets }, blockOf: new Uint32Array(4), blocks: 0, capacity: 4 } as unknown as DynamicMorph;
+  // Past the table made with the scene: a mesh an edit appended.
+  initMorph(dm, 0, 1, undefined);
+  assert.equal(dm.blocks, 0);
+  forgetMesh({ meshBucket: new Int32Array(1), morph: dm } as unknown as DynamicSet, 0);
+  assert.equal(targets[0], 0, 'the replaced mesh keeps no targets');
+  initMorph(dm, 0, 0, undefined);
+  assert.equal(dm.blocks, 0);
 });

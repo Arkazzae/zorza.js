@@ -69,4 +69,6 @@ export function refreshMeshRecords(set: DynamicSet, arena: MeshArena, materials:
  */
 export function forgetMesh(set: DynamicSet, mesh: number): void {
   if (mesh < set.meshBucket.length) set.meshBucket[mesh] = -1;
+  // The mesh that takes this place has no morph targets (an edit refuses one that has).
+  if (set.morph !== null && mesh < set.morph.meshes.targets.length) set.morph.meshes.targets[mesh] = 0;
 }

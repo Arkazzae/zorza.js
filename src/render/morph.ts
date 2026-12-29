@@ -249,7 +249,8 @@ function markBlock(dm: DynamicMorph, k: number): void {
  */
 export function initMorph(dm: DynamicMorph, slot: number, mesh: number, weights: ArrayLike<number> | undefined): void {
   const mm = dm.meshes, count = mm.targets[mesh];
-  if (count === 0) return;
+  // Not `count === 0`: a mesh an edit appended is past the table, which was made with the scene.
+  if (!(count > 0)) return;
   let b = dm.blockOf[slot];
   if (b === 0) {
     if (dm.blocks >= dm.capacity) growBlocks(dm, dm.capacity * 2);
