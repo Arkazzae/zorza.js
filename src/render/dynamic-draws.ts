@@ -1421,7 +1421,9 @@ export function spawnDynamic(set: DynamicSet, arena: MeshArena, materials: Mater
       if (set.targetMaterials !== null) noteTargetSampler(set, u32[o + I_MATERIAL], opts.visibility ?? DEFAULT_VISIBILITY);
       if (recs[t] !== tint[ti] || recs[t + 1] !== tint[ti + 1] || recs[t + 2] !== tint[ti + 2] || recs[t + 3] !== tint[ti + 3]
         || (user !== null && (recs[u] !== user[ui] || recs[u + 1] !== user[ui + 1] || recs[u + 2] !== user[ui + 2]))
-        || u32[o + I_JOINT_OFFSET] !== jointOffset || u32[o + I_LIGHT_MASK] !== lightMask) {
+        || u32[o + I_JOINT_OFFSET] !== jointOffset || u32[o + I_LIGHT_MASK] !== lightMask || u32[o + I_FLAGS] !== 0) {
+        // A static with a baked lightmap had the slot (setDynamicLightmap).
+        if (u32[o + I_FLAGS] !== 0) { u32[o + I_FLAGS] = 0; recs[o + I_LIGHTMAP] = recs[o + I_LIGHTMAP + 1] = 1; recs[o + I_LIGHTMAP + 2] = recs[o + I_LIGHTMAP + 3] = 0; }
         if (user !== null) { recs[u] = user[ui]; recs[u + 1] = user[ui + 1]; recs[u + 2] = user[ui + 2]; }
         recs[t] = tint[ti]; recs[t + 1] = tint[ti + 1]; recs[t + 2] = tint[ti + 2]; recs[t + 3] = tint[ti + 3];
         u32[o + I_JOINT_OFFSET] = jointOffset; u32[o + I_LIGHT_MASK] = lightMask;
@@ -1656,8 +1658,8 @@ export function writeDynamicUser(set: DynamicSet, h: number): void {
 /**
  * Gives every record of instance h a lightmap placement (atlas layer group `atlas`, uv1 × scale + offset into it) and
  * the flag that makes its shaders sample the lightmap, as the static world writes a lightmapped static's records: for
- * statics spawned into the set (spawnStatics). Nothing else writes these words of a dynamic record but
- * writeItem, which a spawn, a rewrite or a re-keyed reuse of the slot calls and which clears them. Allocation-free.
+ * statics spawned into the set (spawnStatics). Nothing else sets these words of a dynamic record; writeItem clears
+ * them, and so does a spawn that keeps the items of the slot's last instance (spawnDynamic). Allocation-free.
  */
 export function setDynamicLightmap(set: DynamicSet, h: number, atlas: number, scaleU: number, scaleV: number, offsetU: number, offsetV: number): void {
   const f = set.records, u32 = set.recordsU32;
