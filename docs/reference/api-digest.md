@@ -35,6 +35,7 @@ All symbols import from `zorzajs` unless a subpath (`zorzajs/core`, `zorzajs/phy
 | [Resolve a view on its own](api/camera-and-views.md#camera-views-and-portals) | Set `temporalScale` on a `CameraView`: 1 for its own TAA, 0.5–1 on a texture view to upscale. `list.temporal(i)` returns history age, jitter and raster size, or `null`. Check `engine.caps.taa` first. |
 | [Subdivide for the camera](api/content-and-geometry.md#camera-adaptive-subdivision) | Pass `projection` to `tessellate`, or create `createTessellationController(mesh, options)` once and call `await controller.update(projection)` outside rendering. `controller.current` is the last prepared resource. |
 | [Read depth in a screen hook](api/shaders-and-hooks.md#depth-in-a-screen-hook) | Set `depth: true` on the `ScreenHookDesc` for `sceneDepthAt`, `sceneWorldAt` and `sceneProject`. The hook then runs before the temporal resolve, depth of field and bloom, and cannot declare `fn display`. |
+| [Soften a blended surface where it meets a wall](api/shaders-and-hooks.md#the-scene-behind-a-blended-surface) | From 0.9.0 call `sceneDepthAt` in the surface hook of a blended material. A frame that draws one splits its main pass, and such statics draw one by one. |
 | [See full error messages](../start/installing.md#error-messages) | The `development` export condition loads the development copy, whose errors carry their full text. The Vite dev server sets it; for Node use `node --conditions=development`. |
 
 ## Working with 0.7.1
