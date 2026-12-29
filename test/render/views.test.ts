@@ -271,6 +271,33 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
   });
 }
 
+test('a view target read through the sheen colour map or a hook texture is a sample as the base colour is', async () => {
+  const shows: [string, MaterialDesc, object][] = [
+    ['sheen', { name: 'screen', sheen: { color: [1, 1, 1], colorTexture: 0, roughness: 0.5 } } as MaterialDesc, {}],
+    ['hook', { name: 'screen', hook: 'show', hookTextures: { feed: 0 } }, {
+      hooks: [{ name: 'show', textures: ['feed'], wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = textureSample(feed, hookSampler, s.uv).rgb; return o; }' }],
+    }],
+  ];
+  for (const [through, material, options] of shows) {
+    const fake = installFakeWebGpu();
+    // Room for a material's maps beyond the base ones; the fake adapter names no limit, so the sheen would be left out.
+    (await navigator.gpu.requestAdapter() as unknown as { limits: Record<string, number> }).limits.maxSampledTexturesPerShaderStage = 16;
+    try {
+      const { engine, camera } = await engineOn(fake);
+      const scene = await engine.createScene({ ...content([], true), textures: [{ name: 'map', usage: 'color', target: { width: 64, height: 32 } }], materials: [PLAIN, material] } as SceneContent, options);
+      scene.add('screen', { visibility: 4 });
+      engine.frame(scene, camera, 0);
+      // Without the note the plan would not know: the view would read the texture it draws into, and no resolve would precede a later reader.
+      await assert.rejects(engine.prepareViews(scene, [{ camera, destination: 0 }]), /view 0 samples target 0, which it draws into/, through);
+      await assert.rejects(engine.prepareViews(scene, [{ camera, mask: 4 }, { camera, destination: 0, mask: 1 }]), /view 0 samples target 0, which view 1 draws later/, through);
+      scene.destroy();
+      engine.destroy();
+    } finally {
+      fake.restore();
+    }
+  }
+});
+
 test('a list is checked against its targets, and its resources go back when it is released or its scene is', async () => {
   const fake = installFakeWebGpu();
   try {

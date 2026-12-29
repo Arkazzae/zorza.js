@@ -136,8 +136,16 @@ export function checkViewContent(content: ResolvedContent): number[] {
 }
 
 /**
- * Which materials sample each view target (bit t of a material's word: target t in content order, read in its base
- * colour or emissive slot), set on the dynamic set so instances drawing with them note their bits; returns, per target,
+ * The textures of `m` that can be a view target: its colour slots (base, emissive, the sheen colour map) and its hook's
+ * textures. A data slot refuses a target when the scene is built, as the sampled formats differ.
+ */
+export function targetSlots(m: MaterialDesc): (number | undefined)[] {
+  return [m.colorTexture, m.emissiveTexture, m.sheen?.colorTexture, ...Object.values(m.hookTextures ?? {})];
+}
+
+/**
+ * Which materials sample each view target (bit t of a material's word: target t in content order, read in one of
+ * targetSlots), set on the dynamic set so instances drawing with them note their bits; returns, per target,
  * the union of the visibility bits of the statics with a submesh drawn by a material sampling it. Call after the
  * statics are spawned (their bits come from here, not from the set). Empty for a scene without view targets.
  */
@@ -148,7 +156,7 @@ export function noteViewTargets(content: ResolvedContent, targetIndices: readonl
   const ordinal = new Map(targetIndices.map((index, t) => [index, t]));
   const targetMaterials = Uint32Array.from(content.materials, (m) => {
     let bits = 0;
-    for (const index of [m.colorTexture, m.emissiveTexture]) {
+    for (const index of targetSlots(m)) {
       const t = index === undefined ? undefined : ordinal.get(index);
       if (t !== undefined) bits |= 1 << t;
     }
