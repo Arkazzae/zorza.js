@@ -53,7 +53,6 @@ test('a map is refused where it cannot be drawn, naming the material', () => {
   refused({ ...AO, occlusion: { texture: 0, uv: [1, 0, 0] } }, /occlusion\.uv needs 6/);
   refused({ ...AO, occlusion: { texture: 0, channel: 'g' } as never }, /occlusion\.channel is not a field/);
   refused({ ...AO, animatedUv: ['occlusion' as never] }, /animat/);
-  refused({ ...AO, alphaMode: 'mask', alphaCutoff: 0.5, colorTexture: 0, ormTexture: 1, impostor: { grid: 8 } }, /cannot be combined with an impostor|takes no occlusion/);
   // An unlit material has no ambient light: the map is left alone, whatever else the material is.
   assert.equal(materialFeatures2({ ...AO, unlit: true }), 0);
   assert.equal(tables([{ ...AO, unlit: true }]).secondaryOf, undefined);

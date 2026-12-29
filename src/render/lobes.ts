@@ -139,12 +139,12 @@ export function drawnMaterials<M extends MaterialDesc>(materials: readonly M[]):
     const lobes = lobeFeatures(m) === 0 ? [] : lobesOf(m).map(([name]) => name);
     if (maps.length === 0 && lobes.length === 0) return m;
     const secondaryUv = m.secondaryUv?.filter((slot) => !(maps as readonly string[]).includes(slot));
-    const kept: Record<string, unknown> = { ...m, secondaryUv: secondaryUv?.length ? secondaryUv : undefined };
+    const kept = { ...m, secondaryUv: secondaryUv?.length ? secondaryUv : undefined } as unknown as Record<string, unknown>;
     for (const field of [...maps, ...lobes]) kept[field] = undefined;
     // development only {
     lost.push(`'${m.name}' (${[...maps.map((slot) => (slot === 'bump' ? 'bump map' : 'separate occlusion map')), ...lobes].join(', ')})`);
     // } development only
-    return kept as M;
+    return kept as unknown as M;
   });
   // development only {
   if (lost.length > 0) console.warn(`[zorza] a hooked, shader-definition, glass or impostor material is drawn without these: ${lost.join(', ')}`);

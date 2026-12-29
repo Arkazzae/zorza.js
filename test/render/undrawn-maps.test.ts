@@ -7,12 +7,25 @@ import { openPack } from '../../src/asset/pack-reader.ts';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type Engine, type Scene, type SceneContent, type SceneOptions } from '../../src/engine.ts';
 import { drawnMaterials } from '../../src/render/lobes.ts';
+import { lookAt } from '../../src/scene-contract/camera.ts';
 import type { MaterialDesc } from '../../src/scene-contract/content-types.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu } from './fakes.ts';
 import { OLD_OCCLUSION_PACK } from './old-occlusion-pack.ts';
 
+// Node has no image decoder; the fake devices take any 4 x 4 one.
+(globalThis as { createImageBitmap?: unknown }).createImageBitmap ??= async () => ({ width: 4, height: 4, close() {} });
+
 const HOOK = { name: 'dim', wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * 0.5; return o; }' };
+const SHADER = {
+  name: 'flat', maxDisplacement: 0, castShadows: true, compat: 'omit',
+  wgsl: `fn vertex(v: MaterialVertexIn) -> MaterialVertexOut {
+  let world = toWorld(v.position);
+  return MaterialVertexOut(toClip(world), world, toWorldNormal(v.normal), MaterialVaryings(v.uv));
+}
+fn fragment(f: MaterialFragmentIn) -> vec4f { return vec4f(shade(f, MaterialSurface(vec3f(1.0), f.normal, 0.0, 1.0, 1.0, vec3f(0.0))), 1.0); }`,
+  varyings: { uv: 'vec2f' },
+} as const;
 const LOBES: Partial<MaterialDesc> = {
   sheen: { color: [1, 1, 1], roughness: 0.4 }, diffuseRoughness: { roughness: 0.5 },
   iridescence: { strength: 1 }, anisotropy: { strength: 0.5 },
@@ -38,12 +51,15 @@ async function withEngine(backend: 'webgpu' | 'webgl2', run: (engine: Engine) =>
 }
 
 const frame = async (engine: Engine, scene: Scene, time: number): Promise<void> => {
-  engine.frame(scene, engine.createCamera({ position: [0, 0, 5], target: [0, 0, 0] }), time);
+  const camera = engine.createCamera();
+  lookAt(camera, 0, 0, 5, 0, 0, 0);
+  engine.frame(scene, camera, time);
   await new Promise((resolve) => setTimeout(resolve, 1));
 };
 
 const CASES: Record<string, { readonly material: Partial<MaterialDesc>; readonly options?: SceneOptions; readonly lost: string }> = {
   'a hook on the pack\'s material': { material: { hook: 'dim' }, options: { hooks: [HOOK] }, lost: '(separate occlusion map)' },
+  'a shader definition on the pack\'s material': { material: { shader: 'flat', ormTexture: undefined } as Partial<MaterialDesc>, options: { shaders: [SHADER] }, lost: '(separate occlusion map)' },
   'glass made of the pack\'s material': { material: { glass: { transmission: 1, thickness: 0.2 }, ormTexture: undefined }, lost: '(separate occlusion map)' },
   'a hook over a bump map and every lobe': {
     material: { hook: 'dim', bump: { texture: 0, factor: 1 }, ...LOBES }, options: { hooks: [HOOK] },
@@ -61,7 +77,7 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
         const scene = await engine.createScene(given, options);
         await frame(engine, scene, 16);
         // A swap to such a material says nothing more and draws.
-        scene.add(0, { position: [1, 0, 0] }).setMaterial(1);
+        scene.add(0, { position: [1, 0, 0] }).material = 1;
         await frame(engine, scene, 32);
       });
       assert.deepEqual(warnings.filter((w) => w.includes('drawn without')),
@@ -78,7 +94,7 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
       const edit = scene.edit(), first = edit.addTextures(content.textures!);
       const made = content.materials![0];
       const added = edit.addMaterials([{ name: 'm', hook: 'dim', occlusion: { ...made.occlusion!, texture: made.occlusion!.texture + first }, ...LOBES }]);
-      edit.addStatics([{ mesh: 0, material: added }]);
+      edit.addStatics([{ mesh: 0, materials: [added] }]);
       let done = false, failure: unknown;
       const committing = edit.commit().then(() => { done = true; }, (error: unknown) => { failure = error; done = true; });
       for (let k = 0; k < 400 && !done; k++) await frame(engine, scene, 16 * k);
