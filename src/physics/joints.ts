@@ -267,12 +267,13 @@ export class JointStore {
       B.jointHead[body] = e;
     }
     w.wake(a); w.wake(b);
+    if (!(f & JF_COLLIDE)) w._refilter(a, b);
     return j;
   }
 
   /** Destroys the live joint in slot j and bumps its generation: Joint.remove() and destroyBodyJoints only pass live ones. */
   destroy(w: World, j: number): void {
-    const B = w.bodies;
+    const B = w.bodies, kept = this.flags[j] & (JF_COLLIDE | JF_BROKEN);
     w.wake(this.bodyA[j]); w.wake(this.bodyB[j]);
     for (let side = 0; side < 2; side++) {
       const e = 2 * j + side, body = side === 0 ? this.bodyA[j] : this.bodyB[j];
@@ -290,6 +291,7 @@ export class JointStore {
     const g = nextGeneration(this.gen[j], this.genLimit);
     if (g === 1) this.meta[3]++;
     this.gen[j] = g;
+    if (!kept) w._refilter(this.bodyA[j], this.bodyB[j]);
   }
 
   destroyBodyJoints(w: World, b: number): void {
@@ -833,6 +835,7 @@ export class JointStore {
         const e = w.events.push(EVENT_JOINT_BREAK, this.handle[j], 0, w.bodies.handle[this.bodyA[j]], w.bodies.handle[this.bodyB[j]]);
         if (e >= 0) w.events.impulse[e] = fo > P[po + J_BREAK_FORCE] ? fo : tq;
         w.wake(this.bodyA[j]); w.wake(this.bodyB[j]);
+        if (!(this.flags[j] & JF_COLLIDE)) w._refilter(this.bodyA[j], this.bodyB[j]);
       }
     }
   }
