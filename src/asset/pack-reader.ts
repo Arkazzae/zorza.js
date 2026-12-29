@@ -646,6 +646,8 @@ export class Pack {
   /** Section CRCs and index ranges are checked when content is read. */
   readonly verify: boolean;
   private readonly load: (index: number) => Promise<Uint8Array>;
+  /** Model names to their places, made at the first lookup: a search per name is quadratic in a pack of thousands. */
+  private modelPlaces: Map<string, number> | null = null;
   private readonly drop: (index: number) => void;
   private readonly loadPredictedVolume?: (index: number, slice: number) => Promise<Uint8Array>;
 
@@ -680,7 +682,13 @@ export class Pack {
   // -- lookup ---------------------------------------------------------------
 
   modelIndex(name: string): number {
-    const i = this.toc.models.findIndex((m) => m.name === name);
+    let places = this.modelPlaces;
+    if (places === null) {
+      places = this.modelPlaces = new Map();
+      // The first of a name, as a search would find it.
+      for (let k = this.toc.models.length - 1; k >= 0; k--) places.set(this.toc.models[k].name, k);
+    }
+    const i = places.get(name) ?? -1;
     if (i < 0) throw new PackError(`pack: no model '${name}' (have ${this.toc.models.map((m) => m.name).join(', ')})`);
     return i;
   }
