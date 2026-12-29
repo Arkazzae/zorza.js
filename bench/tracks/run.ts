@@ -18,7 +18,7 @@ import { parseArgs } from 'node:util';
 import { encodePng } from '../../tools/bench/png.ts';
 import { build } from '../../tools/build.ts';
 import { removeProfile, startChrome, stopChrome } from '../../tools/cdp.ts';
-import { CHROME, CHROME_FLAGS, CHROME_HEADLESS } from '../../tools/chrome.ts';
+import { CHROME, CHROME_FLAGS, CHROME_HEADLESS, UNCAPPED_FLAGS } from '../../tools/chrome.ts';
 import { startServer } from '../../tools/serve.ts';
 import { createManifest, serializeManifest } from './manifest.ts';
 import { TRACKS, type TrackName } from './scenes.ts';
@@ -80,7 +80,8 @@ async function main(): Promise<number> {
   const profile = await mkdtemp(join(tmpdir(), 'zorza-tracks-'));
   const args = [
     ...(CHROME_HEADLESS ? ['--headless=new'] : []), '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run',
-    '--no-default-browser-check', '--disable-extensions', '--disable-background-networking', ...CHROME_FLAGS, 'about:blank',
+    '--no-default-browser-check', '--disable-extensions', '--disable-background-networking', ...CHROME_FLAGS,
+    ...(values.mode === 'timed' ? UNCAPPED_FLAGS : []), 'about:blank',
   ];
   const chrome = await startChrome(() => spawn(CHROME, args, { stdio: ['ignore', 'ignore', 'pipe'] }), profile);
   let failed = 0;
@@ -122,7 +123,7 @@ async function main(): Promise<number> {
       }
       const state = await evaluate('({ error: __zorza.error, stats: __zorza.stats })') as { error: string | null; stats: Record<string, unknown> };
       if (state.error) failed++;
-      console.log(JSON.stringify({ error: state.error, ...state.stats }));
+      console.log(JSON.stringify({ error: state.error, ...(values.mode === 'timed' ? { uncapped: true } : {}), ...state.stats }));
       if (values.mode === 'capture' && !state.error) {
         const directory = join(out, name, values.backend);
         await mkdir(directory, { recursive: true });
