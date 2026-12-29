@@ -653,7 +653,8 @@ async function prepareGlMeshes(
   let base: MeshArena<GlBuffer> = arena;
   replacing.forEach((p, k) => {
     write(p.desc, replacedRanges[k], own[k], 0);
-    base = replaceInArena(base, own[k], p.arena);
+    // Copies at the first replacement, then writes into them: nothing else holds them before this returns.
+    base = replaceInArena(base, own[k], p.arena, base !== arena);
   });
   descs.forEach((m, k) => write(m, ranges[k], tables!, k));
   const grownVertices = arena.vertexBuffers.map((b, k) => vertexBuffers[k] ?? b);

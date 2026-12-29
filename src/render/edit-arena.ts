@@ -164,17 +164,19 @@ export function placeInArena<B>(arena: MeshArena<B>, t: MeshArena<never>, free: 
 }
 
 /**
- * `arena` with arena mesh `a` replaced by mesh 0 of `t` (an arena of one mesh, rows already moved to its ranges), in
- * new arrays: the same index and the same rows (a replacement keeps the submesh count), its per-mesh entries and rows'
- * words those of the new mesh.
+ * `arena` with arena mesh `a` replaced by mesh 0 of `t` (an arena of one mesh, rows already moved to its ranges): the
+ * same index and the same rows (a replacement keeps the submesh count), its per-mesh entries and rows' words those of
+ * the new mesh. In new arrays, or with `owned` in the arrays of `arena` itself: an earlier call's result that nothing
+ * else holds yet, so that an edit copies the scene's tables once however many meshes it replaces. Never pass `owned`
+ * for the arena a scene draws.
  */
-export function replaceInArena<B>(arena: MeshArena<B>, t: MeshArena<never>, a: number): MeshArena<B> {
+export function replaceInArena<B>(arena: MeshArena<B>, t: MeshArena<never>, a: number, owned = false): MeshArena<B> {
   const first = arena.firstGeometry[a], twin = arena.twinGeometry[a], subs = arena.submeshCount[a];
   if (t.submeshCount[0] !== subs) throw new EngineError(`replaceInArena: mesh ${a} has ${subs} submeshes, the replacement ${t.submeshCount[0]}`);
-  const tg = t.geometry, geometry: Mutable<GeometryTable> = { ...arena.geometry };
-  const out: Mutable<MeshArena<B>> = { ...arena, geometry };
+  const tg = t.geometry, geometry: Mutable<GeometryTable> = owned ? arena.geometry : { ...arena.geometry };
+  const out: Mutable<MeshArena<B>> = owned ? arena : { ...arena, geometry };
   const replaceRow = <K extends RowTable>(key: K): void => {
-    const copy = geometry[key].slice() as GeometryTable[K];
+    const copy = (owned ? geometry[key] : geometry[key].slice()) as GeometryTable[K];
     for (let s = 0; s < subs; s++) {
       const value = tg[key][t.firstGeometry[0] + s];
       copy[first + s] = value;
@@ -188,7 +190,7 @@ export function replaceInArena<B>(arena: MeshArena<B>, t: MeshArena<never>, a: n
     geometry[key] = copy;
   };
   const replaceMesh = <K extends MeshTable>(key: K): void => {
-    const per = t[key].length, copy = out[key].slice() as MeshArena<B>[K];
+    const per = t[key].length, copy = (owned ? out[key] : out[key].slice()) as MeshArena<B>[K];
     copy.set(t[key].subarray(0, per), a * per);
     out[key] = copy;
   };
