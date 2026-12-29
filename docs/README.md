@@ -124,7 +124,7 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [Pass times API](reference/api/pass-times.md) | `zorzajs/pass-times`: GPU time of each screen pass, and of the engine's passes under a view list |
 | [Probe boxes API](reference/api/probe-boxes.md) | `zorzajs/probe-boxes`: irradiance probes in many turned boxes, one for each room |
 | [Reflection probes API](reference/api/reflection-probes.md) | `zorzajs/reflection-probes`: reflections of the room a surface is in |
-| [First-person layer API](reference/api/first-person.md) | `zorzajs/first-person`: hands and a weapon with their own angle of view that never sink into a wall |
+| [First-person layer API](reference/api/first-person.md) | Experimental `zorzajs/first-person`: hands and a weapon with their own angle of view that never sink into a wall |
 | [Screen effects API](reference/api/screen-effects.md) | `zorzajs/screen-effects`: FXAA, SMAA, motion blur, ambient occlusion and reflections |
 | [Devtools API](reference/api/devtools.md) | `zorzajs/devtools`: frame traces, statistics, the trace file, the overlay, the frame debugger, the GPU memory and shader inspectors, capture and replay |
 | [World streaming API](reference/api/streaming.md) | `createWorldStreamer`, `createSceneStreamTarget`, `distancePolicy`, and `heightPolicy` |
@@ -141,11 +141,11 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [UI API](reference/api/ui.md) | `zorzajs/ui`: menus, row and column layout and localisation |
 | [Packer API](reference/api/packer.md) | Experimental `zorzajs/pack` and `zorzajs/pack/worker`: `buildPack` and `createPackWorkers` |
 | [Asset analyzer](reference/api/analyzer.md) | `zorzajs/pack/analyze`, behind `zorzajs analyze` |
-| [Pack reader API](reference/api/pack-reader.md) | `zorzajs/asset`: `fetchPackStream`, `openPack`, `placeModel`, and `packLevel` |
+| [Pack reader API](reference/api/pack-reader.md) | `zorzajs/asset`: `fetchPackStream`, `openPack`, `placeModel`, and `packLevel`. Experimental `zorzajs/fetch-pack` and `zorzajs/fetch-pack/worker` load a whole pack in a worker |
 | [Shaders and hooks API](reference/api/shaders-and-hooks.md) | Portable material hooks, custom definitions, screen hooks and depth hooks |
 | [Water API](reference/api/water.md) | `createWaters`: shapes, live fields, rings, mirror views |
 | [Compute passes API](reference/api/compute.md) | `zorzajs/compute`: declared buffers, WebGPU compute passes, their WebGL 2 path, and buffers drawn as lines. Guide: [compute passes](guides/compute.md) |
-| [Volumetric media](reference/api/volumes-and-atmosphere.md#volumetric-media) | Experimental density fields, `createAtmosphere`, shadows, local light sampling, glass and packs |
+| [Volumetric media](reference/api/volumes-and-atmosphere.md#volumetric-media) | Experimental `zorzajs/volumes` and `SceneOptions.volumes`: density fields, `createAtmosphere`, shadows, local light sampling, glass and packs |
 | [Volume hooks API](reference/api/volume-hooks.md) | Experimental `zorzajs/volume-hooks`: flames, veils and mist from a WGSL function |
 | [CLI tools](reference/tools.md) | Flags, defaults, and exit codes for scripts in `tools/` |
 | [Stats](reference/stats.md) | Every field of `engine.stats` and the `__zorza` test record |

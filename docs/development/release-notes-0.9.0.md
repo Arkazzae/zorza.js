@@ -43,7 +43,7 @@ Most 0.8.2 projects run without a change. These points are the most likely to me
 - **[Leaves and hair](../guides/materials.md#softer-cut-edges).** `alphaToCoverage` smooths cut edges under multisampling, and `alphaHash` keeps their density far away.
 - **[Decals](../guides/decals.md).** `createDecals` marks whatever lies in a box, across edges and pipes, from a fixed pool while the game runs.
 - **[3D and array textures](../reference/api/texels.md)** for hooks and screen passes. A picture can be [compressed into blocks](../guides/assets-and-packs.md) as it loads.
-- **[Surface hooks](../reference/api/shaders-and-hooks.md)** can write the ambient and reflected light, hand two values to the light function and read compact attributes.
+- **[Surface hooks](../reference/api/shaders-and-hooks.md)** can write the ambient and reflected light, hand two values to the light function and read compact attributes. A blended one [reads the depth of the scene](../reference/api/shaders-and-hooks.md#the-scene-behind-a-blended-surface) behind it, for soft edges at a wall.
 - **[Compute passes](../guides/compute.md)** (WebGPU) over buffers, drawn as points or lines, and over 3D textures that material hooks and screen passes sample.
 - **[Waters](../reference/api/water.md).** Up to 16 pools in one scene, each at its own height and with its own look. `ripple(x, z)` starts a ring where a drop falls, and a mirror view that you draw shows what the screen does not hold.
 - **[Live materials](../guides/materials.md#change-a-material-while-the-game-runs).** Colour, alpha, metallic and roughness change while the scene runs, and the [variants](../reference/api/variants.md) of an imported model switch object by object.
@@ -79,5 +79,5 @@ Most 0.8.2 projects run without a change. These points are the most likely to me
 
 - **Devices.** The checks of this release ran on one NVIDIA card under Linux. Single pages, ASTC compression among them, also ran on an Apple M5 in Chrome. We have no phone and no Safari to test on.
 - **WebGPU only.** Occlusion culling, temporal upscaling, ambient occlusion, screen reflections, compute passes and the GPU bake have no WebGL 2 version. A compute pass can bring a CPU function for it.
-- **Experimental parts.** Volumes and volume hooks, GPU global illumination, height maps, surfaces on surfaces, `alphaToCoverage` and `alphaHash`, waters, route finding, marching cubes, HTML in the scene, `fetchPack`, model files, `zorzajs analyze` and `zorzajs fbx`. Their names, defaults and pictures may change in a later minor release.
+- **New and experimental.** Volume hooks and the new options of volumes, GPU global illumination, height maps, surfaces on surfaces, `alphaToCoverage` and `alphaHash`, waters, the first-person layer, wireframes, route finding, marching cubes, HTML in the scene, `fetchPack`, model files, `zorzajs analyze` and `zorzajs fbx`. Their names, defaults and pictures may change in a later minor release.
 - **Waters** are flat: they draw no waterfall and no displaced wave.

@@ -1,5 +1,7 @@
 # First-person layer
 
+> `zorzajs/first-person` is experimental in 0.9.0. Its names and options may change in a later minor release.
+
 `zorzajs/first-person` draws hands and a weapon with an angle of view of their own, over the world. From 0.9.0, on WebGPU and WebGL 2. The engine never imports it.
 
 ```ts
