@@ -850,7 +850,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     const canvas = st!.canvas as Partial<HTMLCanvasElement>;
     if (sizeless >= 0) {
       if (canvas.clientWidth !== 0 && canvas.clientHeight !== 0) sizeless = -1;
-      else if (++sizeless === 60) console.warn('zorzajs: the canvas still has no size after 60 frames; give it a width and a height in CSS');
+      else if (++sizeless === 60) console.warn('[zorza] the canvas still has no size after 60 frames; give it a width and a height in CSS');
     }
     if (claimed[claimed.length - 1] === claim) return (refused = false);
     if (!refused) {
