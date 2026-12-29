@@ -13,6 +13,7 @@
 // in buffer mode.
 
 import { parseBaseToc, tocFields } from './pack-toc-check.ts';
+import { authored, optionalFields, readOptionalFields } from './pack-toc-optional.ts';
 import { inflate, unpackToc } from './pack-inflate.ts';
 import { placeMesh } from './place-copies.ts';
 import {
@@ -44,7 +45,7 @@ import type {
   PackHeader, PackToc, ReducedClipFields, TextureVariantFormat, TocClearcoat, TocMaterial, TocSection, TocSpecular, TocTargetSlot, TocTexture,
   TocAuthoredScene, TocTextureRef, TocTextureVariant,
 } from './pack-format.ts';
-import { affineOfTransform, normalFrameTurns, placeMaterialUv, slotRefs, slotRegistry, type UvPlacement } from './texture-transform.ts';
+import { affineOfTransform, normalFrameTurns, placeMaterialUv, slotRefs, type UvPlacement } from './texture-transform.ts';
 import { isDefaultSampler, placeMaterialSampler, samplerState } from './texture-sampler.ts';
 import * as affine from '../core/math/uv-affine.ts';
 import type {
@@ -70,31 +71,32 @@ function assertLittleEndian(): void {
   }
 }
 
-/** The optional parts of the reader, one module for one dynamic import. */
-const authored = () => import('./pack-toc-authored.ts');
-/** The material fields of the optional family (pack-toc-lobes.ts), set by the first TOC that has one. */
-let optionalFields: typeof import('./pack-toc-authored.ts').optionalFields | undefined;
-
 async function readToc(header: PackHeader, stored: Uint8Array): Promise<PackToc> {
   if (crc32(stored) !== header.tocCrc32) throw new PackError('pack: TOC checksum mismatch (the TOC is corrupt)');
   if (header.flags & PACK_FLAG_DEFLATE_TOC) stored = await unpackToc(stored);
-  const toc = parseBaseToc(stored, tocEndOf(header));
-  const family = toc.materials.some(m => m.sheen || m.diffuseRoughness || m.iridescence || m.anisotropy || m.bump || (m.occlusion && !(m.ormPacked && (m.roughness ?? m.metallic))));
-  if (family || toc.models.some(m => m.authored !== undefined || m.materialVariants !== undefined) || toc.meshes.some(m => 'placements' in m || m.attributes?.some(a => a.format))) {
-    const more = await authored();
-    more.checkAuthoredScenes(tocFields, toc);
-    if (family) {
-      more.addLobeSlots(slotRegistry);
-      optionalFields = more.optionalFields;
-    }
-  }
-  return toc;
+  return readOptionalFields(parseBaseToc(stored, tocEndOf(header)));
 }
 
-async function decodeSection(s: TocSection, stored: Uint8Array, verify: boolean): Promise<Uint8Array> {
-  if (verify && crc32(stored) !== s.crc32) throw new PackError(`pack: section '${s.name}' checksum mismatch (corrupt data)`);
-  if (s.codec === 'raw') return stored;
-  return inflate(stored, s.rawLength, `section '${s.name}'`);
+/** How long sections decode back to back before the thread is given up to the page: half a frame at 60 Hz. */
+const SLICE_MS = 8;
+/**
+ * One section decodes at a time, those of every pack in one line: a pause between sections is only a pause when the
+ * next one has not already started, and a hundred started together inflate in one stretch.
+ */
+let turn: Promise<unknown> = Promise.resolve(), sliceStart = 0;
+
+function decodeSection(s: TocSection, stored: Uint8Array, verify: boolean): Promise<Uint8Array> {
+  const done = turn.then(async () => {
+    if (performance.now() - sliceStart > SLICE_MS) {
+      // A task of its own, after which the page has had its turn to draw.
+      await new Promise((resume) => setTimeout(resume));
+      sliceStart = performance.now();
+    }
+    if (verify && crc32(stored) !== s.crc32) throw new PackError(`pack: section '${s.name}' checksum mismatch (corrupt data)`);
+    return s.codec === 'raw' ? stored : inflate(stored, s.rawLength, `section '${s.name}'`);
+  });
+  turn = done.catch(Boolean);
+  return done;
 }
 
 /** Restore adjacent-slice R8 differences, reusing the input only when the caller owns it. */
@@ -144,8 +146,7 @@ export interface OpenPackOptions {
 
 export interface StreamPackOptions extends OpenPackOptions {
   /**
-   * Called once per section when it has arrived and been decoded. Sections
-   * arrive in file order but finish decoding in any order (raw ones first).
+   * Called once per section when it has arrived and been decoded, in file order.
    */
   onSection?: (index: number, bytes: Uint8Array) => void;
   /** Bytes received so far and the pack's total length (known from the TOC). */
