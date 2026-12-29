@@ -118,8 +118,8 @@ test('webgl2: a static keeps its origin when its mesh holds it, or a material re
   ] });
   engine.frame(scene, engine.createCamera(), 16);
   const xs = statics(gl).map((slot) => gl.dynamic.transforms[slot * TRANSFORM_FLOATS]);
-  // A surface hook is given world space only, so its wall moves; standing, vertex-hooked and blended ones do not.
-  assert.deepEqual(xs, [0, 0, 0, 100]);
+  // A surface hook is given world space only and a blended material reads none, so their walls move.
+  assert.deepEqual(xs, [0, 0, 100, 100]);
   engine.destroy();
 });
 
@@ -207,5 +207,53 @@ test('webgl2 edits: far statics added past the capacity at build are placed too,
   const moved = wall('pier', -10, 4);
   await publish(engine, scene, (e) => e.replaceMesh(0, moved), clock);
   assertDrawnWhere(gl, slots[0], moved, {}, 'the build\'s, replaced');
+  engine.destroy();
+});
+
+/** The slots of the blended draws, in draw order. */
+const blendedOrder = (gl: GlRenderScene): number[] => {
+  const set = gl.dynamic;
+  return Array.from(set.drawOrder.subarray(set.opaqueEnd, set.visibleItems), (it) => set.itemInstance[it]);
+};
+
+test('webgl2: blended statics in world coordinates sort far to near by their middles, from either side', async () => {
+  // Three panes one behind another along z, authored in world coordinates and listed middle, near, far.
+  const meshes = [wall('middle', 40, 0), wall('near', 40, 5), wall('far', 40, -5)];
+  const { engine, scene, gl } = await build({ meshes, materials: [{ name: 'pane', alphaMode: 'blend', alpha: 0.5 }], statics: meshes.map((_, mesh) => ({ mesh })) });
+  const [middle, near, far] = statics(gl), camera = engine.createCamera();
+  lookAt(camera, 40, 0, 20, 40, 0, 0);
+  engine.frame(scene, camera, 16);
+  assert.deepEqual(blendedOrder(gl), [far, middle, near]);
+  lookAt(camera, 40, 0, -20, 40, 0, 0);
+  engine.frame(scene, camera, 32);
+  assert.deepEqual(blendedOrder(gl), [near, middle, far]);
+  for (const [k, slot] of statics(gl).entries()) assertDrawnWhere(gl, slot, meshes[k], {}, `pane ${k}`);
+  engine.destroy();
+});
+
+test('webgl2: a blended static about its own origin is left as it was, to the bit', async () => {
+  const mesh = wall('window', 0);
+  const placed = { position: [3.25, 1, -2.5] as const, rotation: [0, 0.6, 0, 0.8] as const };
+  const { engine, gl } = await build({ meshes: [mesh, wall('far', 90)], materials: [{ name: 'pane', alphaMode: 'blend', alpha: 0.5 }], statics: [{ mesh: 0, ...placed }, { mesh: 1 }] });
+  const [slot] = statics(gl), at = slot * TRANSFORM_FLOATS;
+  assert.deepEqual(Array.from(gl.dynamic.transforms.subarray(at, at + 8)), Array.from(new Float32Array([...placed.position, 1, ...placed.rotation])));
+  engine.destroy();
+});
+
+test('webgl2 edits: a far blended static added, replaced and removed', async () => {
+  const { engine, scene, gl } = await build({ meshes: [wall('floor', 0)], materials: [{ name: 'a' }, { name: 'pane', alphaMode: 'blend', alpha: 0.5 }], statics: [{ mesh: 0 }] }, { editable: true });
+  const clock = { t: 0 }, far = wall('pane', 60, -20);
+  let added = -1;
+  await publish(engine, scene, (e) => { added = e.addMeshes([far]); e.addStatics([{ mesh: added, materials: [1], group: 3 }]); }, clock);
+  let slot = statics(gl)[1];
+  assertDrawnWhere(gl, slot, far, {}, 'added');
+  assert.equal(gl.dynamic.transforms[slot * TRANSFORM_FLOATS], 60);
+  const moved = wall('pane', -30, 8);
+  await publish(engine, scene, (e) => e.replaceMesh(added, moved), clock);
+  slot = statics(gl)[1];
+  assertDrawnWhere(gl, slot, moved, {}, 'replaced');
+  assert.equal(gl.dynamic.transforms[slot * TRANSFORM_FLOATS], -30);
+  await publish(engine, scene, (e) => e.removeStatics(3), clock);
+  assert.equal(statics(gl).length, 1);
   engine.destroy();
 });
