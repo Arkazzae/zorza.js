@@ -44,6 +44,7 @@
     "./shadow-slots": "./src/scene/shadow-slots.ts",
     "./variants": "./src/scene/variants.ts",
     "./volumes": "./src/scene/add-volume.ts",
+    "./volume-hooks": "./src/volume-hooks/index.ts",
     "./exchange": "./src/exchange/index.ts",
     "./css3d": "./src/css3d/index.ts",
     "./snapshot": "./src/snapshot/index.ts",

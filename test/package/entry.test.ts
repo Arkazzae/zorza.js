@@ -46,6 +46,7 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './prefabs': 'src/scene/prefabs.ts',
   './shadow-slots': 'src/scene/shadow-slots.ts',
   './volumes': 'src/scene/add-volume.ts',
+  './volume-hooks': 'src/volume-hooks/index.ts',
   './variants': 'src/scene/variants.ts',
   './exchange': 'src/exchange/index.ts',
   './exr': 'src/asset/exr.ts',
@@ -206,6 +207,10 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
   './prefabs': { values: ['createPrefab'], types: ['Prefab', 'PrefabCopy', 'PrefabSpawnOptions'] },
   './shadow-slots': { values: ['hasShadow', 'moveShadow', 'setShadowStrength'], types: [] },
   './volumes': { values: ['addVolume'], types: [] },
+  './volume-hooks': {
+    values: ['volumeHook'],
+    types: ['HookedVolume', 'HookedVolumeDesc', 'VolumeHook', 'VolumeHookDesc', 'VolumeHookValues', 'VolumeMediumHook', 'VolumeSteps'],
+  },
   './variants': { values: ['activeVariant', 'linkVariants', 'selectVariant', 'variantNames', 'withVariants'], types: ['VariantTarget'] },
   './geometry': {
     values: [

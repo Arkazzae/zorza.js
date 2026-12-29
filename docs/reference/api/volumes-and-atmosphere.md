@@ -193,6 +193,10 @@ smoke.position.y += 0.5;
 Glass and `volumeFade` materials are compiled when the scene loads. Set `SceneOptions.reserveVolumes` to make them read volumes added later. It takes the coverage targets and the split main pass those materials need, whether or not a volume is added. Without it they are drawn as before, and a development build warns once.
 
 
+### A medium that is a function
+
+From 0.9.0, a box can take its density, colour and glow at every point from a WGSL function, for flames, veils and moving mist. See [volumes as functions](volume-hooks.md).
+
 `createAtmosphere` makes one world-aligned density box that holds ground fog and a cloud layer. A ray through it crosses both with one extinction and one sun direction.
 
 ```ts

@@ -216,6 +216,16 @@
       "api": [{ "pages": [{ "doc": "reference/api/volumes-and-atmosphere", "alias": true }] }]
     },
     {
+      "id": "volume-hooks",
+      "name": "Volumes as functions",
+      "import": "zorzajs/volume-hooks",
+      "status": "experimental",
+      "importLine": "import { volumeHook } from 'zorzajs/volume-hooks';",
+      "summary": "Flames, veils and mist: a volume whose density, colour and glow come from a WGSL function.",
+      "source": "docs/reference/api/volume-hooks.md",
+      "api": [{ "pages": ["reference/api/volume-hooks"] }]
+    },
+    {
       "id": "variants",
       "name": "Material variants",
       "import": "zorzajs/variants",

@@ -7,6 +7,7 @@ import { createGlBuffer, createGlTexture } from '../../gpu/resources-gl.ts';
 import type { Camera } from '../../scene-contract/camera.ts';
 import { F_CAMERA, F_TIME } from '../material-layout.ts';
 import type { QualityKnobs } from '../quality.ts';
+import type { VolumeHookScene } from '../volume-hook.ts';
 import { checkLightRadii, writeLightRadii } from '../volume-radius.ts';
 import { createGlTable, writeGlTable } from './tables.ts';
 import { createVolumeVisibility, prepareVolumes, VolumeField, type VolumeCapabilities, type VolumeDesc } from '../volume-fields.ts';
@@ -94,7 +95,7 @@ export function createGlVolumes(
 
 export function createGlVolumePass(
   owner: GlOwner, memory: GpuMemory, knobs: QualityKnobs, hdr: boolean, frameUniform: Float32Array,
-  lighting: VolumeLighting, descriptors: readonly (VolumeDesc | VolumeField<GlVolumeDensity>)[], coverageMode = 0, store = memory,
+  lighting: VolumeLighting & VolumeHookScene<GlTexture>, descriptors: readonly (VolumeDesc | VolumeField<GlVolumeDensity>)[], coverageMode = 0, store = memory,
 ): GlVolumes {
   const { gl } = owner;
   const coverageEnabled = coverageMode !== 0;
@@ -120,7 +121,10 @@ export function createGlVolumePass(
   }
   function marchProgram(variant: number): WebGLProgram {
     const shadows = (variant & 1) !== 0, local = (variant & 2) !== 0, localShadows = (variant & 8) !== 0;
-    const march = program(`volume march ${variant}`, volumeMarchGlsl(!hdr, shadows, local, (variant & 4) !== 0, localShadows, (variant & 16) !== 0, (variant & 32) !== 0, (variant & 64) !== 0), VolumeStruct.name, VOLUME_BINDING);
+    const medium = media[fieldVariants.indexOf(variant)];
+    const code = volumeMarchGlsl(!hdr, shadows, local, (variant & 4) !== 0, localShadows, (variant & 16) !== 0, (variant & 32) !== 0, (variant & 64) !== 0);
+    const march = program(`volume march ${variant}`, medium?.glsl(code) ?? code, VolumeStruct.name, VOLUME_BINDING);
+    medium?.program(march);
     gl.uniform1i(gl.getUniformLocation(march, 'density'), UNIT_BASE);
     gl.uniform1i(gl.getUniformLocation(march, 'opaqueDepth'), UNIT_ORM);
     gl.uniform1i(gl.getUniformLocation(march, 'ambientCube'), UNIT_AMBIENT);
@@ -135,6 +139,9 @@ export function createGlVolumePass(
   const localShadowMaps = knobs.shadowMapSize > 0 && knobs.shadowCasters > 0;
   const sized = checkLightRadii(lighting.lights);
   const fieldVariants = fields.map(field => field.marchVariant(shadowMaps, localShadowMaps, sized));
+  // Volumes whose medium is a function (zorzajs/volume-hooks): each adds its block and textures to its march.
+  const media = fields.map(field => field.hook?.gl(owner, lighting));
+  const bindMedium = media.map(medium => medium?.bind(own));
   const programs = new Map<number, WebGLProgram>();
   for (const variant of new Set(fieldVariants)) programs.set(variant, marchProgram(variant));
   const fieldPrograms = fieldVariants.map(variant => programs.get(variant)!);
@@ -312,7 +319,8 @@ export function createGlVolumePass(
       bind(UNIT_ORM, gl.TEXTURE_2D, depth!);
       for (let i = 0; i < visibility.count; i++) {
         const index = visibility.indices[i], field = fields[index];
-        if (temporal) gl.bindBuffer(gl.UNIFORM_BUFFER, volumeBuffer.handle);
+        // Each time: the history and a hook's block leave the generic binding on their own buffers.
+        gl.bindBuffer(gl.UNIFORM_BUFFER, volumeBuffer.handle);
         writeVolumeParameters(volumeFloats, field, frame, lighting);
         gl.bufferSubData(gl.UNIFORM_BUFFER, 0, volumeFloats);
         gl.bindFramebuffer(gl.FRAMEBUFFER, s.fbo);
@@ -322,7 +330,9 @@ export function createGlVolumePass(
         bind(UNIT_BASE, gl.TEXTURE_3D, field.density.texture);
         bind(UNIT_NORMAL, gl.TEXTURE_3D, (field.detail ?? field.density).texture);
         if (radiusTable !== null) bind(UNIT_EMISSIVE, gl.TEXTURE_2D, radiusTable.texture.handle);
+        bindMedium[index]?.(frame.uniform, field);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
+        media[index]?.unbind();
 
         if (coverageFbo !== null) {
           gl.bindFramebuffer(gl.FRAMEBUFFER, coverageFbo);
