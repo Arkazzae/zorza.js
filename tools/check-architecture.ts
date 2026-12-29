@@ -283,6 +283,14 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
     { to: 'src/core', why: 'the optional navigation entry refuses bad mesh data with the load-time error class' },
     { to: 'src/physics/character.ts', typeOnly: true, from: ['src/navigation/route-follower.ts'], why: 'the follower steers a character controller and does not load the physics engine' },
   ],
+  'src/cloth': [
+    { to: 'src/core', why: 'the optional cloth entry (zorzajs/cloth) refuses with the load-time error class' },
+    { to: 'src/asset/mesh-builder.ts', from: ['src/cloth/mesh.ts'], why: 'clothMesh and clothSkin build the skinned mesh a net drives' },
+    { to: 'src/scene-contract', typeOnly: true, why: 'the mesh a cloth builds' },
+    { to: 'src/physics', typeOnly: true, from: ['src/cloth/world.ts'], why: 'a cloth meets the colliders of a world the game passes in, and does not load the physics engine' },
+    { to: 'src/engine.ts', typeOnly: true, from: ['src/cloth/draw.ts'], why: 'a cloth draws through the joint methods of the public scene' },
+    { to: 'src/scene/instance.ts', typeOnly: true, from: ['src/cloth/draw.ts', 'src/cloth/world.ts'], why: 'the object a cloth moves' },
+  ],
   'src/physics2d': [
     { to: 'src/core', why: '§12: the standalone XY solver uses only core' },
   ],
@@ -703,6 +711,8 @@ export const DETERMINISTIC: readonly { path: string; why: string }[] = [
   { path: 'src/physics/', why: '§12: the step path uses only + − × ÷ and Math.sqrt' },
   { path: 'src/physics2d/', why: '§12: the XY step and snapshot replay are deterministic' },
   { path: 'src/navigation/', why: '§12: a game may replay the routes its characters walk' },
+  { path: 'src/cloth/world.ts', why: '§12: the same calls give a cloth the same motion, as they give the bodies' },
+  { path: 'src/cloth/net.ts', why: '§12: the rest points and lengths the cloth step starts from' },
   { path: 'src/core/math/deterministic-angle.ts', why: '§12: both solvers use the same deterministic angle reduction' },
   { path: 'src/asset/pack-format.ts', why: '§3: its quantisers run in the Node packer and in every browser\'s reader, which must agree bit for bit' },
   { path: 'src/asset/pack-codec.ts', why: '§3: its quantisers run in the Node packer and in every browser\'s reader, which must agree bit for bit' },

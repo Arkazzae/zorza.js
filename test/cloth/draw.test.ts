@@ -1,0 +1,84 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { clothMesh, clothSkin, createClothWorld } from '../../src/cloth/index.ts';
+import { drawn, fakeScene } from './scene.ts';
+
+const shape = { columns: 5, rows: 4, width: 2, height: 1.5 } as const;
+/** Grid vertex (x, y) of a mesh subdivided 3 times over `shape`. */
+const vertex = (x: number, y: number): number => y * 13 + x;
+
+test('the grid mesh of a flat sheet lies on the net, faces +Z and runs its texture once', () => {
+  const mesh = clothMesh(shape, { name: 'sheet' });
+  assert.equal(mesh.layout, 'skinned');
+  assert.equal(mesh.vertices.length / 32, 13 * 10);
+  assert.equal(mesh.indices.length / 2, 12 * 9 * 6);
+  const scene = fakeScene(), world = createClothWorld(), cloth = world.add({ ...shape, position: [1, 2, 3] });
+  cloth.draw(scene, 0);
+  // Vertex (6, 3) is half way across and a third of the way down.
+  const p = drawn(scene, mesh, vertex(6, 3));
+  assert.ok(Math.abs(p[0] - 1) < 2e-3 && Math.abs(p[1] - 1.5) < 2e-3 && Math.abs(p[2] - 3) < 2e-3, String(p));
+  const normalZ = new DataView(mesh.vertices.buffer, mesh.vertices.byteOffset).getInt16(8 + 0, true);
+  assert.equal(normalZ, 0); // octahedral x of +Z
+});
+
+test('a turned and moved cloth takes its mesh, offsets along the normal included', () => {
+  // A vertex 0.1 m in front of the middle of the sheet.
+  const mesh = clothSkin(shape, { name: 'badge', positions: [0, -0.5, 0.1, 0.1, -0.5, 0.1, 0, -0.6, 0.1], indices: [0, 2, 1] });
+  const scene = fakeScene(), world = createClothWorld();
+  const cloth = world.add({ ...shape, pins: [] });
+  cloth.draw(scene, 0);
+  // A quarter turn about Y: the sheet's front now faces +X.
+  cloth.teleport([10, 0, 0], [0, Math.SQRT1_2, 0, Math.SQRT1_2]);
+  world.write();
+  const p = drawn(scene, mesh, 0);
+  assert.ok(Math.abs(p[0] - 10.1) < 2e-3 && Math.abs(p[1] + 0.5) < 2e-3 && Math.abs(p[2]) < 2e-3, String(p));
+});
+
+test('a net blown past its bounds scales its object, so the sphere the engine culls with holds every vertex', () => {
+  const mesh = clothMesh(shape, { name: 'flag' });
+  const scene = fakeScene(), world = createClothWorld(), cloth = world.add({ ...shape, pins: 'corners', maxStretch: 0 });
+  cloth.draw(scene, 0);
+  const radius = Math.hypot(...Array.from(mesh.boundsMax!));
+  assert.equal(scene.object.scale, 1);
+  const inside = (): void => {
+    for (let v = 0; v < 130; v++) {
+      const p = drawn(scene, mesh, v), o = scene.object.position;
+      assert.ok(Math.hypot(p[0] - o.x, p[1] - o.y, p[2] - o.z) <= radius * scene.object.scale + 1e-3, `vertex ${v}`);
+    }
+  };
+  inside();
+  cloth.movePin(0, -8, 0, 0);
+  for (let i = 0; i < 2; i++) world.fixedStep();
+  world.write();
+  assert.ok(scene.object.scale > 1, 'pins pulled far apart');
+  inside();
+  // The held corner is still drawn where it is.
+  const p = drawn(scene, mesh, 0);
+  assert.ok(Math.abs(p[0] + 8) < 5e-3, String(p));
+});
+
+test('a resting or inactive cloth uploads nothing, and removal gives the joints back', () => {
+  const scene = fakeScene(), world = createClothWorld(), cloth = world.add(shape);
+  cloth.draw(scene, 0);
+  assert.throws(() => cloth.draw(scene, 0), /drawn already/);
+  for (let i = 0; i < 600; i++) { world.step(1 / 60); world.write(); }
+  assert.ok(cloth.sleeping);
+  const marks = scene.marks;
+  for (let i = 0; i < 10; i++) { world.step(1 / 60); world.write(); }
+  assert.equal(scene.marks, marks);
+  cloth.wake();
+  cloth.active = false;
+  world.step(1 / 60);
+  world.write();
+  assert.equal(scene.marks, marks);
+  cloth.remove();
+  assert.equal(scene.object.removed, true);
+  assert.equal(scene.freed, 20);
+});
+
+test('bad meshes are refused', () => {
+  assert.throws(() => clothMesh(shape, { name: 'fine', subdivide: 0 }), /clothMesh: 'fine': subdivide/);
+  assert.throws(() => clothSkin(shape, { name: 'none', positions: [], indices: [] }), /needs positions/);
+  assert.equal(clothMesh(shape, { name: 'named', material: 'linen' }).material, 'linen');
+});

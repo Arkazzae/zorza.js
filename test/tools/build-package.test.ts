@@ -36,6 +36,7 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './physics': 'src/physics/index.ts',
   './physics2d': 'src/physics2d/index.ts',
   './navigation': 'src/navigation/index.ts',
+  './cloth': 'src/cloth/index.ts',
   './screen-effects': 'src/screen-effects/index.ts',
   './compute': 'src/compute/index.ts',
   './background': 'src/render/background.ts',
