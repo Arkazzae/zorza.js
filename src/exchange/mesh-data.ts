@@ -3,7 +3,7 @@
 
 import { dequantizeUnorm16, octDecodeSnorm16, VERTEX_OFFSET_COLOR, VERTEX_OFFSET_NORMAL_TANGENT, VERTEX_OFFSET_POSITION, VERTEX_OFFSET_UV, vertexStrideOf } from '../asset/pack-format.ts';
 import { fail } from '../core/assert.ts';
-import type { MeshDesc, NamedMesh } from '../scene-contract/content-types.ts';
+import type { MeshDesc, MeshPlacement, NamedMesh } from '../scene-contract/content-types.ts';
 import { toFile, type ExportContent, type Losses, type Space } from './common.ts';
 
 export interface MeshArrays {
@@ -35,7 +35,7 @@ export function readMeshes(fn: string, content: ExportContent, space: Space, los
   if (content.statics && content.statics.length > 0) losses.add('statics', 'placements are not written; meshes are in their own space', content.statics.length);
   if (content.lights !== undefined && Object.keys(content.lights as object).length > 0) losses.add('lights', 'lights are not written');
   const materialNames = content.materials?.map((m) => m.name) ?? [];
-  return content.meshes.map((mesh, m) => {
+  return content.meshes.flatMap((mesh, m) => {
     const name = mesh.name || `mesh${m}`;
     const where = `${fn}: mesh '${name}'`;
     const count = mesh.vertexCount;
@@ -62,8 +62,6 @@ export function readMeshes(fn: string, content: ExportContent, space: Space, los
       }
       if (colors) for (let c = 0; c < 4; c++) colors[v * 4 + c] = mesh.vertices[o + VERTEX_OFFSET_COLOR + c] / 255;
     }
-    toFile(positions, space.zUp, 1 / space.unit);
-    toFile(normals, space.zUp, 1);
     if (hasLightmapUvs(mesh)) losses.add(`mesh '${name}'.lightmapUvs`, 'the second UV set is not written');
     if (mesh.layout === 'skinned') losses.add(`mesh '${name}'.skin`, 'joints and weights are not written');
     if (mesh.morph) losses.add(`mesh '${name}'.morph`, 'morph targets are not written');
@@ -89,6 +87,43 @@ export function readMeshes(fn: string, content: ExportContent, space: Space, los
       }
       return { material, indices };
     });
-    return { name, count, positions, normals, uvs, colors, parts };
+    // A mesh kept once is written where each of its copies stands in the model, as placeSharedModel places them.
+    const read = { name, count, positions, normals, uvs, colors, parts };
+    const copies = mesh.placements?.length ? mesh.placements.map((copy: MeshPlacement, k: number) => copyOf(read, copy, k)) : [read];
+    for (const copy of copies) {
+      toFile(copy.positions, space.zUp, 1 / space.unit);
+      toFile(copy.normals, space.zUp, 1);
+    }
+    return copies;
   });
+}
+
+/** `mesh` moved, turned and scaled as `copy` says; a mirrored one turns its triangles round. */
+function copyOf(mesh: MeshArrays, copy: MeshPlacement, index: number): MeshArrays {
+  const { position: t, rotation: [x, y, z, w], scale: s } = copy;
+  const turn = (v: Float32Array, i: number): void => {
+    const a = v[i], b = v[i + 1], c = v[i + 2];
+    const u = 2 * (y * c - z * b), p = 2 * (z * a - x * c), q = 2 * (x * b - y * a);
+    v[i] = a + w * u + y * q - z * p;
+    v[i + 1] = b + w * p + z * u - x * q;
+    v[i + 2] = c + w * q + x * p - y * u;
+  };
+  const positions = mesh.positions.slice(), normals = mesh.normals.slice();
+  for (let i = 0; i < positions.length; i += 3) {
+    for (let c = 0; c < 3; c++) {
+      positions[i + c] *= s[c];
+      normals[i + c] /= s[c];
+    }
+    turn(positions, i);
+    for (let c = 0; c < 3; c++) positions[i + c] += t[c];
+    const l = Math.hypot(normals[i], normals[i + 1], normals[i + 2]) || 1;
+    for (let c = 0; c < 3; c++) normals[i + c] /= l;
+    turn(normals, i);
+  }
+  const parts = s[0] * s[1] * s[2] > 0 ? mesh.parts : mesh.parts.map(({ material, indices }) => {
+    const back = indices.slice();
+    for (let i = 0; i < back.length; i += 3) [back[i + 1], back[i + 2]] = [back[i + 2], back[i + 1]];
+    return { material, indices: back };
+  });
+  return { ...mesh, name: `${mesh.name}.${index + 1}`, positions, normals, parts };
 }

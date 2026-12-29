@@ -95,6 +95,8 @@ export interface GltfLightDesc {
   readonly outerAngle?: number;
   readonly visible?: boolean;
   readonly castShadows?: boolean;
+  /** The size of the lamp (LightDesc.radius). Not written; reported in the losses. */
+  readonly radius?: number;
   readonly channels?: number;
   readonly layer?: number;
 }
@@ -593,6 +595,7 @@ function material(ctx: Context, index: number, tint: readonly number[] | null): 
     if (normal) out.normalTexture = { ...normal, scale: m.normalScale };
     slot(out, 'emissiveTexture', textureInfo(ctx, m, m.emissiveTexture, 'emissive', m.emissiveUv));
     const emissive = rgb(m.emissive, 'emissive').map((v) => Math.max(0, v));
+    if (rgb(m.emissive, 'emissive').some((v) => v < 0)) lose('emissive', 'a negative value is written as 0');
     const strength = Math.max(1, ...emissive);
     out.emissiveFactor = emissive.map((v) => v / strength);
     if (strength > 1) extension('KHR_materials_emissive_strength', { emissiveStrength: strength });
@@ -655,7 +658,8 @@ function glassExtensions(
     const depth = textureInfo(ctx, m, glass.thicknessTexture, 'thickness', glass.thicknessUv);
     if (depth) volume.thicknessTexture = depth;
     if (tinted) volume.attenuationDistance = distance;
-    volume.attenuationColor = numbers(`material '${m.name}' attenuationColor`, glass.attenuationColor, [1, 1, 1]);
+    volume.attenuationColor = numbers(`material '${m.name}' attenuationColor`, glass.attenuationColor, [1, 1, 1])
+      .map((v) => clamp(v, 'attenuationColor', 'glass.attenuationColor'));
     extension('KHR_materials_volume', volume);
   }
   if ((glass.dispersion ?? 0) > 0) extension('KHR_materials_dispersion', { dispersion: glass.dispersion });
@@ -762,6 +766,7 @@ function lightOf(ctx: Context, l: GltfLightDesc, index: number): Json {
   if (l.castShadows) ctx.losses.once(`light '${name}'.castShadows`, 'light shadows are not written');
   if (l.channels !== undefined && (l.channels >>> 0) !== 0xffffffff) ctx.losses.once(`light '${name}'.channels`, 'light channels are not written');
   if ((l.layer ?? 0) !== 0) ctx.losses.once(`light '${name}'.layer`, 'the light layer is not written');
+  if (l.radius) ctx.losses.once(`light '${name}'.radius`, 'the size of a lamp is not written');
   const out: Json = { name, type: l.kind, color: color.map((v) => v / peak), intensity };
   if (l.kind !== 'directional' && l.range !== undefined && l.range !== Infinity) {
     if (!(l.range > 0)) fail(`exportGltf: light '${name}': range must be positive`);
@@ -993,6 +998,8 @@ export function gltfInputFromContent(
     const nodeId = s.id ?? id;
     const name = s.name ?? meshes[mesh]?.name ?? String(nodeId);
     const lose = (field: string, detail: string): void => losses.once(`node '${name}'.${field}`, detail);
+    // A copy that placeSharedModel placed names its source; any other static of such a mesh is drawn as one.
+    if (meshes[mesh]?.placements && !s.source) lose('placements', 'one copy is written, as a static of the mesh is drawn; placeSharedModel places them all');
     if (s.lightmap) lose('lightmap', 'the lightmap placement is not written');
     if (s.lightMask !== undefined && (s.lightMask >>> 0) !== 0xffffffff) lose('lightMask', 'the light mask is not written');
     if (s.castShadows === false) lose('castShadows', 'switching shadow casting off is not written');

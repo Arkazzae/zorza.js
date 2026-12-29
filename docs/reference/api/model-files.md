@@ -95,6 +95,8 @@ A file whose length is `84 + 50 × triangles` is read as binary, even if its hea
 
 `exportObj` gives every object and material a name of its own: a second `part` is written as `part.2`. An object name loses `#`, `\` and runs of spaces; a material name loses line ends and a trailing `\`. Each name written differently is listed in the losses.
 
+A mesh with `MeshDesc.placements` is written once for each copy, where the copy stands in the model.
+
 Only static geometry is written. Skin, morph targets, lightmap and secondary UVs, custom attributes and tangents are listed in the losses, as is whatever the format cannot hold. [`exportGltf`](exchange.md#gltf-export) reports in the same `ExchangeLoss` records.
 
 ## Precision

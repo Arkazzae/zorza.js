@@ -372,3 +372,24 @@ test('the render states a file cannot hold are listed', () => {
   // What changes nothing drawn is no loss.
   assert.deepEqual(lost({ depthBias: { constant: 0 }, depthWrite: true }), []);
 });
+
+test('what glTF cannot keep of a lamp\'s size, a negative glow, an over-bright tint and shared copies is listed', () => {
+  const wheel = {
+    ...buildMesh({ name: 'wheel', positions: [0, 0, 0, 1, 0, 0, 1, 1, 0], indices: [0, 1, 2] }),
+    placements: [{ position: [2, 0, 0], rotation: [0, 0, 0, 1], scale: [1, 1, 1], node: 0, instance: -1 }] as const,
+  };
+  const input = gltfInputFromContent({
+    meshes: [wheel],
+    materials: [{ name: 'm', emissive: [-1, 0.5, 0], glass: { transmission: 1, attenuationColor: [1.5, 1, 0.2], attenuationDistance: 1, thickness: 0.1 } }],
+    lights: [{ kind: 'point', name: 'lamp', position: [0, 1, 0], range: 5, radius: 0.3 }],
+  }, [{ mesh: 0, name: 'bare' }, { mesh: 0, name: 'placed', source: { node: 0, instance: -1 } }]);
+  const out = exportGltf(input);
+  const elements = out.losses.map((l) => l.element);
+  for (const element of ["node 'bare'.placements", "light 'lamp'.radius", "material 'm'.emissive", "material 'm'.glass.attenuationColor"]) {
+    assert.ok(elements.includes(element), `${element} in ${elements.join()}`);
+  }
+  assert.ok(!elements.includes("node 'placed'.placements"));
+  const json = readGlb(out.files[0].bytes).json;
+  assert.deepEqual(json.materials[0].extensions.KHR_materials_volume.attenuationColor.map((v: number) => Math.round(v * 10) / 10), [1, 1, 0.2]);
+  assert.deepEqual(json.materials[0].emissiveFactor, [0, 0.5, 0]);
+});
