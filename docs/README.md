@@ -43,6 +43,7 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [Diffuse global illumination](guides/global-illumination.md) | Bake lightmaps for walls and update indirect light as objects and lights move |
 | [Fog](guides/fog.md) | Exponential squared fog, density math, sky opt-out, tone mapping, porting from three.js or Babylon.js |
 | [Backgrounds](guides/backgrounds.md) | Screen images, turning skies and background hooks |
+| [Decals](guides/decals.md) | Bullet marks, soot, stains and footprints on whatever is hit |
 | [Captured environments](guides/captured-environments.md) | Reflections and probes captured from the scene |
 | [Water, atmosphere, and volumetric media](guides/water-and-atmosphere.md) | Experimental `createWater`, depth screen hooks, `createAtmosphere` clouds/weather, and `SceneOptions.volumes` |
 | [Particles](guides/particles.md) | GPU billboard kinds, emitters, shapes, ground bounce, soft particles, sorting |
@@ -99,6 +100,7 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [Content and geometry API](reference/api/content-and-geometry.md) | Scene content, `zorzajs/geometry`, `zorzajs/exr`, `zorzajs/svg` and `zorzajs/font` |
 | [Camera controls API](reference/api/controls.md) | `zorzajs/controls` flight, map and arcball cameras, stereo pair |
 | [Background API](reference/api/background.md) | `zorzajs/background` images, skies and hooks |
+| [Decals API](reference/api/decals.md) | `zorzajs/decals`: marks on surfaces, placed while the game runs |
 | [Upscaling API](reference/api/upscale.md) | `zorzajs/upscale` temporal upscaling on WebGPU |
 | [Tone API](reference/api/tone.md) | `zorzajs/tone` exposure meter and a film curve of your own |
 | [Captured environments API](reference/api/capture.md) | `zorzajs/capture` environments captured from a scene |

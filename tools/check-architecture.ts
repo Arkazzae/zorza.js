@@ -244,6 +244,15 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
     { to: 'src/render', why: 'the entry hands the scene to the timing module of its backend' },
     { to: 'src/engine.ts', typeOnly: true, why: 'the entry takes a Scene' },
   ],
+  'src/decals': [
+    { to: 'src/core', why: 'the optional entry zorzajs/decals refuses bad input with the load-time error class; colours and quaternions' },
+    { to: 'src/engine.ts', typeOnly: true, why: 'the entry takes a Scene' },
+    { to: 'src/render', why: 'the entry hands the scene to the renderer: its frame set, draw resources and light clusters' },
+    { to: 'src/gpu', why: 'it makes its buffer and textures through the context records' },
+    { to: 'src/scene/instance.ts', why: 'a decal rides an instance: its world pose' },
+    { to: 'src/scene-contract', why: 'the camera it prepares for and the check of visibility bits' },
+    { to: 'shaders', why: 'the decal edit of the forward text, loaded with the scene that has decals' },
+  ],
   'src/occlusion': [
     { to: 'src/core', why: 'the optional entry zorzajs/occlusion refuses bad options with the load-time error class' },
     { to: 'src/render', why: 'the entry hands the scene to the culling pass' },
@@ -423,7 +432,7 @@ export const SHADER_TABLES: readonly string[] = [
   'src/render/lights.ts', 'src/render/material-layout.ts', 'src/render/post-settings.ts', 'src/render/post-tonemap.ts',
   'src/render/lobe-layout.ts', 'src/render/state-layout.ts',
   'src/render/struct-layout.ts', 'src/render/taa-math.ts', 'src/render/upscale-math.ts', 'src/render/particle-layout.ts',
-  'src/render/volume-layout.ts', 'src/render/gl/struct-glsl.ts',
+  'src/render/volume-layout.ts', 'src/render/decal-layout.ts', 'src/render/gl/struct-glsl.ts',
 ];
 
 /** Code that runs in the browser: no `node:` imports. */
@@ -564,6 +573,15 @@ export const LAZY: readonly LazyModule[] = [
   { path: 'src/render/pass-times-webgpu.ts', why: 'pass timestamps on WebGPU (zorzajs/pass-times)' },
   { path: 'src/render/gl/pass-times.ts', why: 'pass timer queries on WebGL 2 (zorzajs/pass-times)' },
   { path: 'src/render/frame-extension.ts', why: 'group 0 of an optional entry\'s own (frame sets it adds)' },
+  { path: 'src/render/decal-layout.ts', why: 'the decal buffer\'s layout (zorzajs/decals)' },
+  { path: 'src/decals/index.ts', why: 'the optional entry zorzajs/decals; the engine never loads it' },
+  { path: 'src/decals/create.ts', why: 'what createDecals loads with a scene (zorzajs/decals)' },
+  { path: 'src/decals/pool.ts', why: 'the decal pool of zorzajs/decals' },
+  { path: 'src/decals/images.ts', why: 'the decal pictures (zorzajs/decals)' },
+  { path: 'src/decals/webgpu.ts', why: 'decals on WebGPU (zorzajs/decals)' },
+  { path: 'src/decals/gl.ts', why: 'decals on WebGL 2 (zorzajs/decals)' },
+  { path: 'shaders/decals.wgsl.ts', why: 'the decal edit of the forward text (zorzajs/decals)' },
+  { path: 'shaders/gl/decals.glsl.ts', why: 'the decal edit of the WebGL 2 forward text (zorzajs/decals)' },
   { path: 'src/occlusion/index.ts', why: 'the optional entry zorzajs/occlusion; the engine never loads it' },
   { path: 'src/render/occlusion-stats.ts', why: 'the options and figures of zorzajs/occlusion' },
   { path: 'src/render/occlusion.ts', why: 'hierarchical depth occlusion on WebGPU (zorzajs/occlusion)' },
