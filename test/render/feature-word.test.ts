@@ -16,7 +16,7 @@ import {
 import {
   ALPHA_BLEND, ALPHA_MASK, FEATURE_COLORS, FEATURE_LOW, FEATURE_MORPH, FEATURE_SPECULAR, FEATURE_TEXTURES, GROUP_SPECULAR, SPECULAR_BOTH_MAPS,
   SPECULAR_FACTORS, SPECULAR_STATES, TEXTURE_SETS, TEX_ALL, TEX_BASE, UNLIT, UVX_NORMAL, featureSpecular, geometryFeatures, groupFeatures,
-  coatGlassText, materialFeatures, FEATURE_MIRROR, FEATURE_STRETCH,
+  glassMapsText, materialFeatures, FEATURE_MIRROR, FEATURE_STRETCH,
 } from '../../src/render/materials.ts';
 import { customIndex, wordIndexOf } from '../../src/render/forward-variants.ts';
 import { optionsOf, programKey, unsupportedFeatures } from '../../src/render/gl/programs.ts';
@@ -134,7 +134,7 @@ test('past index 5 119 a scene build fails with an EngineError naming the materi
   assert.equal(CUSTOM_VARIANT_FIRST + CUSTOM_VARIANTS, 65536);
   assert.equal(VARIANT_SLOTS, 65536);
   // Some of these words draw a clear coat, over glass too, whose texts a scene that declares one loads first (renderer.ts).
-  coatGlassText.wgsl = (await import('../../src/render/coat-glass.ts')).COAT_GLASS;
+  glassMapsText.wgsl = (await import('../../src/render/coat-glass.ts')).COAT_GLASS;
   await loadCoatText();
   // Fill one engine's life: 2 560 words with the morph bit, as many scenes with morphed meshes would.
   for (let k = 0; forward.features.next < FEATURE_INDICES; k++) featureIndex(forward.features, FEATURE_MORPH | (k << 12) | (k & 0xff), `material ${k}`);

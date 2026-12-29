@@ -179,7 +179,7 @@ export function makeMaterialGroup(
     layout: featureLayout(features),
     entries: [
       ...entries,
-      // In the layout's order, less what a coat over glass leaves out (materials.ts GROUP_ABSENT_SHIFT).
+      // In the layout's order, less the maps glass does not sample (materials.ts GROUP_ABSENT_SHIFT).
       ...[
         ...(spec === 0 ? [] : [
           { binding: 6, resource: pick(sp.strengthTexture, 'specular', defaults.white).createView() },

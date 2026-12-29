@@ -184,10 +184,12 @@ export async function startGpuOn(
     ({ gpu: null, failure: { stage, error, message, canvasBound: stage === 'configure' } });
   const features = requestableFeatures(adapter, options.disableFeatures);
   // Default device limits are far below the adapter's (ARCHITECTURE §14): ask for the
-  // adapter's values on the limits large scenes hit. Bind group layouts stay within the
-  // defaults (≤ 8 storage buffers per stage) so they never depend on this.
+  // adapter's values on the limits large scenes hit, and on the textures one stage samples (16 by
+  // default, 48 on most devices). Bind group layouts stay within the default of 8 storage buffers per
+  // stage; what a material samples is counted against the device's limit.
   const requiredLimits: Record<string, number> = {};
-  for (const name of ['maxBufferSize', 'maxStorageBufferBindingSize', 'maxTextureDimension2D', 'maxTextureArrayLayers', 'maxUniformBufferBindingSize'] as const) {
+  for (const name of ['maxBufferSize', 'maxStorageBufferBindingSize', 'maxTextureDimension2D', 'maxTextureArrayLayers', 'maxUniformBufferBindingSize',
+    'maxSampledTexturesPerShaderStage'] as const) {
     requiredLimits[name] = adapter.limits[name];
   }
   let device: GPUDevice;

@@ -25,7 +25,7 @@ import { optionsOf } from '../../src/render/gl/programs.ts';
 import type { GlMaterialGroup } from '../../src/render/gl/scene.ts';
 import { glVolumeMode } from '../../src/render/gl/volume-pass.ts';
 import {
-  ALPHA_OPAQUE, coatCode, coatGlassText, FEATURE_CLEARCOAT, FEATURE_CLEARCOAT_MAP, FEATURE_CLEARCOAT_NORMAL_MAP, FEATURE_CLEARCOAT_ROUGHNESS_MAP, FEATURE_DISPLAY_COLOR,
+  ALPHA_OPAQUE, coatCode, glassMapsText, FEATURE_CLEARCOAT, FEATURE_CLEARCOAT_MAP, FEATURE_CLEARCOAT_NORMAL_MAP, FEATURE_CLEARCOAT_ROUGHNESS_MAP, FEATURE_DISPLAY_COLOR,
   FEATURE_FOG, FEATURE_GLASS, FEATURE_SPECULAR_SHIFT, FEATURE_THICKNESS_MAP, FEATURE_TRANSMISSION_MAP, groupFeatures, materialFeatures,
   SPECULAR_BOTH_MAPS, SPECULAR_COLOR_MAP, SPECULAR_FACTORS, SPECULAR_WEIGHT_MAP, TEX_BASE,
 } from '../../src/render/materials.ts';
@@ -39,7 +39,7 @@ await loadForwardText({ glass: true, clearcoat: true, specular: true, secondaryU
 // The coat text loads as a scene with a coated material loads it (renderer.ts).
 await loadCoatText();
 
-coatGlassText.wgsl = wgsl.COAT_GLASS;
+glassMapsText.wgsl = wgsl.COAT_GLASS;
 coatCode.m = COAT;
 
 const COAT_MAPS = [FEATURE_CLEARCOAT_MAP, FEATURE_CLEARCOAT_ROUGHNESS_MAP, FEATURE_CLEARCOAT_NORMAL_MAP];
@@ -227,4 +227,25 @@ test('webgl2: the coat\'s samplers renamed to the hook units, the display text d
   assert.deepEqual([moved.coat, moved.hookTextures], [null, [t(1), null, t(3)]]);
   const bare = { ...group, coat: [null, null, null] };
   assert.equal(coatGlassGroup(bare).hookTextures, bare.hookTextures);
+});
+
+test('wgsl: glass without a coat declares only the maps it samples, and no coat', () => {
+  const { cache } = recordingCache();
+  const forward = createForwardPipelines(cache, 'rgba16float', 4);
+  for (const extra of [0, MODULE_FOG, MODULE_DISPERSION, MODULE_STRETCH, MODULE_SECONDARY_UV, MODULE_GLASS_FALLBACK, MODULE_DISPLAY_COLOR | MODULE_FOG]) {
+    const stock = forwardModuleWgsl((GLASS_MODULE & ~MODULE_CLEARCOAT) | extra);
+    for (const word of new Set(WORDS.map((w) => w & ~(FEATURE_CLEARCOAT | ALL_COAT_MAPS)))) {
+      const where = `module ${extra}, word ${word}`;
+      const text = wgsl.coatGlassWgsl(stock, word), maps = wgsl.coatGlassMaps(word);
+      const declared = OPTIONAL.slice(0, 4).flatMap((name, k) => {
+        if (((maps >>> k) & 1) === 0) { assert.ok(!text.includes(name), `${where}: no ${name}`); return []; }
+        assert.ok(text.includes(`var ${name}:`), `${where}: ${name}`);
+        return [BINDINGS[k]];
+      });
+      const layout = materialLayoutFor(forward, groupFeatures(word)) as unknown as { entries: { binding: number }[] };
+      assert.deepEqual(layout.entries.map((e) => e.binding).filter((b) => b >= 6).sort((a, b) => a - b), declared, where);
+      assert.ok(!text.includes('s.coat'), where);
+      assert.equal(wgsl.coatGlassTextures(word, 1), 10 + popcount(maps), where);
+    }
+  }
 });

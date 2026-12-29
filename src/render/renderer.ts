@@ -773,7 +773,7 @@ async function buildRenderScene(
   // What only a material that is not plain needs (material-options.ts) loads now, beside the first modules below, and is
   // awaited before the first material is checked.
   const options = needsMaterialOptions(content, opts.editable === true)
-    ? import('./material-options.ts').then(m => { materialOptions.m = m.OPTIONS; }) : undefined;
+    ? import('./material-options.ts').then(m => (materialOptions.m = m.OPTIONS).glass(content.materials)) : undefined;
   options?.catch(() => {}); // awaited below
   // The optional material family (lobes.ts) loads before any material's feature words are read, and fits them.
   if (content.materials.some(declaresOptional)) {

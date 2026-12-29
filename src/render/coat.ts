@@ -17,7 +17,7 @@ import type { ResolvedMaterial } from './content-defaults.ts';
 import type { FogSpace } from './fog.ts';
 import type { GlPrograms } from './gl/programs.ts';
 import {
-  coatGlassText, FEATURE_CLEARCOAT_ALL, FEATURE_CLEARCOAT_MAP, FEATURE_CLEARCOAT_NORMAL_MAP, FEATURE_CLEARCOAT_ROUGHNESS_MAP,
+  glassMapsText, FEATURE_CLEARCOAT_ALL, FEATURE_CLEARCOAT_MAP, FEATURE_CLEARCOAT_NORMAL_MAP, FEATURE_CLEARCOAT_ROUGHNESS_MAP,
   materialCoat,
 } from './materials.ts';
 import { validateMaterial } from './material-options.ts';
@@ -131,7 +131,7 @@ async function webGpuCoats<C extends CoatContent>(
   content: C, fog: FogSpace | null, glassFallback: boolean, media: boolean, device: GPUDevice,
 ): Promise<C> {
   if (!content.materials.some(coatOverGlass)) return content;
-  const text = coatGlassText.wgsl ??= (await import('./coat-glass.ts')).COAT_GLASS;
+  const text = glassMapsText.wgsl ??= (await import('./coat-glass.ts')).COAT_GLASS;
   const limit = device.limits.maxSampledTexturesPerShaderStage;
   return { ...content, materials: fitCoatGlass(content.materials, content.textures.length, text.fits(fog, glassFallback, media, limit), limit) } as C;
 }

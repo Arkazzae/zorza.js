@@ -125,6 +125,58 @@ test('webgpu: decals are refused where volumetric glass leaves them no texture',
   }, { volumes: [volume] });
 });
 
+const thin: MaterialDesc = { name: 'thin', glass: { transmission: 1, thickness: 0.05 } };
+const haze = { size: { width: 2, height: 2, depth: 2 }, position: [0, 0, 0] as const, halfSize: [3, 3, 3] as const, glass: true, medium: { scattering: [0.1, 0.1, 0.1] as const, extinction: 0.5 }, density: new Uint8Array(8).fill(200) };
+
+test('webgpu: a pane without maps takes decals and probes beside volumetric glass within 16 textures', async () => {
+  await withScene([{ name: 'plain' }, thin], async (rig) => {
+    await createDecals(rig.scene, marks);
+    await createReflectionProbes(rig.scene, probeSet);
+  }, { volumes: [haze] });
+});
+
+test('webgpu: a refused material with no map to give up is told what else would help', async () => {
+  await withScene([{ name: 'plain' }, thin], async (rig) => {
+    // A limit no device has: it only makes a material without maps pass it.
+    (rig.fake.device()!.limits as unknown as Record<string, number>).maxSampledTexturesPerShaderStage = 12;
+    await assert.rejects(createDecals(rig.scene, marks), /material 1 \(thin\) would sample 13 textures with the decals, more than the 12 one shader stage takes here; it has no map to give up, so draw it without the decals or without volumetric glass/);
+  }, { volumes: [haze] });
+});
+
+test('webgpu: the device is asked for the textures its adapter offers, and a material past 16 is said once', async () => {
+  const warned: string[] = [], warn = console.warn;
+  console.warn = (message: string) => { warned.push(message); };
+  const fake = installFakeWebGpu();
+  try {
+    const adapter = (await navigator.gpu.requestAdapter())!;
+    (adapter.limits as unknown as Record<string, number>).maxSampledTexturesPerShaderStage = 48;
+    let asked: number | undefined;
+    const request = adapter.requestDevice.bind(adapter);
+    (navigator.gpu as unknown as { requestAdapter: () => Promise<GPUAdapter> }).requestAdapter = () => Promise.resolve(Object.assign(adapter, {
+      requestDevice: async (descriptor: GPUDeviceDescriptor) => {
+        asked = descriptor.requiredLimits!.maxSampledTexturesPerShaderStage as number;
+        const device = await request(descriptor);
+        (device.limits as unknown as Record<string, number>).maxSampledTexturesPerShaderStage = asked;
+        return device;
+      },
+    }));
+    const engine = await createEngine(fake.canvas, { tier: 'high' });
+    const scene = await engine.createScene({ meshes: [quad], textures, materials: [hooked(5), hooked(4)], statics: [{ mesh: 0, materials: [0] }, { mesh: 0, materials: [1] }] }, { hooks: [hook(4), hook(5)] });
+    assert.equal(asked, 48);
+    assert.deepEqual(warned.filter((m) => m.includes('textures')), []);
+    await createDecals(scene, marks);
+    await createReflectionProbes(scene, probeSet);
+    const told = warned.filter((m) => m.includes('takes only 16'));
+    assert.equal(told.length, 1);
+    assert.match(told[0], /^\[zorza\] a material's shader samples 1[78] textures/);
+    scene.destroy();
+    engine.destroy();
+  } finally {
+    console.warn = warn;
+    fake.restore();
+  }
+});
+
 interface GlRig {
   readonly fake: FakeGl;
   readonly engine: Engine;

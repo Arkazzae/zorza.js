@@ -274,7 +274,7 @@ export const GROUP_CLEARCOAT = 8;
 export const GROUP_HOOK_TEXTURES_SHIFT = 4;
 /**
  * From this bit, one bit for each of the specular, glass and coat textures the layout would declare, in that order,
- * that it leaves out: a coat over glass declares only the maps it samples (coat-glass.ts coatGlassGroup).
+ * that it leaves out: glass declares only the maps it samples (coat-glass.ts coatGlassGroup).
  */
 export const GROUP_ABSENT_SHIFT = 8;
 /**
@@ -295,8 +295,8 @@ export function declaresCoat(m: MaterialDesc): boolean {
   return m?.clearcoat != null;
 }
 
-/** The coat-over-glass text of WebGPU, set by the scene build that first declares such a material. */
-export const coatGlassText: { wgsl?: typeof import('./coat-glass.ts').COAT_GLASS } = {};
+/** Which maps each glass word of WebGPU samples, with its text: set before the first glass layout (loadGlass). */
+export const glassMapsText: { wgsl?: typeof import('./coat-glass.ts').COAT_GLASS } = {};
 
 /**
  * The group features a hook's materials and pipelines take: GROUP_HOOK when its vertex hook reads parameters or it
@@ -310,15 +310,14 @@ export function hookGroupOf(h: Pick<MaterialHook, 'vertex' | 'params' | 'shared'
 }
 
 /**
- * The group-1 features (GROUP_*) of a feature word: which textures beyond the engine's six its layout has; a coat over
- * glass's are its text's (coat-glass.ts coatGlassGroup).
+ * The group-1 features (GROUP_*) of a feature word: which textures beyond the engine's six its layout has. Glass, coated
+ * or not, leaves out the maps it does not sample (coat-glass.ts coatGlassGroup).
  */
 export function groupFeatures(word: number, word2 = 0): number {
-  return (word & (FEATURE_CLEARCOAT | FEATURE_GLASS)) === (FEATURE_CLEARCOAT | FEATURE_GLASS) ? coatGlassText.wgsl!.group(word)
-    : ((word & FEATURE_SPECULAR) !== 0 ? GROUP_SPECULAR : 0) | ((word & FEATURE_GLASS) !== 0 ? GROUP_GLASS : 0)
-      | ((word & FEATURE_CLEARCOAT) !== 0 ? GROUP_CLEARCOAT : 0)
-      // The optional family's bits, above GROUP_ABSENT_SHIFT's, so its layouts are named apart by them too.
-      | (word2 && optional.m!.group(word2));
+  return ((word & FEATURE_GLASS) !== 0 ? glassMapsText.wgsl!.group(word)
+    : ((word & FEATURE_SPECULAR) !== 0 ? GROUP_SPECULAR : 0) | ((word & FEATURE_CLEARCOAT) !== 0 ? GROUP_CLEARCOAT : 0))
+    // The optional family's bits, above GROUP_ABSENT_SHIFT's, so its layouts are named apart by them too.
+    | (word2 && optional.m!.group(word2));
 }
 
 /**
