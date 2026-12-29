@@ -44,7 +44,7 @@ Most 0.8.2 projects run without a change. These points are the most likely to me
 - **[Leaves and hair](../guides/materials.md#softer-cut-edges).** `alphaToCoverage` smooths cut edges under multisampling, and `alphaHash` keeps their density far away.
 - **[Decals](../guides/decals.md).** `createDecals` marks whatever lies in a box, across edges and pipes, from a fixed pool while the game runs.
 - **[3D and array textures](../reference/api/texels.md)** for hooks and screen passes. One texture can [serve every hook of a scene](../reference/api/shaders-and-hooks.md#textures-every-hook-shares), and so can [a value such as the wind](../reference/api/shaders-and-hooks.md#values-every-hook-shares). A picture can be [compressed into blocks](../guides/assets-and-packs.md) as it loads.
-- **[Surface hooks](../reference/api/shaders-and-hooks.md)** can write the ambient and reflected light, hand two values to the light function and read compact attributes. A blended one [reads the depth of the scene](../reference/api/shaders-and-hooks.md#the-scene-behind-a-blended-surface) behind it, for soft edges at a wall.
+- **[Surface hooks](../reference/api/shaders-and-hooks.md)** can write the ambient and reflected light, keep a reflection of their own where the screen's would replace it, hand two values to the light function and read compact attributes. A blended one [reads the depth of the scene](../reference/api/shaders-and-hooks.md#the-scene-behind-a-blended-surface) behind it, for soft edges at a wall.
 - **[Compute passes](../guides/compute.md)** (WebGPU) over buffers, drawn as points or lines, and over 3D textures that material hooks and screen passes sample.
 - **[Waters](../reference/api/water.md).** Up to 16 pools in one scene, each at its own height and with its own look. `ripple(x, z)` starts a ring where a drop falls, and a mirror view that you draw shows what the screen does not hold.
 - **[Live materials](../guides/materials.md#change-a-material-while-the-game-runs).** Colour, alpha, metallic and roughness change while the scene runs, and the [variants](../reference/api/variants.md) of an imported model switch object by object.
@@ -92,10 +92,10 @@ With all of the above, a 3D page that uses none of it downloads less than before
 
 | Page | 0.8.2 | 0.9.0 |
 | --- | --- | --- |
-| A 3D scene on WebGPU | 132.1 kB | 127.3 kB |
-| A 3D scene on WebGL 2 | 116.0 kB | 112.3 kB |
-| 2D sprites on WebGPU | 21.2 kB | 21.1 kB |
-| 2D sprites on WebGL 2 | 19.9 kB | 19.8 kB |
+| A 3D scene on WebGPU | 132.1 kB | 127.4 kB |
+| A 3D scene on WebGL 2 | 116.0 kB | 112.4 kB |
+| 2D sprites on WebGPU | 21.2 kB | 21.2 kB |
+| 2D sprites on WebGL 2 | 19.9 kB | 19.9 kB |
 
 ## Known limits
 
