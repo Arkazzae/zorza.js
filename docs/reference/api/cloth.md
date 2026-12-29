@@ -77,7 +77,7 @@ A shape and how the cloth behaves. The shape is `columns` × `rows` points, at m
 
 | Member | Meaning |
 | --- | --- |
-| `draw(scene, mesh, options?)` | Allocates one joint a point, adds one object of `mesh` and returns it. `options` are those of `scene.add` without the pose |
+| `draw(scene, mesh, options?)` | Allocates a joint a point, adds one object of `mesh`, returns it. `options` are those of `scene.add` without the pose. Works again once that object or its scene is gone |
 | `setFrame(position, quaternion?)` | Moves the local space and the pins from the next step |
 | `teleport(position, quaternion?)` | As `setFrame`, and takes the whole cloth along |
 | `movePin(index, x, y, z)` | Takes a point to a world position and holds it |
@@ -88,6 +88,8 @@ A shape and how the cloth behaves. The shape is `columns` × `rows` points, at m
 | `positions`, `rest` | World positions and local rest points, read only |
 | `count`, `columns`, `rows`, `wrap`, `thickness`, `object` | The net and its object in the scene, null before `draw` |
 | `remove()` | Removes it and its object, and frees the joints |
+
+`draw` cannot tell which net a mesh was made for. Give it one made for a net of this shape: a mesh made for a larger one draws wrong, with no error.
 
 The object's position, and its scale when the net stretches past its bounds, belong to the cloth.
 
