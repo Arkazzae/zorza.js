@@ -32,6 +32,7 @@ function distance(a: string, b: string): number {
 
 /** A list of names longer than this is left to the page of the reference that has it. */
 const LISTED = 200;
+const REFERENCE_URL = 'https://github.com/Arkazzae/zorza.js/blob/main/docs/reference/api/';
 
 /**
  * Refuses a name of `object` that `known` does not have, naming the place, the name and what was probably meant: the
@@ -50,7 +51,7 @@ export function checkNames(object: object, known: Readonly<Record<string, 1>>, w
     if (hint !== undefined) fail(`${unknown}; did you mean ${prefix}${hint}?`);
     const names = Object.keys(known).join(', ');
     const page = noun === 'option' ? 'scene-options' : 'materials';
-    fail(names.length <= LISTED ? `${unknown}; the ${noun}s are ${names}` : `${unknown}; docs/reference/api/${page}.md lists the ${noun}s`);
+    fail(names.length <= LISTED ? `${unknown}; the ${noun}s are ${names}` : `${unknown}; ${REFERENCE_URL}${page}.md lists the ${noun}s`);
   }
 }
 // } development only
