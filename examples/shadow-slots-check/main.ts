@@ -118,11 +118,13 @@ async function main(): Promise<void> {
   setShadowStrength(scene, b, 1);
   check('raised, the new holder has its shadow', same(draw(scene), heldByB) === 0, {});
   b.remove();
-  const removed = draw(scene);
-  let refused = '';
-  try { moveShadow(scene, b, a); } catch (error) { refused = (error as Error).message; }
-  check('a removed holder keeps its views and they cannot be moved', !hasShadow(scene, a) && !hasShadow(scene, b) && /was removed/.test(refused), { refused, pixels: same(removed, heldByB) });
+  draw(scene);
+  const waiting = !hasShadow(scene, a) && !hasShadow(scene, b);
+  moveShadow(scene, b, a);
+  const handed = draw(scene);
   scene.destroy();
+  const alone = await picture(content('a'), {}, (fresh) => { fresh.lights.b.remove(); });
+  check('a removed holder keeps its views until they are moved to another lamp', waiting && same(handed, alone) === 0, { waiting, pixels: same(handed, alone) });
 
   // Light.set on the holder, against a scene that had the value from the start.
   const set = async (nearB: number, shadow: { near?: number; normalBias?: number; depthBias?: number }): Promise<Pixels> => {
