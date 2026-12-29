@@ -3,7 +3,7 @@
 // attributes a pack selects (PackInput.attributes), and both give them on the mesh as `attributes`, which shader hooks
 // and materials ask for by name. The name rules are the pack format's (vertexAttributeNameProblem).
 //
-// The field is the renderer's MeshDesc.attributes (VertexAttributeDesc, src/render/content-types.ts).
+// The field is the renderer's MeshDesc.attributes (VertexAttributeDesc, src/scene-contract/content-types.ts).
 
 import type { MeshDesc, VertexAttributeDesc } from '../scene-contract/content-types.ts';
 import { fail } from '../core/assert.ts';

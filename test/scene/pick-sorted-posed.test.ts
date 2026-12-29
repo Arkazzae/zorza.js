@@ -1,6 +1,6 @@
 // Scene.pickAll and pick of meshes of pick: 'posed', each against a brute-force test of its own over the triangles in
 // the world, posed here from the mesh's bytes (morph targets, then the blend of the joint matrices, then the instance).
-// The RiggedSimple and AnimatedMorphCube cases run when bench/.models holds the files (tools/fetch-models.ts).
+// The RiggedSimple and AnimatedMorphCube cases run when bench/.models holds the files (bench/fetch-models.sh).
 
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';

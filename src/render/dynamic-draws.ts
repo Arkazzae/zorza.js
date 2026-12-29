@@ -306,7 +306,7 @@ export interface DynamicSet<S extends DynamicStores = DynamicStores> {
   visible: Uint8Array;
   /**
    * The instance's visibility bits (SpawnOptions.visibility, default DEFAULT_VISIBILITY): a camera view draws it when
-   * they overlap its mask (src/scene/views.ts admits). Shadows ignore them. Null, and every instance's bits the default,
+   * they overlap its mask (src/scene-contract/views.ts admits). Shadows ignore them. Null, and every instance's bits the default,
    * until one is given others (until then every view's cull reads `visible`).
    */
   visibility: Uint32Array | null;
@@ -319,7 +319,7 @@ export interface DynamicSet<S extends DynamicStores = DynamicStores> {
   targetMaterials: Uint32Array | null;
   /**
    * Per view target: the union of the visibility bits of the instances that have drawn with a material sampling it
-   * (src/scene/views.ts planViews' samplers). It only grows (a removed instance's bits stay), so a plan made from it
+   * (src/scene-contract/views.ts planViews' samplers). It only grows (a removed instance's bits stay), so a plan made from it
    * may refuse a view list that would now be safe, never admit one that is not. `targetBitsVersion` counts its changes.
    */
   targetBits: Uint32Array;
@@ -865,7 +865,7 @@ export interface SpawnOptions {
   castShadows?: boolean;
   /**
    * Visibility bits (default DEFAULT_VISIBILITY, 1): a camera view draws the instance when they overlap the view's mask
-   * (src/scene/views.ts). Not 0. Shadows and light channels ignore them.
+   * (src/scene-contract/views.ts). Not 0. Shadows and light channels ignore them.
    */
   visibility?: number;
   /** Morph weights of a mesh with morph targets, one per target (default: MorphDesc.weights); later ones: setMorphWeights. */

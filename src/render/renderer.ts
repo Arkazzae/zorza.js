@@ -4,7 +4,7 @@
 // per-frame path:
 //   ambient check → camera + frame uniforms → lights → static chunk culling →
 //   dynamic transforms/cull/sort/draw order → joints → shadow passes → the
-//   ambient passes on a frame that changed the ambient light (ambient.ts) →
+//   ambient passes on a frame that changed the ambient light (environment.ts) →
 //   forward pass (visible bundles + dynamic draws, MSAA resolve) → post chain
 //   (post-chain.ts) → output pass.
 
@@ -142,7 +142,7 @@ export interface Renderer {
   readonly screenHooks: Map<string, ScreenHookDef>;
   /** Post chain: dynamic resolution, bloom, depth of field, auto exposure, the post settings and LUT. */
   readonly post: PostChain;
-  /** The pipeline that makes scenes' ambient cubes (ambient.ts). Set when startup settles. */
+  /** The pipeline that makes scenes' ambient cubes (environment.ts). Set when startup settles. */
   ambient: AmbientPass;
   /**
    * The engine's pipelines every scene needs (output, ambient, mips, the depth resolve) and the compilation reports of their
@@ -416,7 +416,7 @@ export interface SceneOptions {
    */
   fog?: FogDesc;
   /**
-   * The hemisphere ambient light's first values (ARCHITECTURE §23; ambient.ts): sky and ground (linear RGB, default
+   * The hemisphere ambient light's first values (ARCHITECTURE §23; environment.ts): sky and ground (linear RGB, default
    * white), intensity (a directional light's units, default 0: off) and direction (towards the sky, default +Y). Every
    * scene has the live record Scene.ambient. When ambient light and the environment are off, both contribute zero.
    */
@@ -760,7 +760,7 @@ async function buildRenderScene(
   const device = r.device;
   // Validate statics up front so planning and upload never see bad references.
   checkStatics(content);
-  // Visibility bits (camera views, src/scene/views.ts) and view targets (TextureDesc.target); an edit keeps them (view-edits.ts).
+  // Visibility bits (camera views, src/scene-contract/views.ts) and view targets (TextureDesc.target); an edit keeps them (view-edits.ts).
   const viewTargetIndices = checkViewContent(content);
   const views = viewTargetIndices.length > 0 ? await import('./view-notes.ts') : null;
   if (views !== null) checkSceneOpen(mem, 'createScene');
@@ -1254,7 +1254,7 @@ export interface ViewDestination {
   /** Where in the destination it draws, in output pixels from the top left. */
   readonly x: number;
   readonly y: number;
-  /** Its camera's visibility mask (src/scene/views.ts). */
+  /** Its camera's visibility mask (src/scene-contract/views.ts). */
   readonly mask: number;
   /**
    * A texture target (TextureDesc.target): the view's resolved scene colour, scene-linear, is copied into it at (x, y),

@@ -3,7 +3,7 @@
 // dielectric Fresnel and by 1 − metallic), with the specular lobe compensated for
 // multiple scattering and its distribution averaged over the pixel, which is the
 // specular anti-aliasing (ARCHITECTURE §7). The BRDF's constants come from
-// src/render/brdf.ts, whose CPU mirror the tests compare with this text.
+// src/render/material-layout.ts, whose CPU mirror the tests compare with this text.
 // The scalar functions stay in the subset of WGSL the test translates (scalars and
 // vec3f arithmetic per channel); brdf() alone takes vectors.
 

@@ -15,11 +15,11 @@ precision highp sampler2DArray;
 precision highp samplerCube;
 `;
 
-/** The frame uniform block (frame-uniforms.ts FrameStruct; std140 places its fields where WGSL does). */
+/** The frame uniform block (material-layout.ts FrameStruct; std140 places its fields where WGSL does). */
 export const FRAME_GLSL: string = glslBlock(FrameStruct, 'frame');
 
 /**
- * The frame block as fog programs declare it (frame-uniforms.ts FrameFogStruct: the fog field after the others). Both
+ * The frame block as fog programs declare it (material-layout.ts FrameFogStruct: the fog field after the others). Both
  * stages of a program declare the same block, so a fog program's vertex stage takes this one too.
  */
 export const FRAME_FOG_GLSL: string = glslBlock(FrameFogStruct, 'frame');

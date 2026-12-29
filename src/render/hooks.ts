@@ -9,7 +9,7 @@
 //   fn light(s: SurfaceHookIn, l: LightHookIn) -> vec3f   what one light reflects towards the eye, in place of the
 //                                                    engine's BRDF term in both light loops (LIGHT_HOOK_IN)
 // with any helpers. HOOK_ENVIRONMENT declares their structs. The source keeps to the portable subset
-// (wgsl-subset.ts), so the WebGL 2 renderer can run it translated (gl/wgsl-glsl.ts); a WGSL compile of it on the
+// (wgsl-subset.ts), so the WebGL 2 renderer can run it translated (gpu/hooks/wgsl-glsl.ts); a WGSL compile of it on the
 // device (checkHookCompiles) reports what WebGPU refuses besides, at the hook's own lines.
 //
 // This module holds no WGSL of the engine's: forward-pipelines.ts and shadow-pipelines.ts hand it their module text,

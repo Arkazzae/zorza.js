@@ -3,7 +3,7 @@
 // buildEnvironmentData, uploaded as it is (RGBA16F, ENV_MIPS levels, half floats, which WebGL 2 filters without an
 // extension). A scene's ambient cube is made on the CPU instead of by six render passes: 16² texels per face, each
 // ambientTexel of the studio's irradiance texel at the same place (environment.ts studioIrradianceTexels,
-// the cube the WebGPU pass reads) and the hemisphere, remade on the frames ambient.ts updateAmbient marks. Cube faces
+// the cube the WebGPU pass reads) and the hemisphere, remade on the frames environment.ts updateAmbient marks. Cube faces
 // are uploaded in cubeDirection's order and orientation, which are GL's too (+X −X +Y −Y +Z −Z, rows top to bottom).
 
 import { fail } from '../../core/assert.ts';
@@ -108,7 +108,7 @@ export function createGlAmbientCube(record: Gl, mem: GpuMemory): GlAmbientCube {
 const texel = new Float32Array(3);
 
 /**
- * The frame's check (ambient-pass.ts prepareAmbient): ambient.ts updateAmbient, and on a frame it marks, the cube
+ * The frame's check (ambient-pass.ts prepareAmbient): environment.ts updateAmbient, and on a frame it marks, the cube
  * filled and uploaded from the scene's environment's basis (the studio's by default; an environment never changes,
  * so its version is 0). Allocation-free but for updateAmbient's one report.
  */

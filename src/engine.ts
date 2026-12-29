@@ -583,7 +583,7 @@ export interface Engine {
   /** Advances the clock and renders one frame (for games that own their loop). */
   frame(scene: Scene, camera: Camera, now: number, update?: (dt: number, time: number) => void): void;
   /**
-   * Prepares an ordered list of camera views of `scene` (src/scene/views.ts): each a camera drawing into the canvas or
+   * Prepares an ordered list of camera views of `scene` (src/scene-contract/views.ts): each a camera drawing into the canvas or
    * a view target (TextureDesc.target), inside a rectangle of output pixels, the placements its mask admits. Checks the
    * list (a view sampling its own target, a target sampled before it is drawn, a cycle: an EngineError naming the
    * view) and makes each view's targets and passes. Call at load, or when the list or a mask changes; a list that fails

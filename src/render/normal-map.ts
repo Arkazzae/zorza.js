@@ -46,7 +46,7 @@ export interface NormalMapOptions {
    * bumps 2 cm deep. It does not depend on the resolution, so the same height drawn at 512 or 2048 texels gives
    * the same normals. Negative values turn bumps into dents. three.js's bumpScale tilts the normal by bumpScale ×
    * the height difference across one screen pixel, so the two agree where a texel covers one pixel when
-   * strength = bumpScale / width in texels (docs/guides/materials-and-textures.md, procedural textures).
+   * strength = bumpScale / width in texels (docs/guides/procedural-textures.md, procedural textures).
    */
   readonly strength: number;
   /** 'repeat' (default, as a material samples): edges read across to the opposite edge, for a tiling texture. 'clamp': one-sided at the edges. */

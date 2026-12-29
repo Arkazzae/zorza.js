@@ -79,7 +79,7 @@ const warnings: string[] = [];
 const warn = console.warn.bind(console);
 console.warn = (...args: unknown[]): void => { warnings.push(args.map(String).join(' ')); warn(...args); };
 
-/** Glass with a transmission map, and glass with every optional map a coat over glass can add to (specular.wgsl.ts). */
+/** Glass with a transmission map, and glass with every optional map a coat over glass can add to (coat-glass.wgsl.ts). */
 const GLASS_MAP: Partial<MaterialDesc> = { glass: { transmission: 1, transmissionTexture: 4 } } as Partial<MaterialDesc>;
 const GLASS_FULL: Partial<MaterialDesc> = {
   specular: { strengthTexture: 3, colorTexture: 3 },

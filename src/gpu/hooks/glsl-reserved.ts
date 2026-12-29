@@ -1,6 +1,6 @@
 import { WGSL_RESERVED } from './wgsl-reserved.ts';
 
-// The names GLSL ES 3.00 keeps for itself: the WGSL→GLSL translation (gl/wgsl-glsl.ts) renames a hook's own names
+// The names GLSL ES 3.00 keeps for itself: the WGSL→GLSL translation (gpu/hooks/wgsl-glsl.ts) renames a hook's own names
 // away from them, and an environment name, which the engine's GLSL glue declares as spelled, must not be one
 // (hooks.ts refuses such a hook parameter when it is declared, and a scene such an instance field, on either backend).
 // It loads with the hook modules, or for a scene that declares instance fields: no start fetches it.

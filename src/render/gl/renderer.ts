@@ -864,7 +864,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       dyn.cutoff?.view(camera, h, f);
       prepareDynamicAt(dyn, scene.arena, planes, ea, scene.hasBlendedGlass, view === null ? ALL_VISIBILITY : view.mask | 0);
       dyn.clusterDraws?.prepare(dyn, scene.arena.geometry, camera, w, h, view === null ? ALL_VISIBILITY : view.mask, gl, scene.arena);
-      // Particles (gl/particles.ts) with the final camera, after the instances their emitters may follow.
+      // Particles (src/fx/particles-gl.ts) with the final camera, after the instances their emitters may follow.
       const fx = scene.effects;
       const volumes = scene.volumes;
       const drawVolumes = volumes?.prepare(camera) === true;
@@ -1245,7 +1245,7 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
         if (options.editable === true) glEdits ??= await import('./edit-gl.ts');
         // A screen hook (screen-hooks.ts, gl/screen-hooks.ts): checked as WebGPU checks it, its program linked the first
         // time its name is seen and kept for the engine's life; before the scene, so a refusal leaves nothing to free.
-        // The hook modules load only for a scene with a screen hook or its parameters (hook-tools.ts).
+        // The hook modules load only for a scene with a screen hook or its parameters (forward-variants.ts).
         const [tools] = usesScreenHook(options) ? await Promise.all([
           import('./screen-hooks.ts'), usesGeometryHooks(options, content.materials) ? loadGlHookTools() : null,
         ]) : [null];

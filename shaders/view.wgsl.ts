@@ -1,4 +1,4 @@
-// The camera's projection as the shaders read it (src/scene/camera.ts): reverse-Z, perspective with an
+// The camera's projection as the shaders read it (src/scene-contract/camera.ts): reverse-Z, perspective with an
 // infinite far plane or orthographic between near and far. Both come from frame.proj, so the frame block
 // needs no flag: proj[3][3] is 1 only under the orthographic projection, where w stays 1. Under perspective
 // both functions give what the shaders computed before the orthographic projection existed, bit for bit.

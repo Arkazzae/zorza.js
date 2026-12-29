@@ -108,7 +108,7 @@ export function resolveContent(content: SceneContent): ResolvedContent {
   };
 }
 
-// What a scene build records for camera views (src/scene/views.ts) on either backend: the statics' visibility bits
+// What a scene build records for camera views (src/scene-contract/views.ts) on either backend: the statics' visibility bits
 // checked, its view targets (TextureDesc.target) found, and which materials sample each target, with the union of the
 // visibility bits of the statics that draw with them (view-notes.ts), which a view list is planned against
 // (views-webgpu.ts, gl/views-gl.ts). In an editable scene an edit keeps what is recorded true (view-edits.ts).

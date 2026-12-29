@@ -86,7 +86,7 @@ export interface SceneCore extends JointState {
   readonly ambient: Ambient;
   /** Its points and lines (SceneOptions.lines): the live sets, in creation order, as picking walks them; else null. */
   readonly lines: { readonly sets: readonly LineSet[] } | null;
-  /** What asks its frames to split the main pass around an opaque colour capture (split-request.ts; test switches for now). */
+  /** What asks its frames to split the main pass around an opaque colour capture (environment.ts SplitRequest; test switches for now). */
   readonly split: SplitRequest;
   /** Its screen hook's parameter values (SceneOptions.screen; scene.screen.params), or null; absent where screen hooks are refused. */
   readonly screen?: { readonly values: ScreenParamValues } | null;
@@ -208,7 +208,7 @@ export interface RenderBackend<S extends SceneCore = SceneCore, E extends Prepar
   release(): void;
 }
 
-/** One camera view a backend draws (src/scene/views.ts ViewDesc and its camera). */
+/** One camera view a backend draws (src/scene-contract/views.ts ViewDesc and its camera). */
 export interface ViewSpec extends ViewDesc {
   readonly pointerMatrix?: Float32Array;
   readonly camera: Camera;

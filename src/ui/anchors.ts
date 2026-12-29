@@ -37,7 +37,7 @@ export interface AnchorInstances {
   readonly st?: { readonly ratios: Float32Array } | null;
 }
 
-/** What projection needs from a camera (src/scene/camera.ts Camera has this shape). */
+/** What projection needs from a camera (src/scene-contract/camera.ts Camera has this shape). */
 export interface AnchorCamera {
   readonly viewProj: Float32Array;
   readonly view: Float32Array;

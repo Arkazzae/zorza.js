@@ -4,7 +4,7 @@
 // and the resolve would blur it a second time. In a scene whose view list has a temporal view, every opaque material
 // whose base colour is a view target draws with the engine's own hook (HookDef.unjitter): the same text with its base
 // colour sampled at uv + dpdx(uv) · jitter.x + dpdy(uv) · jitter.y, the jitter the resolve wrote into the frame
-// uniform for that frame (frame-uniforms.ts jitter; taa-frame.ts, gl/taa.ts) and 0 on every other frame, where the
+// uniform for that frame (material-layout.ts jitter; taa-frame.ts, gl/taa.ts) and 0 on every other frame, where the
 // coordinate, its derivatives and so the texel are the stock text's.
 //
 // The re-key goes through the hook tables the scene already keeps: the hook is registered once per engine (not by

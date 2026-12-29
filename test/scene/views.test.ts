@@ -1,4 +1,4 @@
-// Ordered camera views on the CPU (src/scene/views.ts), on the plan's fixtures: two players side by side with an
+// Ordered camera views on the CPU (src/scene-contract/views.ts), on the plan's fixtures: two players side by side with an
 // orthographic tactical map drawn into a texture they see on a screen, route markers only the map camera admits, and
 // a monitor camera that leaves its own screen out; and a pick in an offset viewport across a DPR change.
 

@@ -1,4 +1,4 @@
-// What the orthographic projection (2026-12-07, src/scene/camera.ts) changed in the forward module texts, as
+// What the orthographic projection (2026-12-07, src/scene-contract/camera.ts) changed in the forward module texts, as
 // [now, before]: the view block (shaders/view.wgsl.ts: eyeDepth and viewDirection) after group 0's bindings,
 // the lines that read view depth as near / z or the view direction from the camera position, and the start of
 // the first shadow cascade read from cascadeInfo.z (0 under perspective, as the line had it). Undoing them

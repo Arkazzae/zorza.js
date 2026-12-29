@@ -406,7 +406,7 @@ export async function buildGlScene(
       !glassFallback && fog?.space !== 'srgb' && !!(opts.reserveVolumes || opts.volumes?.some(v => v.glass)), () => import('./coat-glass.ts'));
     checkSceneOpen(mem, 'createScene');
   }
-  // The hook modules load only for a scene that uses hooks (hook-tools.ts); one without them has none to register.
+  // The hook modules load only for a scene that uses hooks (forward-variants.ts); one without them has none to register.
   const tools = usesGeometryHooks(opts, content.materials) ? await loadGlHookTools() : null;
   let hookMap = new Map<string, HookDef>(), lineHooks: HookDef[] = [];
   if (tools !== null) {

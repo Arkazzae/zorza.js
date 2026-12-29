@@ -1,5 +1,5 @@
 // saveScene: reads the live scene into the records of types.ts. It reads the same arrays the objects do (the public
-// members and ManyHost.parts, scene/many-hook.ts) and changes nothing in the scene. Load-time and tool-time code: it allocates.
+// members and ManyHost.parts, scene/instance-transform.ts) and changes nothing in the scene. Load-time and tool-time code: it allocates.
 
 import { fail } from '../core/assert.ts';
 import { sha256Hex } from '../pack/sha256.ts';

@@ -12,7 +12,7 @@
 //   fn display(c: ScreenHookIn, color: vec3f) -> vec3f   display colour after tone mapping and the LUT, before grain
 //                                                        and dither
 // with any helpers, in the portable subset (wgsl-subset.ts), so the WebGL 2 renderer can run it translated
-// (gl/wgsl-glsl.ts). ScreenHookIn holds the pixel's canvas uv (origin top left), its centre in pixels, the canvas size
+// (gpu/hooks/wgsl-glsl.ts). ScreenHookIn holds the pixel's canvas uv (origin top left), its centre in pixels, the canvas size
 // in pixels, the frame's time in seconds and, for a hook that declares parameters, their values (`c.params.<name>`,
 // 16 floats at most, a uniform block of the scene's). sceneColorAt(uv) reads the
 // scene's radiance at a canvas uv: bilinear, within the rendered sub-rectangle, straight colour on a transparent
