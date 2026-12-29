@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { clothMesh, clothSkin, createClothWorld } from '../../src/cloth/index.ts';
+import { boxShape, World } from '../../src/physics/index.ts';
 import { drawn, fakeScene } from './scene.ts';
 
 const shape = { columns: 5, rows: 4, width: 2, height: 1.5 } as const;
@@ -117,4 +118,43 @@ test('a removed object leaves the other cloths written, and a step that is not f
   world.write();
   assert.ok(second.positions.every(Number.isFinite));
   assert.ok(Number.isFinite(kept.object.position.x));
+});
+
+test('a cloth whose object is gone may be drawn again, in this scene or another', () => {
+  const first = fakeScene(), next = fakeScene(), cloth = createClothWorld().add({ ...shape });
+  cloth.draw(first, 0);
+  assert.throws(() => cloth.draw(next, 0), /drawn already/);
+  first.object.remove();
+  cloth.draw(next, 0);
+  assert.equal(first.freed, cloth.count);
+  assert.equal(cloth.object, next.object);
+});
+
+test('a rail, a pin or a wind that moves every step does not ask the world about every point again', () => {
+  const asked = (act: (w: ReturnType<typeof createClothWorld>, cloth: ReturnType<ReturnType<typeof createClothWorld>['add']>, step: number) => void): number => {
+    const physics = new World();
+    physics.createBody({ type: 'static', shape: boxShape(5, 2, 0.1), position: [0, 1, -0.13] });
+    const w = createClothWorld({ world: physics, wind: [2, 0, 0.5], gust: 0.5 });
+    const cloth = w.add({ columns: 12, rows: 16, width: 1, height: 1.4, position: [0, 2.2, 0] });
+    const queries = physics._q;
+    let count = 0;
+    for (const k of [1, 2] as const) {
+      const query = queries[k] as (...a: unknown[]) => unknown;
+      (queries as unknown as unknown[])[k] = (...a: unknown[]) => { count++; return query(...a); };
+    }
+    physics.step(1 / 60);
+    for (let i = 0; i < 120; i++) { act(w, cloth, i); w.fixedStep(); }
+    count = 0;
+    for (let i = 120; i < 240; i++) { act(w, cloth, i); w.fixedStep(); }
+    return count;
+  };
+  const left = asked(() => {});
+  for (const act of [
+    (w, _c, i) => w.setWind(2 + 0.001 * Math.sin(i / 10), 0, 0.5),
+    (_w, c, i) => c.setFrame([0.02 * Math.sin(i / 20), 2.2, 0]),
+    (_w, c, i) => c.movePin(0, -0.5, 2.2 + 0.01 * Math.sin(i / 10), 0),
+  ] satisfies Parameters<typeof asked>[0][]) {
+    const count = asked(act);
+    assert.ok(count < left * 2, `${count} queries, ${left} with nothing set`);
+  }
 });

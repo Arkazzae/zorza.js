@@ -296,9 +296,18 @@ export class Cloth {
 
   /** Solves a resting cloth again: call it after changing what the cloth lies on. */
   wake(): void {
+    this.rouse();
+    this.fresh.fill(0);
+  }
+
+  /**
+   * `wake` for what moves the cloth and not what it lies on: a rail, a pin, the wind, often set every frame. A point
+   * that has hardly moved keeps the world's answer.
+   * @internal
+   */
+  rouse(): void {
     this.still = 0;
     this.asleep = false;
-    this.fresh.fill(0);
   }
 
   /** Holds a point where it is now. */
@@ -326,7 +335,7 @@ export class Cloth {
     t[i * 3] = x; t[i * 3 + 1] = y; t[i * 3 + 2] = z;
     this.toLocal(t, i);
     if (this.held[i] === 0) { this.held[i] = 1; this.anchors(); }
-    this.wake();
+    this.rouse();
   }
 
   /**
@@ -336,7 +345,7 @@ export class Cloth {
   setFrame(position: ArrayLike<number>, quaternion?: ArrayLike<number>): void {
     this.place(position, quaternion, 'setFrame');
     const f = this.frame, a = this.applied;
-    for (let i = 0; i < 7; i++) if (f[i] !== a[i]) { this.wake(); return; }
+    for (let i = 0; i < 7; i++) if (f[i] !== a[i]) { this.rouse(); return; }
   }
 
   /** `setFrame` that always takes the whole cloth along, at rest relative to its frame. */
@@ -368,7 +377,10 @@ export class Cloth {
    */
   draw(scene: ClothScene, mesh: string | number, options?: ClothInstanceOptions): Instance {
     if (this.owner === null) fail('draw: the cloth was removed');
-    if (this.drawing !== null) fail('draw: the cloth is drawn already');
+    // Its object is gone when the game removed it or its scene was destroyed: then it may be drawn again.
+    if (this.drawing?.object.alive) fail('draw: the cloth is drawn already');
+    this.drawing?.release();
+    this.drawing = null;
     this.drawing = new ClothDrawing(this, scene, mesh, options);
     this.drawing.write(this.positions);
     return this.drawing.object;
@@ -514,6 +526,7 @@ export class Cloth {
     if (this.jumped()) {
       this.carry();
       this.planed.fill(0);
+      this.fresh.fill(0);
       this.redraw();
     }
     const p = this.positions, v = this.velocity, capsules = world.capsules, near = world.near;
@@ -892,7 +905,7 @@ export class ClothWorld {
       if (l > 1e-6) { sx /= l; sz /= l; } else { sx = 1; sz = 0; }
       axis[3] = sx; axis[4] = 0; axis[5] = sz;
     }
-    this.wake();
+    for (let i = 0; i < this.cloths.length; i++) this.cloths[i].rouse();
   }
 
   /** Wakes every cloth. */
