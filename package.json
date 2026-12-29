@@ -40,6 +40,7 @@
     "./wireframe": "./src/render/wireframe.ts",
     "./controls": "./src/scene/controls.ts",
     "./background": "./src/render/background.ts",
+    "./decals": "./src/decals/index.ts",
     "./upscale": "./src/render/upscale.ts",
     "./tone": "./src/render/tone.ts",
     "./capture": "./src/render/cube-capture.ts",

@@ -32,6 +32,7 @@
             "guides/lights-and-shadows",
             "guides/fog",
             "guides/backgrounds",
+            "guides/decals",
             "guides/captured-environments",
             "guides/water-and-atmosphere",
             "guides/particles",
@@ -157,6 +158,16 @@
       "source": "docs/reference/api/background.md",
       "guides": [{ "pages": [{ "doc": "guides/backgrounds", "alias": true }] }],
       "api": [{ "pages": ["reference/api/background"] }]
+    },
+    {
+      "id": "decals",
+      "name": "Decals",
+      "import": "zorzajs/decals",
+      "importLine": "import { createDecals } from 'zorzajs/decals';",
+      "summary": "Bullet marks, soot, stains and footprints, placed while the game runs and lit like the surface.",
+      "source": "docs/reference/api/decals.md",
+      "guides": [{ "pages": [{ "doc": "guides/decals", "alias": true }] }],
+      "api": [{ "pages": ["reference/api/decals"] }]
     },
     {
       "id": "upscale",

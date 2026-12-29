@@ -256,9 +256,10 @@ export function programKey(o: ForwardGlslOptions, hook: HookDef | null): number 
 
 /**
  * The bits of the forward mode that a program's second feature word carries on: the shaped lights' (src/lights/lamp-bits.ts,
- * 16 to 18) and the cutoff fade's (cutoff.ts, 26). They pick a text of their own and are no material's.
+ * 16 to 18), the cutoff fade's (cutoff.ts, 26) and the decals' (decals/gl.ts, 27). They pick a text of their own and are
+ * no material's.
  */
-const MODE_WORD2 = 67567616;
+const MODE_WORD2 = 201785344;
 
 /**
  * The samplers the fragment stage of a program with options `o` declares: its own, `hook`'s textures and the maps of the

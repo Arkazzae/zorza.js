@@ -79,6 +79,7 @@ const ENTRIES: Readonly<Record<string, string>> = {
   './pass-times': 'src/pass-times/index.ts',
   './probe-boxes': 'src/render/probe-boxes.ts',
   './wireframe': 'src/render/wireframe.ts',
+  './decals': 'src/decals/index.ts',
 };
 
 const specifier = (subpath: string): string => subpath === '.' ? pkg.name : pkg.name + subpath.slice(1);
@@ -119,6 +120,10 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
   },
   './probe-boxes': { values: ['probeBoxes'], types: ['ProbeBoxChange', 'ProbeBoxDesc', 'ProbeBoxesOptions', 'ProbeBoxesSource'] },
   './wireframe': { values: ['wireframeLines'], types: ['Wireframe'] },
+  './decals': {
+    values: ['createDecals'],
+    types: ['Decal', 'DecalChange', 'DecalDesc', 'DecalImage', 'DecalMaterialDesc', 'DecalPixels', 'DecalPoolOptions', 'Decals'],
+  },
   './screen-effects': {
     values: ['antialias', 'motionBlur'],
     types: ['AntialiasOptions', 'MotionBlurOptions', 'ScreenEffect'],

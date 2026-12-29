@@ -471,6 +471,8 @@ export interface RenderScene {
   unjitter?: number;
   /** Set by createOcclusionCulling (zorzajs/occlusion): draws the main pass in executeForwardPass's place. */
   occlusion?: typeof executeForwardPass;
+  /** Set by createDecals (zorzajs/decals): makes its buffer what this frame's camera draws; views of `mask` only. */
+  decals?: (camera: Camera, view?: { readonly mask: number }) => void;
   /** Colour attachment format shared by the scene's pipelines and bundles. */
   readonly colorFormat: GPUTextureFormat;
   /** The scene's GPU memory scope (a child of the renderer's): everything the scene created, released by releaseRenderScene. */
@@ -1412,6 +1414,7 @@ export function renderFrame(r: Renderer, scene: RenderScene, camera: Camera, t: 
   // After prepareDynamic (it records which instances moved): shadow views, then light clusters.
   scene.shadows.frame?.prepareShadows(scene.shadows, scene.lights, camera.shadowCamera ?? camera, scene.layers, jointsDirty, f);
   updateClusters(device, scene.clusters, scene.lights, camera, f, u);
+  scene.decals?.(camera, view);
   if (scene.fog !== null) writeFogUniforms(f, scene.fog);
   uploadFrameUniforms(device, r.frame, scene.fog !== null || !!scene.dynamic.cutoff);
   const c3 = performance.now();

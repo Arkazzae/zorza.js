@@ -212,6 +212,8 @@ export interface GlRenderScene {
   readonly lines: GlLineRenderer | null;
   /** Its view targets (TextureDesc.target) in content order, which camera views draw into (gl/views-gl.ts); else empty. */
   onFrame?: SceneCore['onFrame'];
+  /** Set by createDecals (zorzajs/decals): updates and binds its textures for this frame's camera. */
+  decals?: (camera: Camera, view?: { readonly mask: number } | null) => void;
   readonly viewTargets: readonly { readonly index: number; readonly texture: GlTexture; readonly width: number; readonly height: number }[];
   /** Per view target: the union of the visibility bits of the statics drawn with a material sampling it (content-defaults.ts). */
   readonly viewStaticBits: Uint32Array;
