@@ -652,7 +652,7 @@ vec3 shadeSurface(Surface s) {
     if (NoL <= 0.0) { continue; }
     vec3 radiance = light.color.rgb * layerIntensity(light.info.y);
     // The first directional light with shadows uses cascades.
-    if (light.info.z != 0u) { radiance *= cascadeShadow(light.info.z - 1u, P, s.ng, L, eyeDepth(gl_FragCoord.z)); }
+    if (light.info.z != 0u) { radiance *= cascadeShadow(light.info.z - 1u, P, s.ng, L, fragDepth(gl_FragCoord)); }
     direct += LIGHT_BRDF(L, NoL) * radiance;
 #ifdef CLEARCOAT
     coatDirect += coatSpecular(s.coatN, V, L, coatNoV, coatA, s.footprint) * radiance;

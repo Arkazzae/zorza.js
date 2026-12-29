@@ -30,8 +30,7 @@ export const FRAME_FOG_GLSL: string = glslBlock(FrameFogStruct, 'frame');
  */
 export const FOG_GLSL: string = `
 float fogFactor() {
-  // The floor keeps the depth finite where an MSAA edge extrapolates z to 0 at the horizon (fog.wgsl.ts).
-  float x = frame.fog.w * eyeDepth(max(gl_FragCoord.z, 1e-30));
+  float x = frame.fog.w * fragDepth(gl_FragCoord);
   return 1.0 - exp(-(x * x));
 }
 `;
@@ -75,6 +74,11 @@ export const VIEW_GLSL: string = `
 // View depth of a fragment from its window depth (gl_FragCoord.z, which glClip makes WebGPU's).
 float eyeDepth(float z) {
   return (frame.proj[3][2] - z * frame.proj[3][3]) / (frame.proj[2][2] - z * frame.proj[2][3]);
+}
+
+// shaders/view.wgsl.ts fragDepth, of gl_FragCoord (whose w is 1 / clip.w).
+float fragDepth(vec4 p) {
+  return frame.proj[2][2] < 0.0 ? 1.0 / p.w : eyeDepth(max(p.z, 1e-30));
 }
 
 // Unit vector from world point P towards the viewer (the view axis reversed under the orthographic projection).

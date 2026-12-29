@@ -61,7 +61,7 @@ test('the light hook takes the BRDF term of both loops in every module a hooked 
     assert.equal(count(text, `${call}li, light.info.x & 255u, d2 * invDist));`), 2, `module ${f}: which local light`);
     assert.equal(count(text, `${call}frame.directional[k + 1u], light.info.x & 255u, 0.0));`), 1, `module ${f}: which directional light`);
     assert.equal(count(text, '{ hookShadow = localShadow(light.info, P, s.ng, L, toLight, d2 * invDist); }'), 2, 'flat and clustered walks');
-    assert.equal(count(text, '{ hookShadow = cascadeShadow(light.info.z - 1u, P, s.ng, L, eyeDepth(in.clip.z)); }'), 1);
+    assert.equal(count(text, '{ hookShadow = cascadeShadow(light.info.z - 1u, P, s.ng, L, fragDepth(in.clip)); }'), 1);
     assert.equal(count(text, `  let hookSurf = hookLightSurface(in, s);\n${FORWARD_LIGHTS_ANCHOR}`), 1);
     // After the call radiance carries its shadow again, as in the engine's text, for what reads it next.
     assert.equal(count(text, '));\n    radiance *= hookShadow;'), 3, `module ${f}`);

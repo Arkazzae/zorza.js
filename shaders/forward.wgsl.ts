@@ -271,7 +271,7 @@ fn lightRange(clip: vec4f) -> vec2u {
   if (frame.clusterDims.w == 0u) { return vec2u(0u, frame.counts.x); }
   let dims = frame.clusterDims.xyz;
   let tile = min(vec2u(clip.xy * vec2f(dims.xy) * frame.viewport.zw), dims.xy - 1u);
-  let depth = eyeDepth(clip.z);
+  let depth = fragDepth(clip);
   let slice = u32(clamp(floor(log2(depth) * frame.clusterDepth.y + frame.clusterDepth.z), 0.0, f32(dims.z - 1u)));
   return clusterGrid[(slice * dims.y + tile.y) * dims.x + tile.x];
 }
@@ -360,7 +360,7 @@ ${LOCAL_LIGHT}  }
     let NoL = dot(N, L);
     if (NoL <= 0.0) { continue; }
     var radiance = light.color.rgb * layerIntensity(light.info.y);
-    if (light.info.z != 0u) { radiance *= cascadeShadow(light.info.z - 1u, P, s.ng, L, eyeDepth(in.clip.z)); }
+    if (light.info.z != 0u) { radiance *= cascadeShadow(light.info.z - 1u, P, s.ng, L, fragDepth(in.clip)); }
     direct += brdf(N, V, L, NoV, NoL, a, s.footprint, f0, diffuseColor, ms) * radiance;
   }
 

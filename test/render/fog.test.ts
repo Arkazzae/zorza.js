@@ -61,7 +61,7 @@ function frameOf(near: number, fog: number[], far?: number): Record<string, unkn
 }
 
 /** The fog functions with the view block they call, translated. */
-const translateFog = (f32: boolean): ReturnType<typeof translate> => translate(VIEW_WGSL + FOG_WGSL, ['eyeDepth', 'fogFactor', 'applyFog'], f32);
+const translateFog = (f32: boolean): ReturnType<typeof translate> => translate(VIEW_WGSL + FOG_WGSL, ['eyeDepth', 'fragDepth', 'fogFactor', 'applyFog'], f32);
 
 // ---------------------------------------------------------------------------------------------------------------
 

@@ -202,6 +202,8 @@ export interface ViewSpec extends ViewDesc {
   readonly camera: Camera;
   /** A target of the caller's own at ordinal `destination`, just past the scene's (cube-capture.ts). */
   readonly lent?: CaptureTarget;
+  /** CameraView.clip as view-clip.ts made it. */
+  readonly clip?: { enter(): void; leave(): void };
 }
 
 /** A backend's camera views: a list prepared at load, drawn each frame in order, released when done. */

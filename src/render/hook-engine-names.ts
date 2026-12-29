@@ -12,7 +12,7 @@ export const HOOK_ENGINE_NAMES: readonly string[] = [
   'baseColorTex', 'baseTex', 'brdf', 'brdfTerms', 'cascadeShadow', 'clusterGrid', 'clusterLights', 'cubeFaceOf',
   'customEnvironment', 'den', 'depthVertex', 'direct', 'drawOrder', 'emissiveTex', 'emissiveTexel',
   'energyCompensation', 'envBRDFApprox', 'envBrdf', 'envCube', 'envSampler', 'environmentScatter', 'eyeDepth', 'f',
-  'fetchInstance', 'finishVertex', 'footprintKernel', 'footprintRoughness', 'frame', 'fs_blend', 'fs_depth_mask',
+  'fetchInstance', 'finishVertex', 'footprintKernel', 'footprintRoughness', 'fragDepth', 'frame', 'fs_blend', 'fs_depth_mask',
   'fs_mask', 'fs_opaque', 'halfVector', 'i', 'indirect', 'indirectDiffuse', 'instances', 'jointRow', 'joints',
   'layerIntensity', 'lightIndex', 'lightRange', 'lightmaps', 'lights', 'lm', 'localShadow', 'materialSampler',
   'materials', 'n', 'next', 'ng', 'normalTex', 'num', 'o', 'octDecode', 'offsetLookup', 'orm', 'ormTex',
@@ -29,7 +29,7 @@ export const HOOK_ENGINE_NAMES: readonly string[] = [
  */
 export const LINE_HOOK_ENGINE_NAMES: readonly string[] = [
   'DISPLAY_COLOR', 'FOG', 'Frame', 'LineSet', 'NOWHERE', 'ROUND', 'TM_ACES', 'TM_AGX', 'TM_LINEAR', 'VsOut', 'acesFitted',
-  'agx', 'applyFog', 'band', 'c', 'c0', 'c1', 'clip', 'cover', 'displaySurface', 'eyeDepth', 'fogFactor', 'frame',
+  'agx', 'applyFog', 'band', 'c', 'c0', 'c1', 'clip', 'cover', 'displaySurface', 'eyeDepth', 'fogFactor', 'fragDepth', 'frame',
   'fs_line', 'halfSize', 'lineSet', 'linearToSrgb', 'out', 'p', 'p0', 'p1', 'pbrNeutral', 'pixelsToClip', 'quadCorner',
   'rgb', 'sceneToDisplay', 'toneMap', 'viewDirection', 'visible', 'vs_point', 'vs_segment',
 ];

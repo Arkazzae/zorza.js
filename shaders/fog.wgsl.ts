@@ -10,9 +10,9 @@
 export const FOG_WGSL: string = /* wgsl */ `
 // Fog (ARCHITECTURE §17): the share of fog in front of this fragment, 1 − exp(−(density · view depth)²).
 fn fogFactor(clip: vec4f) -> f32 {
-  // The floor keeps the depth finite where an MSAA edge extrapolates z to 0 or below at the horizon: such a
+  // fragDepth stays finite where an MSAA edge extrapolates z to 0 or below at the horizon: such a
   // fragment is fully fogged at any density above 0, and density 0 still gives 0, not 0 · ∞.
-  let x = frame.fog.w * eyeDepth(max(clip.z, 1e-30));
+  let x = frame.fog.w * fragDepth(clip);
   return 1.0 - exp(-(x * x));
 }
 

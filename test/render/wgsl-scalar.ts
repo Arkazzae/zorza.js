@@ -1,6 +1,6 @@
 // A translator of small WGSL functions to JavaScript, for tests that check shader arithmetic (test/render/fog.test.ts,
 // test/render/additive.test.ts): statements of let, var, if, assignment and return over scalar and vector expressions
-// (+ − × ÷, unary −, !=, calls, members, swizzles and indexing, a matrix being an array of its columns). Vectors are arrays; arithmetic is componentwise with scalars
+// (+ − × ÷, unary −, !=, <, calls, members, swizzles and indexing, a matrix being an array of its columns). Vectors are arrays; arithmetic is componentwise with scalars
 // broadcast. With `f32` every operation rounds to single precision, as the GPU does. Anything outside that subset
 // throws, so a test cannot pass on a text it did not read.
 import assert from 'node:assert/strict';
@@ -27,7 +27,7 @@ function expression(src: string): string {
     if (s !== undefined) assert.equal(v, s, `expected ${s} in ${src}`);
     return v;
   };
-  const binary: Record<string, [number, string]> = { '!=': [1, 'ne'], '==': [1, 'eq'], '+': [2, 'add'], '-': [2, 'sub'], '*': [3, 'mul'], '/': [3, 'div'] };
+  const binary: Record<string, [number, string]> = { '!=': [1, 'ne'], '==': [1, 'eq'], '<': [1, 'lt'], '+': [2, 'add'], '-': [2, 'sub'], '*': [3, 'mul'], '/': [3, 'div'] };
   const primary = (): string => {
     const v = take();
     let e: string;
@@ -125,6 +125,7 @@ export function translate(src: string, names: readonly string[], f32: boolean): 
     div: (a: Value, b: Value): Value => map(a, b, (x, y) => x / y),
     ne: (a: Value, b: Value): boolean => a !== b,
     eq: (a: Value, b: Value): boolean => a === b,
+    lt: (a: Value, b: Value): boolean => (a as number) < (b as number),
     index: (o: Value, k: Value): Value => {
       assert.ok(Array.isArray(o) && Number.isInteger(k) && (k as number) >= 0 && (k as number) < o.length, `index ${String(k)}`);
       return (o as Value[])[k as number];
@@ -142,6 +143,7 @@ export function translate(src: string, names: readonly string[], f32: boolean): 
     call: (name: string, ...args: Value[]): Value => {
       switch (name) {
         case 'max': return map(args[0], args[1], Math.max);
+        case 'select': return args[2] ? args[1] : args[0];
         case 'exp': return map(args[0], 0, Math.exp);
         case 'dot': return r((args[0] as number[]).reduce((s, x, k) => r(s + r(x * (args[1] as number[])[k])), 0));
         case 'vec4f': return args.flatMap((a) => (Array.isArray(a) ? a : [a as number]));
@@ -154,7 +156,7 @@ export function translate(src: string, names: readonly string[], f32: boolean): 
     },
     outer: {} as Record<string, unknown>,
   };
-  const make = new Function('runtime', `const { num, neg, add, sub, mul, div, ne, eq, index, member, call } = runtime; const outer = runtime.outer;\n${fns.join('\n')}\nreturn { ${names.join(', ')} };`);
+  const make = new Function('runtime', `const { num, neg, add, sub, mul, div, ne, eq, lt, index, member, call } = runtime; const outer = runtime.outer;\n${fns.join('\n')}\nreturn { ${names.join(', ')} };`);
   const out = make(runtime) as Record<string, (...args: Value[]) => Value>;
   Object.assign(runtime.outer, out);
   return { fns: out, globals: runtime.outer };

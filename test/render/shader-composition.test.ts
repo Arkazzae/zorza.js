@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { undoViewClip } from './view-lines.ts';
 import { countShaderAnchor, editText } from '../../shaders/edit-text.ts';
 import velocityWgsl from '../../shaders/taa-velocity.wgsl.ts';
 import { temporalViewCopy } from '../../shaders/taa-view-copy.wgsl.ts';
@@ -66,7 +67,7 @@ test('forward shader composition preserves every stock module family and its com
           for (const uv of [0, MODULE_SECONDARY_UV]) {
             const features = geometry | fog | material | placement | uv;
             const name = forward.forwardModuleName(features);
-            digest.update(name).update('\0').update(undoJitterSlot(undoHalfVector(undoShadowStrength(undoRatioStride(forward.forwardModuleWgsl(features), name), name), name), name)).update('\0');
+            digest.update(name).update('\0').update(undoJitterSlot(undoHalfVector(undoShadowStrength(undoRatioStride(undoViewClip(forward.forwardModuleWgsl(features)), name), name), name), name)).update('\0');
             variants++;
           }
         }
@@ -74,7 +75,7 @@ test('forward shader composition preserves every stock module family and its com
     }
   }
   for (const fog of [0, MODULE_FOG, MODULE_DISPLAY_COLOR, MODULE_FOG | MODULE_DISPLAY_COLOR]) {
-    digest.update(undoJitterSlot(undoHalfVector(undoShadowStrength(forward.forwardModuleWgsl(MODULE_IMPOSTOR | fog), 'impostor'), 'impostor'), 'impostor')).update('\0');
+    digest.update(undoJitterSlot(undoHalfVector(undoShadowStrength(undoViewClip(forward.forwardModuleWgsl(MODULE_IMPOSTOR | fog)), 'impostor'), 'impostor'), 'impostor')).update('\0');
     variants++;
   }
   assert.equal(variants, 1284);
@@ -84,7 +85,7 @@ test('forward shader composition preserves every stock module family and its com
 
 test('GLSL line, irradiance and impostor variants match the reviewed compositions', () => {
   const digest = createHash('sha256');
-  const hash = (text: string): void => { digest.update(undoJitterSlot(undoHalfVector(undoShadowStrength(undoRatioStride(text, 'glsl'), 'glsl'), 'glsl'), 'glsl')).update('\0'); };
+  const hash = (text: string): void => { digest.update(undoJitterSlot(undoHalfVector(undoShadowStrength(undoRatioStride(undoViewClip(text), 'glsl'), 'glsl'), 'glsl'), 'glsl')).update('\0'); };
   for (const range of [false, true]) {
     for (const [fog, display] of [[false, false], [true, false], [false, true], [true, true]]) {
       for (const shape of ['square', 'round', 'segment'] as const) {

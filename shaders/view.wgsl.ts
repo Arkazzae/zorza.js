@@ -11,6 +11,12 @@ fn eyeDepth(z: f32) -> f32 {
   return (frame.proj[3][2] - z * frame.proj[3][3]) / (frame.proj[2][2] - z * frame.proj[2][3]);
 }
 
+// View depth of the fragment at \`p\` (its @builtin(position)). Where CameraView.clip tilts the near plane
+// (src/render/view-clip.ts, which alone makes proj[2][2] negative) z no longer gives it and 1 / w does.
+fn fragDepth(p: vec4f) -> f32 {
+  return select(eyeDepth(max(p.z, 1e-30)), 1.0 / p.w, frame.proj[2][2] < 0.0);
+}
+
 // Unit vector from world point P towards the viewer: towards the camera position under perspective, the
 // view axis reversed under the orthographic projection, where every view ray is parallel.
 fn viewDirection(P: vec3f) -> vec3f {
