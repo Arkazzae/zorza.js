@@ -6,7 +6,11 @@
 //   node tools/shot.ts --page examples/viewer/index.html [--out .shots/viewer.png]
 //     [--frames 300] [--mode opaque|origin|plain] [--size 1920x1080] [--dpr 1]
 //     [--url-params "scene=materials&tier=high&shot=1"] [--timeout 60] [--limit <s>] [--root dist]
-//     [--ranges media|all] [--headful] [--device android[:<serial>] | --cdp <endpoint>] [--device-profile <name>]
+//     [--ranges media|all] [--headful] [--timed] [--device android[:<serial>] | --cdp <endpoint>] [--device-profile <name>]
+//
+// --timed is for a page whose card time is measured: Chrome without a frame limit (tools/chrome.ts), the frames paced
+// so that the engine reads back a timing for each (tools/bench/pace.ts), in --mode plain. The report says
+// `uncapped: true` and gives in `window` the wall clock of the frames, to read the card's clock against.
 //
 // Every run ends. --timeout bounds the wait for __zorza.ready. After it, each DevTools command has that long too, at
 // least 5 s and at most 60 s, so a page or a browser that stops answering fails the run. --limit bounds the whole run,
@@ -52,7 +56,8 @@ import {
 import { deviceProfile, deviceProfileScript, type ProfileRecord } from './device-profiles.ts';
 import { trackMachine } from './bench/machine.ts';
 import { summarizeHeapSamples } from './bench/heap-sampling.ts';
-import { ADAPTER_PROBE, CHROME, CHROME_FLAGS, CHROME_HEADLESS } from './chrome.ts';
+import { ADAPTER_PROBE, CHROME, CHROME_FLAGS, CHROME_HEADLESS, UNCAPPED_FLAGS } from './chrome.ts';
+import { PACE_SCRIPT } from './bench/pace.ts';
 import { SERVE_MODES, startServer, type ServeHandle, type ServeMode } from './serve.ts';
 import { gpuErrorReport } from './shot-errors.ts';
 import type { AndroidDevice } from './device/adb.ts';
@@ -117,6 +122,7 @@ async function main(): Promise<number> {
       root: { type: 'string', default: join(ENGINE_ROOT, 'dist') },
       ranges: { type: 'string', default: 'media' },
       headful: { type: 'boolean', default: false },
+      timed: { type: 'boolean', default: false },
       'isolated-clock': { type: 'boolean' },
       'opaque-fallback': { type: 'boolean' },
       'timing-health': { type: 'boolean', default: false },
@@ -125,7 +131,8 @@ async function main(): Promise<number> {
     },
   });
 
-  const mode = values.mode as ServeMode;
+  const timed = values.timed === true;
+  const mode = (timed ? 'plain' : values.mode) as ServeMode;
   const allocationInterval = values['heap-sampling'] === undefined ? null : Number(values['heap-sampling']);
   const allocationWarmup = Number(values['allocation-warmup']);
   const frames = Number(values.frames);
@@ -233,6 +240,7 @@ async function main(): Promise<number> {
     const target = parseTarget(values.device, values.cdp);
     if (target.kind !== 'local') {
       // These change how this machine starts Chrome or measure this machine, not the remote browser.
+      if (timed) throw new Error('--timed needs Chrome flags, which a running remote browser cannot take');
       if (values.headful) throw new Error('--headful starts a local Chrome; a remote target shows its own window');
       if (values['opaque-fallback']) throw new Error('--opaque-fallback needs Chrome flags, which a running remote browser cannot take');
       if (values['timing-health']) throw new Error('--timing-health measures this machine, not the remote target');
@@ -282,6 +290,7 @@ async function main(): Promise<number> {
       `--force-device-scale-factor=${dpr}`,
       '--hide-scrollbars', '--mute-audio',
       ...CHROME_FLAGS,
+      ...(timed ? UNCAPPED_FLAGS : []),
       ...(opaqueFallback ? [
         '--disable-gl-extensions=GL_EXT_color_buffer_float',
         '--no-proxy-server', '--host-resolver-rules=MAP opaque.test 127.0.0.1',
@@ -379,6 +388,10 @@ async function main(): Promise<number> {
     // viewport; the metrics override makes the viewport exactly --size at --dpr.
     if (overrideViewport) await ps('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: dpr, mobile: false });
     if (mode === 'plain') sessions.set(pageSession, { type: 'page', targetId, url });
+    if (timed) {
+      result.uncapped = true;
+      await ps('Page.addScriptToEvaluateOnNewDocument', { source: PACE_SCRIPT });
+    }
     const navigated = Date.now();
     // One deadline covers navigation, finding the frame and evaluating its state. Keep it
     // active on failure so even the final diagnostic read cannot hold up cleanup.
@@ -565,6 +578,7 @@ async function main(): Promise<number> {
         backend: globalThis.__zorza.backend ?? null, error: globalThis.__zorza.error == null ? null : String(globalThis.__zorza.error) },
       (k, v) => ArrayBuffer.isView(v) ? Array.from(v) : typeof v === 'bigint' ? Number(v) : v)`);
     const reported = JSON.parse(page_);
+    if (timed) result.window = await evaluate('globalThis.__zorzaWindow ?? null');
     // The backend a page reports (__zorza.backend), e.g. { selected: 'webgl2', skipped: [...] }; the adapter above is WebGPU's.
     if (reported.backend !== null) result.backend = reported.backend;
     result.stats = reported.stats;
