@@ -11,7 +11,7 @@ import { fail } from '../core/assert.ts';
 import type { Scene } from '../engine.ts';
 import { LIGHT_DIRECTIONAL, LIGHT_FLOATS, LIGHT_POINT, LIGHT_SPOT, L_COLOR, L_INFO, L_POS, writeShadowWord, type LightList } from '../render/lights.ts';
 import type { Camera } from '../scene-contract/camera.ts';
-import { SHADOW_DEFAULTS, type ShadowViews } from '../render/shadow-views.ts';
+import { SHADOW_CASCADE, SHADOW_DEFAULTS, SHADOW_POINT, type ShadowViews } from '../render/shadow-views.ts';
 import type { Light } from './light-object.ts';
 
 /**
@@ -45,23 +45,30 @@ export function setShadowStrength(scene: Scene, light: Light, strength: number):
  * kind without views, whether or not it was declared with castShadows. `to` casts from the next frame, with the near
  * plane, biases and moveThreshold of its own LightDesc.shadow (else the defaults); the tiles keep their size. `from`
  * casts no more. The views are drawn anew in that frame, static casters included: move one light a frame.
- * @throws {EngineError} Naming the light: removed, of another scene, directional, of the other kind, `from` without
- * views, `to` with views, or a shadow setting of `to` out of range.
+ * `from` may be a removed light that held views: `to` takes them at full strength, and the removed light's slot can
+ * be used again.
+ * @throws {EngineError} Naming the light: of another scene, directional, of the other kind, `to` removed or with
+ * views, `from` without views, or a shadow setting of `to` out of range.
  * @example
  * setShadowStrength(scene, far, 0);
  * moveShadow(scene, far, near); // then raise near's strength over 0.4 s
  */
 export function moveShadow(scene: Scene, from: Light, to: Light): void {
   const list = scene.internal.lights;
-  const i = holder(list, from, 'moveShadow'), j = local(list, to, 'moveShadow');
-  if (list.kind[i] !== list.kind[j]) fail(`moveShadow: ${what(to)} is not of the kind of ${what(from)}: a point light has six views, a spot light one`);
+  // A removed light's views stay with its slot until they are moved.
+  const gone = orphaned(list, from);
+  const i = gone ? from.index : holder(list, from, 'moveShadow'), j = local(list, to, 'moveShadow');
+  const sys: ShadowViews = scene.internal.shadows;
+  const first = list.shadowView[i];
+  // The views say their kind: a removed light's record no longer does.
+  const held = sys.entries.find((e) => e.first === first)!.kind;
+  if (held === SHADOW_CASCADE) fail(`moveShadow: ${what(from)} is directional: shadow slots are for spot and point lights`);
+  if ((held === SHADOW_POINT) !== (list.kind[j] === LIGHT_POINT)) fail(`moveShadow: ${what(to)} is not of the kind of ${what(from)}: a point light has six views, a spot light one`);
   if (list.shadowView[j] >= 0) fail(`moveShadow: ${what(to)} already has shadow views`);
   checkShadow(list, to, 'moveShadow');
 
   // The views change hands here; the next frame writes the receiver's settings into them and draws them (shadow-frame.ts
   // retune, which Light.set's shadow goes through too).
-  const sys: ShadowViews = scene.internal.shadows;
-  const first = list.shadowView[i];
   for (let e = 0; e < sys.entries.length; e++) {
     if (sys.entries[e].first !== first) continue;
     sys.entries[e].light = j;
@@ -71,7 +78,7 @@ export function moveShadow(scene: Scene, from: Light, to: Light): void {
 
   // What each light was loaded with, for a snapshot: a restored scene starts as this one did.
   const loaded = list.loaded ??= new Uint8Array(list.capacity);
-  loaded[i] ||= list.wantsShadow[i] + 1;
+  if (!gone) loaded[i] ||= list.wantsShadow[i] + 1;
   loaded[j] ||= list.wantsShadow[j] + 1;
   const fade = list.fade ??= new Uint8Array(list.capacity);
   fade[j] = fade[i];
@@ -82,6 +89,11 @@ export function moveShadow(scene: Scene, from: Light, to: Light): void {
   list.wantsShadow[i] = 0;
   writeShadowWord(list, i, false);
   writeShadowWord(list, j, true);
+}
+
+/** A removed light of this scene whose slot still holds its views. */
+function orphaned(list: LightList, light: Light): boolean {
+  return !light.alive && light._list === list && list.descs[light.index] === null && list.shadowView[light.index] >= 0;
 }
 
 /** The settings a light's views take from its LightDesc.shadow, checked before it may hold them. */
@@ -207,12 +219,14 @@ export function createShadowDirector(scene: Scene, options: ShadowDirectorOption
   /** Nothing of the lamp's light can be seen now: its shadow may go at once. */
   const dark = new Uint8Array(n);
   const wanted = new Uint8Array(n);
-  // Per slot: the candidate that holds it (−1: its views are lost), its shadow strength, and whether it gives way.
-  const holder = new Int32Array(slots), strength = new Float64Array(slots), leaving = new Uint8Array(slots);
+  // Per slot: the candidate that holds it (−1: its views are lost), the kind of its lamps, its shadow strength, and
+  // whether it gives way. A removed holder stays its slot's holder until a waiting lamp takes the views.
+  const holder = new Int32Array(slots), strength = new Float64Array(slots), leaving = new Uint8Array(slots), kinds = new Uint8Array(slots);
   for (let i = 0; i < n; i++) {
     if (held[i] === 0) continue;
     const k = held[i] - 1;
     holder[k] = i;
+    kinds[k] = list.kind[lamps[i].index];
     strength[k] = 1 - (list.fade?.[lamps[i].index] ?? 0) / 255;
   }
   /** The best candidates of one kind, best first. */
@@ -243,7 +257,8 @@ export function createShadowDirector(scene: Scene, options: ShadowDirectorOption
       const light = lamps[i], k = held[i] - 1;
       score[i] = 0;
       dark[i] = 1;
-      if (!light.alive) { level[i] = 0; continue; }
+      // Below every live lamp, so that a removed holder is the first to give way.
+      if (!light.alive) { level[i] = 0; score[i] = -1; continue; }
       const j = light.index, o = j * LIGHT_FLOATS, c = o + L_COLOR;
       const range = f[o + L_POS + 3];
       const x = f[o + L_POS] - view[0], y = f[o + L_POS + 1] - view[1], z = f[o + L_POS + 2] - view[2];
@@ -268,7 +283,7 @@ export function createShadowDirector(scene: Scene, options: ShadowDirectorOption
   /** Marks the best candidates of one kind, as many as it has slots, and the holders that give way to them. */
   function choose(kind: number): void {
     let count = 0;
-    for (let k = 0; k < slots; k++) if (holder[k] >= 0 && list.kind[lamps[holder[k]].index] === kind) count++;
+    for (let k = 0; k < slots; k++) if (holder[k] >= 0 && kinds[k] === kind) count++;
     if (count === 0) return;
     let used = 0;
     // Holders first: a lamp that waits must weigh more, not as much.
@@ -293,7 +308,7 @@ export function createShadowDirector(scene: Scene, options: ShadowDirectorOption
       let least = -1;
       for (let k = 0; k < slots; k++) {
         const i = holder[k];
-        if (i < 0 || wanted[i] !== 0 || leaving[k] === 2 || list.kind[lamps[i].index] !== kind) continue;
+        if (i < 0 || wanted[i] !== 0 || leaving[k] === 2 || kinds[k] !== kind) continue;
         if (least < 0 || score[i] < score[holder[least]]) least = k;
       }
       if (least < 0) break;
@@ -309,10 +324,18 @@ export function createShadowDirector(scene: Scene, options: ShadowDirectorOption
     },
     update(camera, dt) {
       view[8] = dt > 0 ? Math.min(dt, MAX_STEP) : 0;
-      // A holder that was removed, or whose views the game moved away, takes its slot with it.
+      // A holder whose views the game moved away takes its slot with it. A removed one leaves them for the next lamp,
+      // which starts unseen.
       for (let k = 0; k < slots; k++) {
         const i = holder[k];
-        if (i < 0 || hasShadow(scene, lamps[i])) continue;
+        if (i < 0) continue;
+        // Asked first: it reads the light list alone, so a director of a destroyed scene stays quiet.
+        if (orphaned(list, lamps[i])) {
+          strength[k] = 0;
+          list.fade![lamps[i].index] = 255;
+          continue;
+        }
+        if (hasShadow(scene, lamps[i])) continue;
         holder[k] = -1;
         held[i] = 0;
       }
@@ -326,7 +349,7 @@ export function createShadowDirector(scene: Scene, options: ShadowDirectorOption
 
       for (let k = 0; k < slots; k++) {
         const i = holder[k];
-        if (i < 0) continue;
+        if (i < 0 || !lamps[i].alive) continue;
         const target = leaving[k] !== 0 || priority[i] === 0 ? 0 : 1;
         const was = strength[k];
         // A shadow nobody can see gives way at once; a shown one a step at a time.
@@ -343,7 +366,7 @@ export function createShadowDirector(scene: Scene, options: ShadowDirectorOption
       let from = -1, to = -1;
       for (let k = 0; k < slots; k++) {
         if (holder[k] < 0 || leaving[k] === 0 || strength[k] !== 0) continue;
-        const kind = list.kind[lamps[holder[k]].index];
+        const kind = kinds[k];
         for (let i = 0; i < n; i++) {
           if (wanted[i] === 0 || held[i] !== 0 || list.kind[lamps[i].index] !== kind) continue;
           if (to < 0 || score[i] > score[to]) { to = i; from = k; }

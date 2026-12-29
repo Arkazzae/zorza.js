@@ -216,7 +216,7 @@ test('priority: 0 gives no shadow, a higher one outweighs distance', async () =>
   t.r.close();
 });
 
-test('removed lamps: a removed candidate is left out, a removed holder takes its slot with it', async () => {
+test('removed lamps: a removed candidate is left out, a removed holder\'s views go to the next lamp', async () => {
   const t = await line();
   t.eye(0);
   t.run(1);
@@ -224,9 +224,23 @@ test('removed lamps: a removed candidate is left out, a removed holder takes its
   t.eye(4);
   t.run(3);
   assert.notEqual(t.holder(), 'l1');
-  const name = t.holder();
-  t.lamps.find(l => l.name === name)!.remove();
-  t.run(2);
+  // Each removal hands the one set of views on, and the new holder fades in from nothing.
+  for (let gone = 0; gone < 2; gone++) {
+    const name = t.holder();
+    t.lamps.find(l => l.name === name)!.remove();
+    t.director.update(t.camera, DT);
+    const next = t.holder();
+    assert.notEqual(next, name);
+    const i = t.lamps.findIndex(l => l.name === next);
+    assert.ok(t.strength()[i] <= DT / FADE + 1 / 255, `${next} arrives unseen, not at ${t.strength()[i]}`);
+    t.run(1);
+    assert.equal(t.holder(), next);
+    assert.equal(t.strength()[i], 1);
+  }
+  // The last live lamp removed: the views wait with nobody to take them.
+  const last = t.lamps.filter(l => l.alive);
+  for (const l of last) l.remove();
+  t.run(1);
   assert.equal(t.lamps.some(l => hasShadow(t.scene, l)), false);
   t.scene.destroy();
   t.director.update(t.camera, DT);

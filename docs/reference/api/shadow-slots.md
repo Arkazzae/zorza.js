@@ -21,7 +21,7 @@ if (hasShadow(scene, near)) setShadowStrength(scene, near, Math.min(1, (seconds 
 | `moveShadow(scene, from, to)` | `to` takes the views, the atlas tiles and the strength of `from` |
 | `setShadowStrength(scene, light, strength)` | 1 (the start) is the full shadow, 0 is none |
 
-`from` and `to` are spot or point lights of the same kind. A sun keeps its cascades: both functions throw for a directional light. `moveShadow` also throws for a removed light, a `from` without views and a `to` that has them.
+`from` and `to` are spot or point lights of the same kind. A sun keeps its cascades: both functions throw for a directional light. `moveShadow` also throws for a removed `to`, a `from` without views and a `to` that has them.
 
 ## Letting the director choose
 
@@ -52,7 +52,7 @@ A holder keeps its full shadow until a waiting lamp weighs `loyalty` times more.
 - A spot lamp takes only a spot lamp's slot and a point lamp only a point lamp's, so each kind has as many slots as were declared.
 - A lamp that flickers, or leaves sight for a moment, keeps its weight for about half a second.
 - A shadow that cannot be seen (a dark lamp, or one out of `reach`) gives way without a fade.
-- The director owns the shadows of its candidates: do not move them or set their strength yourself. A removed holder takes its slot with it.
+- The director owns the shadows of its candidates: do not move them or set their strength yourself. A removed holder's views go to the next waiting lamp of its kind, which fades in.
 
 ## What a move does
 
@@ -74,7 +74,7 @@ A holder's `near`, `normalBias`, `depthBias` and `moveThreshold` can change whil
 | --- | --- |
 | `light.set`, moving the light, `set({ castShadows })` | Kept |
 | `scene.edit()` and its commit | Kept |
-| `light.remove()` on the holder | The views stay with its slot, unused, and cannot be moved: move them first |
+| `light.remove()` on the holder | The views and its light slot wait, unused. `moveShadow` from the removed light, or the director, hands them on |
 | [`saveScene`](snapshot.md) | Not saved. A restored scene has the casters it was loaded with, at full strength |
 
 After the first call, moving a shadow and setting a strength allocate nothing in a frame.
