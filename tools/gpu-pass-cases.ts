@@ -120,6 +120,7 @@ export const GPU_CASES: readonly GpuCase[] = [
   example('text-3d-check', 'both'),
   example('confluence-check', 'both'),
   example('flight-temporal', 'both', { params: 'native=1&width=1920', timeout: 120 }, 'flight-check'),
+  example('flight-quality', 'both', { params: 'quality=1', timeout: 120 }, 'flight-check'),
   example('flight-panel', 'both', { params: 'panel=1', timeout: 120 }, 'flight-trail-check'),
   example('light-hook-check', 'both'),
   example('light-identity-check', 'both'),
