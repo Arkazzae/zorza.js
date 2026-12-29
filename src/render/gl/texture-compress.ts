@@ -10,7 +10,7 @@ import blockAstcGlsl from '../../../shaders/gl/block-astc.glsl.ts';
 import blockBcGlsl from '../../../shaders/gl/block-bc.glsl.ts';
 import blockFitGlsl, { BLOCK_VERTEX_GLSL } from '../../../shaders/gl/block-fit.glsl.ts';
 import { EngineError } from '../../core/assert.ts';
-import { finishProgram, programsSettled, startProgram, type Gl, type StartedProgram } from '../../gpu/gl.ts';
+import { dropProgram, finishProgram, programsSettled, startProgram, type Gl, type StartedProgram } from '../../gpu/gl.ts';
 import { COUNT_NONE, record as keepIn, release, type GlTexture, type GpuMemory } from '../../gpu/resources.ts';
 import { createGlBuffer, createGlTexture } from '../../gpu/resources-gl.ts';
 import type { TexturePixels } from '../../scene-contract/content-types.ts';
@@ -61,7 +61,16 @@ function startKernel(record: Gl, mem: GpuMemory, kernel: BlockKernel): void {
   started.set(kernel, program);
   let root = mem;
   while (root.parent !== null) root = root.parent;
-  keepIn(root, { label, gl, destroy: () => { if (!record.lost) gl.deleteProgram(program.program); } }, COUNT_NONE, 0);
+  keepIn(root, { label, gl, destroy: () => dropKernel(record, mem, kernel, program) }, COUNT_NONE, 0);
+}
+
+/** A kernel that no picture asked to encode with was never finished, so it still holds its two shaders. */
+function dropKernel(record: Gl, mem: GpuMemory, kernel: BlockKernel, program: StartedProgram): void {
+  const { started, ready } = kernelsIn(mem);
+  // A kernel whose link failed is deleted already, and no longer listed.
+  if (record.lost || started.get(kernel) !== program) return;
+  if (ready.has(kernel)) record.gl.deleteProgram(program.program);
+  else dropProgram(record.gl, program);
 }
 
 async function readyKernel(record: Gl, mem: GpuMemory, kernel: BlockKernel): Promise<Kernel> {
