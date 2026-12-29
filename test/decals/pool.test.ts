@@ -364,3 +364,25 @@ test('position and size given in one call hold on a parent that is flat on one a
   near(local(p, 0, [3, 4, 0]), [0, 0, 0]);
   near(local(p, 0, [4, 4, 0]), [1, 0, 0]);
 });
+
+for (const to of ['another parent', 'the world'] as const) {
+  test(`a decal that leaves a parent at scale 0 for ${to} without a size takes the size it was given`, () => {
+    const poses = new Map<object, number[]>();
+    const parentAt = (scale: number): Instance => {
+      const of = {} as Instance;
+      poses.set(of, [0, 0, 0, scale, 0, 0, 0, 1, 1, 1, 1]);
+      return of;
+    };
+    const first = parentAt(1), second = parentAt(2);
+    const p = pool(8, (of, out) => { out.set(poses.get(of)!); return 1; });
+    const d = p.add({ material: 0, position: [0, 2, 0], normal: [0, 0, 1], size: [2, 2, 2], parent: first });
+    p.prepare(camera(), 0);
+    poses.get(first)![3] = 0;
+    p.prepare(camera(), 1);
+    assert.equal(p.data[2], 0);
+    d.set({ parent: to === 'the world' ? null : second, position: [0, 2, 0] });
+    p.prepare(camera(), 2);
+    assert.equal(p.data[2], 1);
+    near(local(p, 0, [1, 2, 0]), [1, 0, 0]);
+  });
+}
