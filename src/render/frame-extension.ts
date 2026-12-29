@@ -15,7 +15,7 @@ import {
 } from './bindings.ts';
 import { encodeDraws } from './draw-list-webgpu.ts';
 import type { DrawList, DrawResources } from './draw-list.ts';
-import { FRAME_VOLUME_FADE, FRAME_VOLUME_GLASS } from './forward-frame.ts';
+import { FRAME_NO_SHADOWS, FRAME_VOLUME_FADE, FRAME_VOLUME_GLASS } from './forward-frame.ts';
 import { DEPTH_FORMAT, ensureForwardVariants, ensureMorphLayouts, pipelinesFor, type ForwardPipelines } from './forward-pipelines.ts';
 import {
   FEATURE_GLASS, FEATURE_GLASS_FALLBACK, FEATURE_VOLUME_FADE, GROUP_ABSENT_SHIFT, GROUP_CLEARCOAT, GROUP_GLASS, GROUP_SPECULAR, groupFeatures, hookGroupOf, optional,
@@ -216,32 +216,17 @@ export async function extendFrame(
   }
 }
 
-async function extendNow(
-  r: Renderer, scene: RenderScene, extension: FrameExtension, entries: () => readonly GPUBindGroupEntry[], who: string, adds: string,
-): Promise<void> {
-  // An upscaler compiles the scene's variants again with a mip bias and records its bundles; recording them here would
-  // drop that. It composes the other way round.
-  if ((r.post.taa as { views?: unknown } | null | undefined)?.views !== undefined) {
-    fail(`${who}: an upscaler is attached; call ${who} before createUpscaler`);
-  }
-  let extensions = installed.get(r.forward);
-  if (extensions === undefined) {
-    installed.set(r.forward, extensions = []);
-    r.forward.alt = alternative(extensions);
-  }
-  if (!extensions.some((other) => other.bit === extension.bit)) extensions.push(extension);
-  extensions.sort((a, b) => a.bit - b.bit);
-  // Before anything is made or compiled, so that a refusal leaves the scene as it was.
-  const mine = extensions.filter((other) => ((scene.frameSet | extension.bit) & other.bit) !== 0);
-  const set = scene.materials, live = [...set.names.keys()].filter((i) => scene.edits == null || scene.edits.materials[i] !== undefined);
-  checkTextures(r, set, set.names, live, scene.frameSet, mine, who);
+/**
+ * Compiles the scene's variants for the frame set `moved` makes of its own, and again where another caller moved the
+ * scene while they compiled, so that what it swaps in holds both.
+ */
+async function compileMoved(r: Renderer, scene: RenderScene, moved: (from: number) => number, who: string, why: string) {
   // Drawing straight into the canvas may have been prepared, or be preparing, with the pipelines of before.
   const direct = scene.directStarted || scene.direct !== null ? await import('./direct-pass.ts') : null;
   let from: number, directly: boolean;
-  // Again where another extension moved the scene while these compiled: the set must hold both.
   do {
     from = scene.frameSet;
-    const frame = from | extension.bit, first = r.cache.checks.length;
+    const frame = moved(from), first = r.cache.checks.length;
     directly = false;
     beginLoad(r.cache);
     try {
@@ -254,12 +239,62 @@ async function extendNow(
       jobs.push(...r.cache.checks.splice(first));
       await Promise.all(jobs);
     } catch (error) {
-      fail(`${who}: the pipelines could not be made (it adds ${adds} to the forward shader): ${error instanceof Error ? error.message : String(error)}`);
+      fail(`${who}: the pipelines could not be made (${why}): ${error instanceof Error ? error.message : String(error)}`);
     } finally {
       endLoad(r.cache);
     }
     if (scene.mem.released || r.mem.released) fail(`${who}: the scene was destroyed while it loaded`);
   } while (scene.frameSet !== from);
+  return { from, direct, directly };
+}
+
+/**
+ * Takes FRAME_NO_SHADOWS from the frame set of a scene that has no shadow view of its own but is about to be drawn with
+ * some (zorzajs/first-person): its pipelines read info.z again. A load step; later edits compile for the new set.
+ */
+export async function shadowFrameSet(r: Renderer, scene: RenderScene, who: string): Promise<void> {
+  const place = joinSceneLine(scene);
+  try {
+    if (place.ahead !== null) {
+      await place.ahead;
+      if (scene.mem.released || r.mem.released) fail(`${who}: the scene was destroyed while it loaded`);
+    }
+    if ((scene.frameSet & FRAME_NO_SHADOWS) === 0) return;
+    refuseUpscaler(r, who);
+    const { from, direct, directly } = await compileMoved(r, scene, (from) => from & ~FRAME_NO_SHADOWS, who, 'its pipelines were made without shadows');
+    swap(r, scene, from & ~FRAME_NO_SHADOWS, scene.dynamicResources.frameBindGroup);
+    if (direct !== null) scene.direct = directly ? direct.directScene(r, scene) : null;
+  } finally {
+    place.leave();
+  }
+}
+
+/**
+ * An upscaler compiles the scene's variants again with a mip bias and records its bundles; recording them here would
+ * drop that. It composes the other way round.
+ */
+function refuseUpscaler(r: Renderer, who: string): void {
+  if ((r.post.taa as { views?: unknown } | null | undefined)?.views !== undefined) {
+    fail(`${who}: an upscaler is attached; call ${who} before createUpscaler`);
+  }
+}
+
+async function extendNow(
+  r: Renderer, scene: RenderScene, extension: FrameExtension, entries: () => readonly GPUBindGroupEntry[], who: string, adds: string,
+): Promise<void> {
+  refuseUpscaler(r, who);
+  let extensions = installed.get(r.forward);
+  if (extensions === undefined) {
+    installed.set(r.forward, extensions = []);
+    r.forward.alt = alternative(extensions);
+  }
+  if (!extensions.some((other) => other.bit === extension.bit)) extensions.push(extension);
+  extensions.sort((a, b) => a.bit - b.bit);
+  // Before anything is made or compiled, so that a refusal leaves the scene as it was.
+  const mine = extensions.filter((other) => ((scene.frameSet | extension.bit) & other.bit) !== 0);
+  const set = scene.materials, live = [...set.names.keys()].filter((i) => scene.edits == null || scene.edits.materials[i] !== undefined);
+  checkTextures(r, set, set.names, live, scene.frameSet, mine, who);
+  const { from, direct, directly } = await compileMoved(r, scene, (from) => from | extension.bit, who, `it adds ${adds} to the forward shader`);
   let made = added.get(scene);
   if (made === undefined) added.set(scene, made = new Map());
   made.set(extension.bit, entries());

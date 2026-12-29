@@ -727,6 +727,8 @@ interface Held {
   options?: SceneOptions;
   /** What the lamps are instead of plain point lamps: of another fall-off, or ones that throw a picture. */
   shape?: 'decay' | 'projector';
+  /** The lamps cast nothing into the world, so no light of the scene casts when it is made. */
+  uncast?: boolean;
   /** The bar is left out, for an edit to bring. */
   noBar?: true;
 }
@@ -735,7 +737,7 @@ interface Held {
 async function hands(held: Held = {}): Promise<Rig> {
   const white = { width: 1, height: 1, data: new Uint8Array([255, 255, 255, 255]) };
   const lamps = Object.entries(held.lamps ?? { lamp: [0, 0.5, -0.95] as Vec }).map(([name, position]) => {
-    const plain = { name, kind: 'point' as const, position, range: 6, intensity: held.intensity ?? 0.6, castShadows: true };
+    const plain = { name, kind: 'point' as const, position, range: 6, intensity: held.intensity ?? 0.6, castShadows: held.uncast !== true };
     if (held.shape === 'decay') return withDecay(plain, 1.2);
     if (held.shape !== 'projector') return plain;
     const direction: Vec = [-position[0], -0.15 - position[1], -0.6 - position[2]];
@@ -799,6 +801,24 @@ async function ownShadows(): Promise<void> {
   const clear = await picture({ lamps: through.lamps, casting: true }, {}), inside = await picture(through, {});
   const black = darker(inside.image, clear.image);
   check('a weapon that reaches into a wall is not black', black.darker < 100 && inside.errors === 0, { ...black, errors: inside.errors });
+}
+
+/** A named lamp without castShadows, the scene's only light: the layer's pipelines read its map all the same. */
+async function ownUncast(): Promise<void> {
+  const picture = async (shadows: object | null): Promise<{ image: Uint8ClampedArray; errors: number; late: number }> => {
+    const rig = await hands({ uncast: true });
+    const layer = await shadowed(rig, shadows);
+    if (shadows !== null) layer.shadowLights = [rig.scene.lights.lamp];
+    for (let i = 0; i < 3; i++) rig.shot();
+    const image = rig.shot(), errors = rig.engine.stats.gpuErrors, late = rig.engine.stats.lateCompiles;
+    rig.close();
+    return { image, errors, late };
+  };
+  const plain = await picture(null), own = await picture({});
+  const shade = darker(own.image, plain.image);
+  check('a named lamp that casts nothing into the world casts in the layer',
+    shade.darker > 150 && shade.darker < 2000 && shade.brighter < 20 && plain.errors + own.errors === 0 && own.late === 0,
+    { ...shade, errors: plain.errors + own.errors, late: own.late });
 }
 
 /** A lamp with a header behind the light slots keeps its fall-off or picture in the layer's records, and its shadows. */
@@ -948,6 +968,7 @@ async function main(): Promise<void> {
   await split('temporal');
   if (backend === 'webgpu') await split('upscaled');
   await ownShadows();
+  await ownUncast();
   await ownShapes('decay');
   await ownShapes('projector');
   await ownEdit();
