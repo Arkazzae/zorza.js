@@ -380,7 +380,8 @@ export interface MaterialClearcoat {
 /*
  * The four lobes below (KHR_materials_sheen, _anisotropy, _iridescence, _diffuse_roughness) change how a lit material
  * reflects. A lobe whose factor is 0 (the default) is off and leaves the material as without it. They are ignored on an
- * unlit material, and refused with transmission, a custom hook or shader definition and an impostor. Their textures
+ * unlit material. A material with transmission, a custom hook or shader definition or an impostor is drawn without
+ * them, and the console says so. Their textures
  * share one placement (`uv`, [a, b, c, d, tx, ty] as MaterialDesc.normalUv); two that give different ones are refused.
  * Where one shader stage samples fewer textures than the material has, maps are left out with a console warning.
  */
@@ -670,13 +671,13 @@ export interface MaterialDesc {
    */
   readonly uvBaked?: ArrayLike<number>;
   /**
-   * A separate ambient occlusion map. Not with glass, a hook, a shader definition or an impostor; an unlit material
-   * ignores it.
+   * A separate ambient occlusion map. A material with glass, a hook, a shader definition or an impostor is drawn
+   * without it, and the console says so; an unlit material ignores it.
    */
   readonly occlusion?: MaterialOcclusion;
   /**
-   * A height map for the shading normal (experimental). Not with glass, a hook, a shader definition or an impostor; an
-   * unlit material ignores it.
+   * A height map for the shading normal (experimental). A material with glass, a hook, a shader definition or an
+   * impostor is drawn without it, and the console says so; an unlit material ignores it.
    */
   readonly bump?: MaterialBump;
   /**

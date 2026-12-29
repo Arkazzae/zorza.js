@@ -61,10 +61,8 @@ test('the lobe blocks hold the colour, the roughness and the textures\' placemen
   assert.deepEqual(Array.from(t.features2Of), [0, FEATURE_LOBES | (1 << LOBE_MAP_SHIFT)]);
 });
 
-test('what sheen cannot be combined with, and its bad numbers, are refused by name', () => {
+test('sheen\'s bad numbers are refused by name', () => {
   const build = (m: Partial<MaterialDesc>): unknown => buildResolvedMaterialTables([resolve(m)], 1, null, false);
-  assert.throws(() => build({ sheen: SHEEN, glass: { transmission: 1 } }), /material 0 \(m\): sheen cannot be combined with glass/);
-  assert.throws(() => build({ sheen: SHEEN, hook: 'wave' }), /sheen cannot be combined with a hook/);
   assert.throws(() => build({ sheen: { color: [2, 0, 0] } }), /sheen\.color must be three numbers in \[0, 1\]/);
   assert.throws(() => build({ sheen: { ...SHEEN, roughness: 1.5 } }), /sheen\.roughness must be a number in \[0, 1\]/);
   assert.throws(() => build({ sheen: { ...SHEEN, colorTexture: 4 } }), /sheen\.colorTexture 4 out of range/);

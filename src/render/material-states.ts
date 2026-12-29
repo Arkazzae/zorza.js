@@ -77,8 +77,7 @@ export function checkStates(m: MaterialDesc, where: string, textureCount: number
   if (hash !== undefined && typeof hash !== 'boolean') fail(`${where}: alphaHash must be a boolean`);
   if (hash === true && m.alphaMode !== 'mask') fail(`${where}: alphaHash needs alphaMode 'mask'`);
   if (hash === true && coverage === true) fail(`${where}: alphaHash and alphaToCoverage cannot be combined: each decides the cut in its own way`);
-  const map = m.unlit === true ? null : m.occlusion != null ? 'a separate occlusion map' : bump != null ? 'a bump map' : null;
-  const field = map ?? (coverage === true ? 'alphaToCoverage' : hash === true ? 'alphaHash' : null);
+  const field = coverage === true ? 'alphaToCoverage' : hash === true ? 'alphaHash' : null;
   if (field === null) return;
   const other = m.impostor ? 'an impostor' : m.hook !== undefined ? 'a hook' : (m as { shader?: unknown }).shader !== undefined ? 'a shader definition'
     : hasGlass(m) ? 'glass (transmission)' : null;

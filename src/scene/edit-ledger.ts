@@ -110,6 +110,8 @@ export interface LiveCounts {
  * an object is staged. The ledger checks references, ranges and ownership itself.
  */
 export interface EditDescChecks {
+  /** The added materials as the scene will draw them: what the edit stages and prepares. */
+  drawn?(materials: readonly MaterialDesc[]): readonly MaterialDesc[];
   mesh?(desc: MeshDesc, index: number, materialCount: number): void;
   texture?(desc: TextureDesc, index: number): void;
   /** `textureAt`: the live texture at an index, for what a slot's texture has to be. */

@@ -34,6 +34,8 @@ Shading runs in linear HDR. Texture usage sets the default color space: `color`,
 | `unlit` | `false` | Draws `color × colorTexture × vertexColor × tint` without receiving lighting or shadows (opaque/masked surfaces still cast shadows; fog and tone mapping still apply) |
 | `fog` | `true` | Set `false` to skip scene fog (for example, on a sky dome) |
 
+A material with a hook, a shader definition, glass or an impostor is drawn without `occlusion`, `bump` and the lobes (`sheen`, `iridescence`, `anisotropy`, `diffuseRoughness`), and the console names it once. A glTF file or a pack can give a material any of them, so adding a hook or glass to a loaded material keeps working.
+
 ## Alpha modes
 
 | Mode | What it does | Writes depth | Casts shadows |
