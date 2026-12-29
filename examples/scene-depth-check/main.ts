@@ -181,12 +181,12 @@ async function gridLit(engine: Engine, canvas: HTMLCanvasElement, way: 'static' 
   const { meshes, materials } = sheetScene(way);
   const band = (name: string, low: number, high: number, z: number, material: number) => buildMesh({ name, material,
     positions: [-3, low, z, 3, low, z, 3, high, z, -3, high, z], normals: [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1], indices: [0, 1, 2, 0, 2, 3] });
-  // The veil moves, as the sheet's statics do with a reader: the two sort by distance. The opaque strip above it shows
-  // that the grid is there.
-  const scene = await engine.createScene({ meshes: [...meshes, band('strip', 0.5, 1, 0.9, materials.length), band('veil', -1, 0, 0.8, materials.length + 1)], textures: [],
+  // The veil moves, as the sheet's statics do with a reader: the two sort by distance, an instance by its position, so
+  // the veil's mesh lies about its own origin. The opaque strip above it shows that the grid is there.
+  const scene = await engine.createScene({ meshes: [...meshes, band('strip', 0.5, 1, 0.9, materials.length), band('veil', -1, 0, 0, materials.length + 1)], textures: [],
     materials: [...materials, { name: 'strip', color: [0.9, 0.6, 0.3] }, { name: 'veil', color: [0.9, 0.6, 0.3], alphaMode: 'blend', alpha: 0.5 }],
     statics: [...meshes, 0].map((_, i) => ({ mesh: i, ...still })), lights: [] } as unknown as SceneContent, { hooks: HOOKS, ...(grid ? { irradianceGrid: GRID } : {}) });
-  scene.add('veil');
+  scene.add('veil', { position: [0, 0, 0.8] });
   for (let i = 0; i < FRAMES; i++) { engine.frame(scene, camera, clock.now += 1000 / 60); clock.errors += engine.stats.gpuErrors; }
   const pixels = readCanvas(canvas);
   scene.destroy();
