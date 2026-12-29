@@ -40,7 +40,7 @@ export interface OcclusionStats {
   keptNear: number;
   /** Triangles of the instances the indirect draws drew (with counters). */
   triangles: number;
-  /** The depth pyramid of the last frame: its first level and how many levels. */
+  /** The depth pyramid of the view drawn last: its first level and how many levels. */
   pyramidWidth: number;
   pyramidHeight: number;
   pyramidLevels: number;

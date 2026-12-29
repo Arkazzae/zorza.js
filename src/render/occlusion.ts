@@ -946,6 +946,7 @@ export class Occlusion implements StaticCuller {
     s.frames++;
     this.collect(s);
     this.stats.suspended = s.suspended;
+    this.reportPyramid(s);
     // A suspended view goes on taking in what it lacks between its probes: a probe counts only once nothing is missing.
     const asleep = s.suspended && s.frames % PROBE_EVERY !== 0;
     if (asleep && !s.behind) return null;
@@ -1102,6 +1103,12 @@ export class Occlusion implements StaticCuller {
     this.uu.set(s.table, 48);
   }
 
+  /** The figures of the view being drawn; a view without a pyramid yet leaves the last ones. */
+  private reportPyramid(s: ViewState): void {
+    if (s.levelCount === 0) return;
+    this.stats.pyramidWidth = (s.width + 1) >> 1; this.stats.pyramidHeight = (s.height + 1) >> 1; this.stats.pyramidLevels = s.levelCount;
+  }
+
   private sizePyramid(s: ViewState, t: RenderTargets): void {
     const device = this.device, mem = s.mem;
     let resized = false;
@@ -1139,8 +1146,8 @@ export class Occlusion implements StaticCuller {
       }
       s.levelCount = count;
       device.queue.writeBuffer(s.levels, 0, levels);
-      this.stats.pyramidWidth = (s.width + 1) >> 1; this.stats.pyramidHeight = (s.height + 1) >> 1; this.stats.pyramidLevels = count;
     }
+    this.reportPyramid(s);
     if (s.sourceView !== t.depthView) {
       s.sourceView = t.depthView;
       s.source = device.createBindGroup({ label: 'occlusion depth', layout: this.pipelines.source, entries: [{ binding: 0, resource: t.depthView! }] });

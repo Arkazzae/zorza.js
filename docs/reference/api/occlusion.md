@@ -114,7 +114,7 @@ freezeCulling(scene, camera, { occluded }).draw();
 | `drawnLate` | `number` | With `counters`: instances the second step drew |
 | `keptNear` | `number` | With `counters`: depth tests given up because a box crosses the near plane |
 | `triangles` | `number` | With `counters`: triangles of the indirect draws |
-| `pyramidWidth` | `number` | Width of the depth pyramid's first level |
+| `pyramidWidth` | `number` | Width of the first level of the depth pyramid of the view drawn last |
 | `pyramidHeight` | `number` | Height of that level |
 | `pyramidLevels` | `number` | Levels of the pyramid |
 | `frame` | `number` | With `counters`: culled main passes up to the one counted |
