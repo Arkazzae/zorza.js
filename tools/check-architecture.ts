@@ -789,6 +789,7 @@ export const DETERMINISTIC: readonly { path: string; why: string }[] = [
   { path: 'src/asset/pack-toc-check.ts', why: '§3: its quantisers run in the Node packer and in every browser\'s reader, which must agree bit for bit' },
   { path: 'src/core/math/octahedral.ts', why: '`3: the packer and renderer share the snorm16 vertex conversions' },
   { path: 'src/core/math/round-step.ts', why: '§3: the position quantisers of the packer and of the renderer\'s vertex encoder round with it' },
+  { path: 'src/core/math/grid-corner.ts', why: '§3: the packer and the renderer\'s vertex encoder place the decode box of a shared grid with it' },
 ];
 
 /**
