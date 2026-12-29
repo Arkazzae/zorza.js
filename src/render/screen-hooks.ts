@@ -64,6 +64,8 @@ export interface ScreenHookDef {
   readonly depth: boolean;
   readonly distort: boolean;
   readonly grade: boolean;
+  /** Its display, or else grade, returns vec4f: only a pass with an output of four channels stores it. */
+  readonly four?: boolean;
   readonly display: boolean;
   /** The typed textures of the pass of a list it is planned for, in binding order; absent without any. */
   readonly textures?: readonly ScreenTexture[];
@@ -156,12 +158,17 @@ export function checkScreenHookDesc(d: ScreenHookDesc, engineNames: ReadonlySet<
     }
   };
   if (distort !== undefined) signature(distort, [input], V2, 'fn distort(c: ScreenHookIn) -> vec2f');
-  if (grade !== undefined) signature(grade, [input, V3], V3, 'fn grade(c: ScreenHookIn, hdr: vec3f) -> vec3f');
-  if (display !== undefined) signature(display, [input, V3], V3, 'fn display(c: ScreenHookIn, color: vec3f) -> vec3f');
+  // In a list, the function whose colour is stored, display or else grade, may return four values (ScreenHookDef.four).
+  const V4: WType = { k: 'vec', n: 4, s: 'f32' }, stored = display ?? grade;
+  const four = chain !== undefined && stored !== undefined && sameType(stored.ret, V4);
+  const returns = (f: FnDecl): WType => (four && f === stored ? V4 : V3);
+  if (grade !== undefined) signature(grade, [input, V3], returns(grade), 'fn grade(c: ScreenHookIn, hdr: vec3f) -> vec3f');
+  if (display !== undefined) signature(display, [input, V3], returns(display), 'fn display(c: ScreenHookIn, color: vec3f) -> vec3f');
   const last = params[params.length - 1];
   return {
     name: d.name, wgsl: d.wgsl, params, blocks: last === undefined ? 0 : (last.offset + last.width + 3) >> 2,
     depth: d.depth === true, distort: distort !== undefined, grade: grade !== undefined, display: display !== undefined, module,
+    ...(four ? { four } : {}),
   };
 }
 

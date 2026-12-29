@@ -85,6 +85,18 @@ async function identityAndTargets(engine: Engine, canvas: HTMLCanvasElement): Pr
     { first, second });
   scene.destroy();
 
+  // Four values from a pass with an output of its own, read whole by the next: the fourth and the third shown.
+  for (const format of ['rgba8unorm', 'rgba16float'] as const) {
+    const four = await engine.createScene(source, { screen: [
+      { name: 'march', hook: hook('four', 'fn grade(c: ScreenHookIn, hdr: vec3f) -> vec4f { return vec4f(0.1, 0.4, 0.6, 0.25); }'), output: { scale: 0.5, format } },
+      { name: 'lay', hook: hook('lay', 'fn grade(c: ScreenHookIn, hdr: vec3f) -> vec3f { let v = fromAt(c.uv); return vec3f(v.a, v.b, v.r); }'), inputs: { from: 'march' } },
+    ] });
+    engine.frame(four, camera, 100);
+    const p = readCanvas(canvas), at = (height / 2 * width + width / 2) * 4, got = [p[at], p[at + 1], p[at + 2]], want = [srgb(0.25), srgb(0.6), srgb(0.1)];
+    check(`${tier} four values through ${format}`, got.every((v, i) => Math.abs(v - want[i]) <= 1) && clean(engine), { got: got.join(), want: want.join() });
+    four.destroy();
+  }
+
   const history = await engine.createScene(source, { screen: [
     { name: 'count', hook: count, output: {}, history: true, inputs: { last: 'history' } },
     { name: 'put', hook: take, inputs: { from: 'count' } },

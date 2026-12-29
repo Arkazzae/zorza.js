@@ -223,6 +223,13 @@ export async function planScreenChain(
     if (def.grade && context.fogSpace === 'srgb' && desc.effect === undefined) {
       fail(`${where}: grade reads the scene's radiance, which a scene with display-space fog does not keep (its forward pass writes display colour)`);
     }
+    const format = d.desc.output?.format;
+    if (def.four === true && d.desc.output === undefined) {
+      fail(`${where}: it returns vec4f, which only a pass with an output stores; the scene colour keeps its own alpha`);
+    }
+    if (def.four === true && format !== 'rgba8unorm' && format !== 'rgba16float') {
+      fail(`${where}: it returns vec4f, and output.format '${format ?? 'color'}' keeps no fourth value; give 'rgba8unorm' or 'rgba16float'`);
+    }
     const effect = desc.effect;
     // Only the WebGPU renderer gives a compile check, so its absence is the WebGL 2 renderer.
     if (effect !== undefined) def = { ...def, effect: { motion: effect.motion, source: await effect.load(compile === null ? 'glsl' : 'wgsl') } };
