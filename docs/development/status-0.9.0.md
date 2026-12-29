@@ -142,7 +142,7 @@ The seven extensions from the Three.js comparison are sheen, anisotropy, iridesc
 | M0-1 Camera tracks, captures and a frozen control | A | done | [Measurement tracks](measurement-tracks.md) with [ID and depth captures](../../test/bench/tracks.test.ts) and a recorded control revision. |
 | M1-1 Per-view coordinate record | A | done | [View record tests](../../test/render/view-record.test.ts), with the unjittered camera in [its own tests](../../test/render/view-unjitter.test.ts). |
 | M1-2 Separate history validity flags | A | done | [History tests per view](../../test/render/temporal-views.test.ts): cut, resize, replacement and recycled views. |
-| M1-3 Inspector counters | A | done | `culling.stats` counts records outside, hidden and kept, with the pyramid's size, in [`zorzajs/occlusion`](../reference/api/occlusion.md); [`freezeCulling` shows the hidden ones](../../test/devtools/inputs.test.ts). See the [page](../../examples/occlusion-check/main.ts). |
+| M1-3 Inspector counters | A | done | `culling.stats` counts records outside, hidden and kept, with the pyramid's size, in [`zorzajs/occlusion`](../reference/api/occlusion.md); [`freezeCulling` shows the hidden ones](../../test/devtools/inputs.test.ts). [The page](../../examples/occlusion-check/main.ts) adds them up. |
 | M1-4 `min` depth rule for occlusion | A | done | [The pyramid](../../shaders/occlusion.wgsl.ts) keeps the farthest sample of each cell; a slit narrower than a pixel is on [the page](../../examples/occlusion-check/main.ts). |
 
 ## P0, P1 and P2
@@ -212,7 +212,7 @@ The seven extensions from the Three.js comparison are sheen, anisotropy, iridesc
 | V1-4 Separate lists per view | independent | done | [Scene culling tests](../../test/render/cull-scene.test.ts) and [the page](../../examples/culling-check/main.ts): each view and shadow keeps its own list. |
 | V2-1 Indirect draws | independent | done | [One indexed indirect draw](../../test/render/occlusion.test.ts) per pipeline, material and geometry in [the pass](../../src/render/occlusion.ts); other draws stay in the bundles. See the [page](../../examples/occlusion-check/main.ts). |
 | V2-2 Two-phase culling | independent | done | [Early occluders](../../test/render/occlusion.test.ts), a pyramid of this frame, then the rest, in [the pass](../../src/render/occlusion.ts); optional, on WebGPU only. See the [page](../../examples/occlusion-check/main.ts). |
-| V2-3 Screen-rectangle test | independent | done | Every cell under the box's rectangle is read in [the shader](../../shaders/occlusion.wgsl.ts); boxes at the near plane stay visible. See the [page](../../examples/occlusion-check/main.ts). |
+| V2-3 Screen-rectangle test | independent | done | Every cell under the box's rectangle is read in [the shader](../../shaders/occlusion.wgsl.ts); boxes at the near plane stay visible, as [the page](../../examples/occlusion-check/main.ts) checks. |
 | V2-4 Occluder admission | independent | done | Only solid stock draws occlude; masks are tested, and hooked, glass and morphed draws keep the ordinary way ([tests](../../test/render/occlusion.test.ts)). |
 | V2-5 Fault tests | independent | done | Door, removed wall, cuts, split views and resize are byte-equal on [the page](../../examples/occlusion-check/main.ts); stale depth and overflow are caught. |
 | V3-1 Cone culling | independent | done | Measured and not adopted: 17% fewer triangles, 3% GPU time, more CPU time ([record](experiments/cone-culling.md)). |
