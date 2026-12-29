@@ -54,7 +54,7 @@ function room(mirror: boolean): SceneContent {
 }
 
 const sheet = document.createElement('canvas');
-sheet.width = 4 * width; sheet.height = 8 * height;
+sheet.width = 4 * width; sheet.height = 10 * height;
 let shown = 0;
 function show(px: Uint8ClampedArray, label: string): void {
   if (shown === 0) document.body.prepend(sheet);
@@ -227,6 +227,44 @@ async function share(tier: 'low' | 'high'): Promise<void> {
   rig.engine.destroy(); rig.canvas.remove();
 }
 
+/**
+ * Rough things before the polished floor under a bright panel, seen low: no pixel that shows none of the floor may
+ * change when reflections are turned on, whatever their resolution. `harness.stats` counts the changed ones.
+ */
+async function roughThings(tier: 'low' | 'high'): Promise<void> {
+  const rig = await makeEngine(tier);
+  lookAt(rig.camera, 0, 1.1, 4.2, 0, 0.6, -0.5);
+  const base = room(true);
+  const meshes = [
+    ...base.meshes,
+    quad('lamp', 3, [-3, 0.1, -1.95], [3, 0.1, -1.95], [3, 1.1, -1.95], [-3, 1.1, -1.95]),
+    ...box('left', 1, -1.3, 0.5, 0.5, 0.7), ...box('right', 1, 1.25, 0.9, 0.35, 0.45),
+    // A thin bar over the floor, as a cable or a lamp frame is.
+    quad('bar', 2, [-2.2, 0.62, 1.2], [2.2, 0.7, 1.2], [2.2, 0.72, 1.2], [-2.2, 0.64, 1.2]),
+  ];
+  const content = (floor: object | null): SceneContent => ({
+    materials: [floor ?? base.materials![0], base.materials![1], base.materials![2], { name: 'lamp', color: [0, 0, 0], emissive: [4, 3.5, 3], roughness: 1 }] as SceneContent['materials'],
+    meshes, statics: meshes.map((_, mesh) => ({ mesh })),
+    lights: [{ kind: 'directional', direction: [0.2, -0.6, -0.8], color: [1, 1, 1], intensity: 3 }],
+  });
+  const plain = await shoot(rig, content(null), {});
+  // The floor painted over: a pixel it leaves unchanged shows none of the floor.
+  const painted = await shoot(rig, content({ name: 'floor', color: [1, 0, 1], unlit: true }), {});
+  for (const resolution of [0.5, 1] as const) {
+    const on = await shoot(rig, content(null), { screen: screenReflections({ resolution }) });
+    show(on, `${tier} rough things ${resolution}`);
+    let outside = 0, changed = 0, worst = 0, floor = 0;
+    for (let i = 0; i < plain.length; i += 4) {
+      const d = Math.max(Math.abs(on[i] - plain[i]), Math.abs(on[i + 1] - plain[i + 1]), Math.abs(on[i + 2] - plain[i + 2]));
+      if (plain[i] !== painted[i] || plain[i + 1] !== painted[i + 1] || plain[i + 2] !== painted[i + 2]) { if (d > 8) floor++; continue; }
+      outside++;
+      if (d > 2) { changed++; worst = Math.max(worst, d); }
+    }
+    check(`${tier}: resolution ${resolution}, nothing off the floor changes`, changed === 0 && floor > 1000 && clean(rig.engine), { changed, worst, outside, floorReflects: floor });
+  }
+  rig.engine.destroy(); rig.canvas.remove();
+}
+
 /** A dark slab before a bright wall: with occlusion at 4x MSAA its edge stays a blend of the two. */
 async function edges(): Promise<void> {
   const rig = await makeEngine('high');
@@ -382,7 +420,9 @@ async function everything(tier: 'low' | 'high'): Promise<void> {
   const upCorner = around(without, corner) - around(up, corner);
   // Tier high draws with multisampling, which the upscaler names as its reason to stay out; tier low has none.
   const expected = rig.engine.stats.msaa > 1 ? !scaled.upscaler!.active : scaled.upscaler!.active;
-  named('under the upscaler below full scale', expected && upCorner > 8 && upCorner < 40 && clean(rig.engine), { active: scaled.upscaler!.active, reason: scaled.upscaler!.reason, corner: upCorner, ...problems() });
+  // The mirror floor at the wall's foot reflects the wall, which is brighter than the environment it replaces: the
+  // occlusion shows through by a few luma steps at the lower size.
+  named('under the upscaler below full scale', expected && upCorner > 4 && upCorner < 40 && clean(rig.engine), { active: scaled.upscaler!.active, reason: scaled.upscaler!.reason, corner: upCorner, ...problems() });
   scaled.scene.destroy();
   rig.engine.destroy(); rig.canvas.remove();
 }
@@ -488,9 +528,15 @@ async function main(): Promise<void> {
       (e: unknown) => check('refused on WebGL 2', /not drawn on WebGL 2/.test(String(e)), { error: String(e) }));
     const skipped = await shoot(rig, room(false), { screen: ambientOcclusion({ compat: 'skip' }) });
     check('compat skip draws without it on WebGL 2', around(skipped, [160, 200]) > 20 && clean(rig.engine), {});
+    // A hook's share of the screen reflection compiles in the driver and changes nothing here.
+    const base = room(false);
+    const shared = await shoot(rig, { ...base, materials: base.materials!.map((m, i) => i === 0 ? { ...m, hook: 'share' } : m) },
+      { hooks: [{ name: 'share', wgsl: 'fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.screenReflection = s.uv.x; return o; }' }] });
+    const drawn = diffImages(skipped, shared, width, 1);
+    check('a hook with screenReflection draws as without it on WebGL 2', drawn.pixels === 0 && clean(rig.engine), { pixels: drawn.pixels, maxDiff: drawn.maxDiff });
     rig.engine.destroy();
   } else {
-    for (const tier of ['high', 'low'] as const) { await occlusion(tier); await reflections(tier); await share(tier); }
+    for (const tier of ['high', 'low'] as const) { await occlusion(tier); await reflections(tier); await share(tier); await roughThings(tier); }
     await edges();
     await monitors();
     for (const tier of ['high', 'low'] as const) await everything(tier);

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { create as mat4, orthographicReverseZ, perspectiveReverseZ, type Mat4 } from '../../src/core/math/mat4.ts';
 import { rayReach, sliceArc } from '../../src/screen-effects/occlusion-math.ts';
-import { occlusionWgsl, traceWgsl } from '../../shaders/screen-occlusion.wgsl.ts';
+import { compositeWgsl, occlusionWgsl, traceWgsl } from '../../shaders/screen-occlusion.wgsl.ts';
 
 /** The integral the closed form stands for: ∫ cos(θ − γ) |sin θ| dθ from the view vector to the horizon. */
 function numeric(h: number, gamma: number): number {
@@ -49,4 +49,18 @@ test('a reflection ray stops just short of the near plane, under perspective and
   }
   const wgsl = traceWgsl({ multisampled: false, occlusionScale: 1, traceScale: 1, slices: 0, steps: 0, traceSteps: 16 });
   assert.match(wgsl, /reach \*= max\(room0, 0\.0\) \/ max\(room0 - room1, 1e-6\) \* 0\.99;/);
+});
+
+test('a reflection is gathered from rays of the sample\'s own surface wherever rays and samples are not one to one', () => {
+  const options = (multisampled: boolean, traceScale: number) => ({ multisampled, occlusionScale: 1, traceScale, slices: 0, steps: 0, traceSteps: 16 });
+  for (const mode of ['take', 'give'] as const) {
+    for (const [ms, scale] of [[true, 1], [true, 2], [false, 2]] as const) {
+      const text = compositeWgsl(options(ms, scale), mode, true, false);
+      assert.match(text, /let found = reflectionAt\(p, (sampleIndex|0), surface\);/, `${mode}, ms ${ms}, scale ${scale}`);
+    }
+    // One sample traced at its own size is the pixel its ray started on.
+    const own = compositeWgsl(options(false, 1), mode, true, false);
+    assert.ok(own.includes('let found = textureLoad(traced, p, 0);') && !own.includes('reflectionAt'), mode);
+  }
+  assert.ok(!compositeWgsl(options(true, 2), 'occlusion', true, true).includes('reflectionAt'));
 });
