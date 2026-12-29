@@ -51,7 +51,7 @@ import { prepareDynamicAt, roughGlassVisible, STORE_ORDER, STORE_RECORDS, STORE_
 import type { Environment } from '../environments.ts';
 import { createFeatureTable, usesGeometryHooks, usesScreenHook, type FeatureTable } from '../forward-variants.ts';
 import {
-  F_CAMERA, F_COUNTS, F_DIRECTIONAL, F_SHADOW_ATLAS, F_EXPOSURE, F_INV_VIEW_PROJ, F_JITTER, F_LAYERS, F_OUTPUT, F_POST, F_PROJ, F_TIME, F_VIEW, F_VIEW_PROJ,
+  F_CAMERA, F_CLUSTER_DIMS, F_COUNTS, F_DIRECTIONAL, F_SHADOW_ATLAS, F_EXPOSURE, F_INV_VIEW_PROJ, F_JITTER, F_LAYERS, F_OUTPUT, F_POST, F_PROJ, F_TIME, F_VIEW, F_VIEW_PROJ,
   F_VIEWPORT, FRAME_FLOATS, FrameFogStruct, FrameStruct, LIGHT_LAYERS,
 } from '../material-layout.ts';
 import { writeFogUniforms } from '../fog.ts';
@@ -911,6 +911,8 @@ export async function createGlBackend(record: Gl, knobs: QualityKnobs, options: 
       sh.frame?.prepareGlShadows(record, scene.mem, sh, sl, camera.shadowCamera ?? camera, scene.layers, jointsDirty, f, caps.maxTextureSize);
       uploadBytes += sh.uploadBytes;
       // The camera's light clusters, into the lights table and the frame block.
+      // The block is the engine's: a scene without clusters must not keep the last scene's.
+      u[F_CLUSTER_DIMS + 3] = 0;
       scene.clusters.build?.(camera, f, u, stats);
       gl.bindBuffer(gl.UNIFORM_BUFFER, frameBuffer.handle);
       if (scene.fog !== null) writeFogUniforms(f, scene.fog);
