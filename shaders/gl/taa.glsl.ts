@@ -178,12 +178,35 @@ void main() {
     vec2 sx = dx0 - dc;
     vec2 sy = dy0 - dc;
     float slope = (sx.x * sx.y < 0.0 ? min(abs(sx.x), abs(sx.y)) : 0.0) + (sy.x * sy.y < 0.0 ? min(abs(sy.x), abs(sy.y)) : 0.0);
-    if (clip.w <= 0.0 || abs(old - clip.z / clip.w) > max(1.0e-6, 0.01 * max(dc, old)) + slope) {
+    // The jitter also moves a silhouette by up to a pixel over the centre, so the depth kept there may be the other
+    // side's. It has to be a depth that is there, not any between the nearest and the farthest.
+    float was = old + dc - clip.z / clip.w;
+    float room = max(1.0e-6, 0.01 * max(dc, old)) + slope;
+    bool side = abs(was - dc) <= room;
+    if (!side) {
+      // The other side is here now, and this side was there before: what has just appeared or gone is neither.
+      ivec2 at = ivec2(prev * scale);
+      float here = clip.z / clip.w;
+      bool now = false;
+      bool before = false;
+      for (int y = -1; y <= 1; y++) {
+        for (int x = -1; x <= 1; x++) {
+          now = now || abs(texelFetch(sceneDepth, texel(clamp(p + ivec2(x, y), ivec2(0), hi)), 0).r - was) <= room;
+          before = before || abs(texelFetch(previousDepth, texel(clamp(at + ivec2(x, y), ivec2(0), hi)), 0).r - here) <= room;
+        }
+      }
+      side = now && before;
+    }
+    if (clip.w <= 0.0 || !side) {
       fragColor = c;
       return;
     }
-    // The neighbourhood's depth range beyond what that slope spans across it.
-    if (nearest - farthest - 2.0 * slope > max(1.0e-6, 0.01 * nearest)) { alpha = max(alpha, 0.35); panel = false; }
+    // The neighbourhood's depth range beyond what that slope spans across it. Where nothing moves, nothing trails, and
+    // the edge is averaged as any other pixel.
+    if (nearest - farthest - 2.0 * slope > max(1.0e-6, 0.01 * nearest)) {
+      alpha = max(alpha, 0.35 * min(1.0, 4.0 * max(abs(vel.x), abs(vel.y))));
+      panel = false;
+    }
   }
   vec2 at = clamp(prev, vec2(0.5), taa.prev.xy - 0.5);
   vec4 h = textureLod(historyTex, vec2(at.x, taa.prev.y - at.y) / taa.rect.zw, 0.0);

@@ -158,9 +158,32 @@ fn fs_taa(v: FullscreenOut) -> @location(0) vec4f {
     let sx = dx0 - dc;
     let sy = dy0 - dc;
     let slope = select(0.0, min(abs(sx.x), abs(sx.y)), sx.x * sx.y < 0.0) + select(0.0, min(abs(sy.x), abs(sy.y)), sy.x * sy.y < 0.0);
-    if (clip.w <= 0.0 || abs(old - clip.z / clip.w) > max(1.0e-6, 0.01 * max(dc, old)) + slope) { return c; }
-    // The neighbourhood's depth range beyond what that slope spans across it.
-    if (nearest - farthest - 2.0 * slope > max(1.0e-6, 0.01 * nearest)) { alpha = max(alpha, 0.35); panel = false; }
+    // The jitter also moves a silhouette by up to a pixel over the centre, so the depth kept there may be the other
+    // side's. It has to be a depth that is there, not any between the nearest and the farthest.
+    let was = old + dc - clip.z / clip.w;
+    let room = max(1.0e-6, 0.01 * max(dc, old)) + slope;
+    var side = abs(was - dc) <= room;
+    if (!side) {
+      // The other side is here now, and this side was there before: what has just appeared or gone is neither.
+      let at = vec2i(prev * scale);
+      let here = clip.z / clip.w;
+      var now = false;
+      var before = false;
+      for (var y = -1; y <= 1; y++) {
+        for (var x = -1; x <= 1; x++) {
+          now = now || abs(textureLoad(depthTex, clamp(p + vec2i(x, y), vec2i(0), hi), 0) - was) <= room;
+          before = before || abs(textureLoad(previousDepth, clamp(at + vec2i(x, y), vec2i(0), hi), 0) - here) <= room;
+        }
+      }
+      side = now && before;
+    }
+    if (clip.w <= 0.0 || !side) { return c; }
+    // The neighbourhood's depth range beyond what that slope spans across it. Where nothing moves, nothing trails, and
+    // the edge is averaged as any other pixel.
+    if (nearest - farthest - 2.0 * slope > max(1.0e-6, 0.01 * nearest)) {
+      alpha = max(alpha, 0.35 * min(1.0, 4.0 * max(abs(vel.x), abs(vel.y))));
+      panel = false;
+    }
   }
   let lo = vec2f(0.5) / taa.rect.zw;
   let uvHi = (taa.prev.xy - 0.5) / taa.rect.zw;
