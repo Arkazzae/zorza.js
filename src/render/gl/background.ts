@@ -33,13 +33,20 @@ export function attachGlBackground(
   if (registry === undefined) hooks.set(host, registry = new Map());
   const def = hook === null ? null : backgroundHookOf(registry, hook, (d) => ({ def: d })).def;
 
-  let text = backgroundFragmentGlsl(null, '');
-  if (def !== null) {
-    const base = backgroundFragmentGlsl(def.params, '');
-    const translated = hookGlslNames(def.module, { reserved: glslIdentifiers(`${GLSL_HEADER}${FRAME_GLSL}${base}`) });
-    text = backgroundFragmentGlsl(def.params, translated.text, translated.name('background'));
+  let program: WebGLProgram;
+  try {
+    let text = backgroundFragmentGlsl(null, '');
+    if (def !== null) {
+      const base = backgroundFragmentGlsl(def.params, '');
+      const translated = hookGlslNames(def.module, { reserved: glslIdentifiers(`${GLSL_HEADER}${FRAME_GLSL}${base}`) });
+      text = backgroundFragmentGlsl(def.params, translated.text, translated.name('background'));
+    }
+    program = finishPrograms(gl, [startProgram(gl, def === null ? 'background' : `background.${def.name}`, BACKGROUND_VERTEX_GLSL, text)])[0];
+  } catch (error) {
+    // A name whose source the driver refused is free again.
+    if (def !== null) registry.delete(def.name);
+    throw error;
   }
-  const program = finishPrograms(gl, [startProgram(gl, def === null ? 'background' : `background.${def.name}`, BACKGROUND_VERTEX_GLSL, text)])[0];
   own(mem, { gl, handle: program, label: 'background', destroy: () => { if (!host.record.lost) gl.deleteProgram(program); } }, COUNT_NONE, 0);
   gl.uniformBlockBinding(program, gl.getUniformBlockIndex(program, 'Frame'), FRAME_BINDING);
   gl.uniformBlockBinding(program, gl.getUniformBlockIndex(program, 'Background'), BINDING);
