@@ -2,7 +2,7 @@
 // the instances hold of a replaced mesh, and forgets what the set keeps of released materials and meshes.
 
 import { markCold, markDirty, S_NEXT, S_STATE, SLOT_INFO, slotDisplacement, UV_FLOATS, type DynamicSet } from './dynamic-draws.ts';
-import { foldUv, I_MATERIAL, I_POS_OFFSET, I_POS_SCALE, INSTANCE_FLOATS, writeInstanceFloats } from './instance-layout.ts';
+import { foldUv, I_LIGHTMAP, I_MATERIAL, I_POS_OFFSET, I_POS_SCALE, INSTANCE_FLOATS, writeInstanceFloats } from './instance-layout.ts';
 import type { MaterialSet } from './materials.ts';
 import { MESH_FLOATS, type MeshArena } from './meshes.ts';
 
@@ -51,7 +51,8 @@ export function refreshMeshRecords(set: DynamicSet, arena: MeshArena, materials:
     let it = set.firstItem[slot];
     for (let s = 0, n = set.itemCount[slot]; s < n; s++, it = set.itemNext[it]) {
       const o = it * INSTANCE_FLOATS, material = u32[o + I_MATERIAL], w = u32[o + I_POS_SCALE + 3];
-      writeInstanceFloats(f, o, arena.meshInfo, mesh * MESH_FLOATS, 1, 1, 0, 0, set.tint, slot * 4);
+      const lm = o + I_LIGHTMAP;
+      writeInstanceFloats(f, o, arena.meshInfo, mesh * MESH_FLOATS, f[lm], f[lm + 1], f[lm + 2], f[lm + 3], set.tint, slot * 4);
       u32[o + I_POS_SCALE + 3] = w;
       if (set.fields !== null) f[o + I_POS_OFFSET + 3] = set.fields.layout.tag;
       if (materials.uvFold[material] !== 0) foldUv(f, o, materials.uv, material * 4);
