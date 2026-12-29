@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type Scene, type SceneContent } from '../../src/engine.ts';
 import type { MaterialDesc } from '../../src/scene-contract/content-types.ts';
+import type { EditStaticDesc } from '../../src/scene-contract/edit-plan.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu } from './fakes.ts';
 
@@ -19,7 +20,7 @@ const VOLUMES = [{ size: { width: 2, height: 2, depth: 2 }, position: [0, 0, 0],
 const content = (materials: MaterialDesc[], built: boolean): SceneContent => ({
   // Mesh 1 is placed only by the build's merged static, so WebGPU uploads it late.
   meshes: [quad('wall'), quad('sign'), quad('card', materials.length - 1)], materials,
-  statics: [{ mesh: 0 }, { mesh: 0, position: [4, 0, 0] }, { mesh: 1 }, ...(built ? [{ mesh: 2, group: 7 } as const] : [])],
+  statics: [{ mesh: 0 }, { mesh: 0, position: [4, 0, 0] }, { mesh: 1 }, ...(built ? [{ mesh: 2, group: 7 } as EditStaticDesc] : [])],
 });
 
 for (const backend of ['webgpu', 'webgl2'] as const) {
