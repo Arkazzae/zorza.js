@@ -82,6 +82,8 @@ export interface GlDepthProgram {
 export interface GlParticleProgram {
   readonly program: WebGLProgram;
   readonly firstInstance: WebGLUniformLocation;
+  /** A lit kind's program: the draw's emitter mask. */
+  readonly lightMask: WebGLUniformLocation | null;
 }
 
 /** One forward variant: its program and the state its draws set. */

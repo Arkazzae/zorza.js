@@ -66,6 +66,8 @@ export interface ParticleWriter {
   /** The clock (ParticleFrameStruct), every frame that has an emitter. */
   clock(data: Float32Array): void;
   order(kind: number, first: number, count: number, data: Uint32Array): void;
+  /** A lit kind's light masks, one an emitter, when one was set (WebGL 2 reads them at its draws instead). */
+  masks?(kind: number, data: Uint32Array): void;
 }
 
 export interface SystemState {
@@ -126,6 +128,9 @@ export interface SystemState {
   frame: number;
   /** Each emitter's visibility bits. */
   readonly bits: Uint32Array;
+  /** Lit kinds: each emitter's light mask, per kind at its local slot, and which kinds changed. */
+  readonly masks: Uint32Array[];
+  readonly masksDirty: Uint8Array;
   serial: number;
   readonly clockData: Float32Array;
   /** Scratch: particleMotionIo's input and output, and the axes across a direction (spawnOne). */
@@ -221,6 +226,7 @@ export function createParticleSystem(
     drawSlot: new Int32Array(slots), drawFirst: new Uint32Array(slots), drawCount: new Uint32Array(slots), drawDist: new Float64Array(slots), drawN: 0,
     buckets: new Uint32Array(Math.ceil(Math.min(maxLife, MAX_LIFE) / BUCKET) + 4), bucketDone: 0, live: 0,
     now: 0, serial: 0, frame: -1, bits: new Uint32Array(slots + 1),
+    masks: kinds.map(k => new Uint32Array(k.maxEmitters)), masksDirty: new Uint8Array(kinds.length),
     clockData: new Float32Array(ParticleFrameStruct.size / 4), io: new Float64Array(MOTION_IO), args: new Float64Array(2),
     rnd: new Float64Array(RANDOMS + 1), hashes: new Uint32Array(8),
   };
@@ -233,7 +239,7 @@ function makeSystem(initial: SystemState, pipelines: readonly string[]): Particl
   const kindNames = initial.kinds.map(k => k.name);
   let timeScale = 1;
 
-  const root: EmitterRoot = { state: initial, remove, place: placeEmitter };
+  const root: EmitterRoot = { state: initial, remove, place: placeEmitter, mask: writeMask };
   // development only {
   const warned = new Set<number>();
   // } development only
@@ -274,6 +280,7 @@ function makeSystem(initial: SystemState, pipelines: readonly string[]): Particl
       st.freeCount[k]--;
       st.owners[slot] = emitter;
       st.bits[slot] = emitter.visibility;
+      writeMask(st, slot, emitter.lightMask);
       st.state[slot] = LIVE;
       st.head[slot] = 0; st.tail[slot] = 0;
       st.rate[slot] = emitter.rate;
@@ -313,6 +320,13 @@ function makeSystem(initial: SystemState, pipelines: readonly string[]): Particl
 }
 
 type Mutable = { -readonly [K in keyof ParticleSystemCore]: ParticleSystemCore[K] };
+
+/** Writes an emitter's light mask; only a lit kind's reaches the GPU. */
+function writeMask(st: SystemState, slot: number, mask: number): void {
+  const k = st.kindOf[slot];
+  st.masks[k][st.localOf[slot]] = mask;
+  if (st.kinds[k].features.lit) st.masksDirty[k] = 1;
+}
 
 function emptyBox(st: SystemState, slot: number, at: number): void {
   const b = slot * BOX + at;
@@ -546,6 +560,11 @@ function prepareFrame(st: SystemState, out: Mutable, camera: Camera): void {
   st.bucketDone = target;
   let spawnedCount = 0, dropped = 0, uploadBytes = 0, sorted = 0, drawn = 0, triangles = 0, wantsDepth = false;
   st.drawN = 0;
+  for (let k = 0; k < st.masksDirty.length; k++) {
+    if (st.masksDirty[k] === 0) continue;
+    st.masksDirty[k] = 0;
+    if (st.writer.masks !== undefined) { st.writer.masks(k, st.masks[k]); uploadBytes += st.masks[k].byteLength; }
+  }
   const planes = camera.planes, cx = camera.position[0], cy = camera.position[1], cz = camera.position[2];
   // Emitters sort by distance from the eye, or along the view axis under the orthographic projection.
   const ortho = camera.proj[15] !== 0, ax = -camera.view[2], ay = -camera.view[6], az = -camera.view[10];

@@ -24,11 +24,22 @@ A view draws an emitter when the emitter's `visibility` bits overlap the view's 
 | `parent` | A live instance of the same scene or `null`. Position and orientation are local when attached. Changing parent retains the local numbers. Removing the parent drains the emitter. |
 | `rate` | Particles per second. Zero stops the stream and still allows bursts. |
 | `visibility` | Live visibility bits, as an instance's: a camera view draws the emitter when they overlap its mask. Not 0, default 1. The parent's bits are not taken over. Also an `addEmitter` option. |
+| `lightMask` | The [lights](#lit-particles) a `lit` kind's emitter takes, as an instance's mask does; live. 32 bits, default `0xffffffff`. Also an `addEmitter` option. |
 | `burst(count)` | Queue a nonnegative integer count for the next frame. The ring drops excess particles. |
 | `alive` | True while the source can emit. |
 | `remove(options?)` | Returns true on first removal. Existing particles finish their lives and hold the slot. Pass `{ now: true }` to clear them and free it immediately. |
 
-`EmitterOptions` accepts `position`, `parent`, `rate` and either `rotation` (three angles with an optional order) or `quaternion` (four numbers). The defaults are the origin, no parent, the kind's rate and no rotation.
+`EmitterOptions` accepts `position`, `parent`, `rate`, `visibility`, `lightMask` and either `rotation` (three angles with an optional order) or `quaternion` (four numbers). The defaults are the origin, no parent, the kind's rate and no rotation.
+
+## Lit particles
+
+From 0.9.0 a `lit` kind takes the ambient light (environment diffuse and `scene.ambient`), the irradiance grid, the point and spot lights, and the first directional light. A light counts when its `channels` overlap the emitter's `lightMask`. Kinds that are not `lit` keep their plain colour.
+
+- A particle shades like a soft ball, with no normal map. A lamp gives `(1 + n·L) / 2π` of its radiance at a normal `n`: half as much from the side as from the front, and nothing from behind.
+- Lamps and grid are read once a particle, at its centre. A centre off the screen is read at the nearest point of the screen's edge, so the light clusters hold its lamps.
+- A lamp with `castShadows` is shadowed by one comparison sample of its map for each of the particle's four corners. The directional light casts no shadow on particles.
+- Area, IES and projector lights count as their spot cone, without their shape, profile or picture.
+- The cost is in the vertex stage, per particle and per lamp that reaches it. WebGL 2 walks every light of the list, as its surfaces do.
 
 ## `ParticleKindDesc`
 
@@ -54,4 +65,4 @@ Validated at `createScene` (invalid values throw `EngineError` naming kind and f
 | `blend`, `sort` | `'additive'`, `false` | `'additive'` or `'premultiplied'`; `sort: true` sorts live particles per emitter on CPU |
 | `texture`, `sheet` | none | Texture index in `SceneContent.textures`; sprite sheet `{ columns, rows, frames?, fps?, randomStart? }` |
 | `soft` | `0` | Depth fade distance in meters (`high`/`ultra` tiers) |
-| `lit`, `fog` | `false`, `true` | Shade with the ambient light (environment diffuse + `scene.ambient`) + first directional light; apply scene fog |
+| `lit`, `fog` | `false`, `true` | [Shade with the scene's light](#lit-particles); apply scene fog |
