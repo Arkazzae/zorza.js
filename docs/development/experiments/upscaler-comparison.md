@@ -23,10 +23,31 @@ The reference runs with its default settings, except sharpening, which is off on
 
 ## Results
 
-Being measured again, on a quiet card. The earlier table is withdrawn: the reference's picture was darkened by the copy back, the engine's copy pass was not timed, memory was not counted alike, and the engine's still picture was not steady.
+Zorza used less GPU time and memory in all three cases and had lower image error, including on edges. **The reference was steadier at rest.** At 1080p and 2×, an average of 346 pixels changed per frame with Zorza and 19 with the reference.
 
 | Case | Side | Still / edges | Moving / edges | Unsteady pixels | Ghost pixels | GPU ms | Textures and buffers MB | Inputs MB |
 |---|---|---|---|---|---|---|---|---|
+| 1080p 2× | Zorza | 1.20 / 7.23 | 2.45 / 14.26 | 346 | 0 | 0.196 | 82.94 | 16.59 |
+| 1080p 2× | Reference | 3.37 / 19.57 | 3.81 / 21.90 | 19 | 70 | 0.330 | 105.76 | 26.96 |
+| 1080p 1.5× | Zorza | 1.04 / 6.28 | 2.03 / 12.06 | 137 | 0 | 0.208 | 82.94 | 16.59 |
+| 1080p 1.5× | Reference | 2.20 / 13.13 | 2.81 / 16.66 | 35 | 17 | 0.360 | 123.49 | 35.02 |
+| 4K 1.5× | Zorza | 0.65 / 6.28 | 1.16 / 11.13 | 15 | 0 | 0.822 | 331.78 | 66.36 |
+| 4K 1.5× | Reference | 1.21 / 11.55 | 1.57 / 14.85 | 0 | 9 | 1.469 | 493.98 | 140.08 |
+
+The reference's input conversion took a further 0.024, 0.037 and 0.122 ms respectively. Inputs include the shared velocity target and, for the reference, the three conversion textures. One MB is 1,000,000 bytes. Bilinear stretching gave still errors of 5.35, 3.42 and 1.83.
+
+The runs used `7735f40ec` on 29 December 2026, Chrome 158 on Linux under gamescope, WebGPU on an RTX 4070 SUPER (driver 620.85.02). The card stayed at P0 in every timed window. Each case ran three times. Each run paired the two sides twice in opposite orders and recorded at least 115 GPU samples per side.
+
+The table gives the median of the three runs. Each run adds the median compute and output copy times. All three returned the same image scores and byte counts. These measurements include the engine's output copy and use the same scene colour format and memory accounting for both sides.
+
+To repeat after the build above, use the [WebGPU flags](../gpu-testing.md) and run the following three times.
+
+```sh
+for size in 1080-2x 1080-1.5x 4k-1.5x; do
+  node tools/shot.ts --root .shots/upscaler/dist --page bench/upscaler/index.html \
+    --url-params "case=$size" --timed --frames 3 --timeout 300
+done
+```
 
 ## What the numbers do not show
 

@@ -298,3 +298,23 @@ Build once with `node tools/build.ts`. Use the [browser flags](gpu-testing.md) o
 node tools/shot.ts --page examples/particle-lights-check/index.html --url-params "cost=1&backend=webgpu&rounds=5" --frames 3 --timeout 220 --timed
 CHROME_FLAGS="$CHROME_FLAGS --disable-gpu-vsync --disable-frame-rate-limit" node tools/shot.ts --page examples/particle-lights-check/index.html --url-params "cost=1&backend=webgl2&rounds=5" --frames 3 --timeout 220
 ```
+
+## When reconstruction saves time
+
+The [sliding camera](../../examples/upscale-check/main.ts) ran at 1920 × 1080 on WebGPU, medium tier and one sample per pixel. Each pair compares native TAA with temporal upscaling from 1280 × 720. Adding 48 point lights made shading expensive enough to recover the cost of the upscaler.
+
+| Point lights | Native TAA, ms | Native repeat, ms | Upscaled, ms | GPU time saved, median of pairs | Range of savings |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 0.228 | 0.228 | 0.292 | −28.07% | −28.63 to −27.19% |
+| 48 | 1.145 | 1.148 | 0.713 | 37.71% | 37.26 to 37.89% |
+
+These are whole-frame GPU times at `7735f40ec` on the [same machine](#screen-effects-at-1080p). Five pairs per scene alternated order. A third run repeated native TAA to measure noise. Its largest difference was 0.70%. All 30 runs held the clock at P0 and returned at least 78 GPU samples each.
+
+Render targets took 55.37 MiB with native TAA and 110.74 MiB with upscaling. The last pair with 48 lights took 139.6 and 339.4 ms respectively from the start of scene setup through the first frame. Those two wall times are single observations. The [release target](plan-0.9.0.md#proposed-acceptance-criteria) still needs two separate shading-bound tracks and measurements after a camera cut.
+
+```sh
+node tools/build.ts
+for lights in 0 48; do
+  node tools/shot.ts --page examples/upscale-check/index.html --url-params "backend=webgpu&bench=cost&lights=$lights" --timed --frames 3
+done
+```
