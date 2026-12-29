@@ -599,6 +599,8 @@ export const LAZY: readonly LazyModule[] = [
   { path: 'src/scene/light-object.ts', why: 'scene.lights, loaded with the scene methods' },
   { path: 'src/render/irradiance-grid.ts', why: 'Diffuse GI data is copied only in a scene with an irradiance grid' },
   { path: 'src/render/probe-boxes.ts', why: 'the optional entry zorzajs/probe-boxes; the engine never loads it' },
+  { path: 'src/render/probe-boxes-webgpu.ts', why: 'WebGPU buffer and receiver text of irradiance probe boxes' },
+  { path: 'src/render/gl/probe-boxes.ts', why: 'WebGL 2 texture and receiver text of irradiance probe boxes' },
   { path: 'src/render/probe-cells.ts', why: 'the cell table of box probes (zorzajs/probe-boxes)' },
   { path: 'shaders/probe-cells.wgsl.ts', why: 'the walk over box probes around a point (zorzajs/probe-boxes)' },
   { path: 'shaders/gl/probe-cells.glsl.ts', why: 'the walk over box probes around a point (zorzajs/probe-boxes)' },

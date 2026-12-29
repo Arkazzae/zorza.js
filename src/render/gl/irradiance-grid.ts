@@ -1,8 +1,8 @@
 import { forwardFragmentSamplers, type ForwardGlslOptions } from '../../../shaders/gl/forward.glsl.ts';
 import { fail } from '../../core/assert.ts';
 import type { FeatureTable } from '../forward-variants.ts';
-import { GL_IRRADIANCE_BOXES, GL_IRRADIANCE_GRID, GL_IRRADIANCE_SET, planVariant, type GlPrograms } from './programs.ts';
-import { bindGlIrradianceGrid, irradianceGridGlsl, useProbeBoxesGlsl, UNIT_IRRADIANCE_GRID } from '../../../shaders/gl/irradiance-grid.glsl.ts';
+import { GL_IRRADIANCE_GRID, GL_IRRADIANCE_SET, planVariant, type GlPrograms } from './programs.ts';
+import { bindGlIrradianceGrid, irradianceGridGlsl, UNIT_IRRADIANCE_GRID } from '../../../shaders/gl/irradiance-grid.glsl.ts';
 import type { Gl } from '../../gpu/gl.ts';
 import type { GpuMemory } from '../../gpu/resources.ts';
 import { createGlTexture } from '../../gpu/resources-gl.ts';
@@ -32,7 +32,6 @@ export function createGlIrradianceGrid(record: Gl, mem: GpuMemory, desc: Irradia
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
   const caps = gridCaps(packed, WIDTH * height * 16, limit);
-  packed.report?.(caps);
   const bind = (): void => {
     gl.activeTexture(gl.TEXTURE0 + UNIT_IRRADIANCE_GRID);
     gl.bindTexture(gl.TEXTURE_2D, texture.handle);
@@ -53,13 +52,11 @@ export function createGlIrradianceGrid(record: Gl, mem: GpuMemory, desc: Irradia
   };
   upload(0, packed.data.length);
   return {
-    caps, bind, mode: GL_IRRADIANCE_GRID | (packed.ends ? GL_IRRADIANCE_SET : 0) | (packed.boxes ? GL_IRRADIANCE_BOXES : 0),
+    caps, bind, mode: GL_IRRADIANCE_GRID | (packed.ends ? GL_IRRADIANCE_SET : 0),
     update(desc) {
       packed.write(desc);
       caps.activeGrids = packed.active;
-      packed.report?.(caps);
-      if (packed.flush) packed.flush(upload);
-      else upload(packed.first, packed.end);
+      packed.flush(upload, caps);
     },
   };
 }
@@ -69,22 +66,20 @@ function fitsSamplerBudget(options: ForwardGlslOptions, hookTextures: number, li
   return !options.irradianceGrid || forwardFragmentSamplers(options) + hookTextures + 1 <= limit;
 }
 
-const texts: NonNullable<GlPrograms['irradianceText']> = {
+export const gridTexts: NonNullable<GlPrograms['irradianceText']> = {
   fragment(gl, text, options, hookTextures) {
     if (!fitsSamplerBudget(options, hookTextures, gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS))) {
       fail('irradianceGrid: this material exceeds the device’s WebGL 2 fragment sampler limit');
     }
-    const mode = options.irradianceGrid!;
-    return irradianceGridGlsl(text, (mode & GL_IRRADIANCE_BOXES) !== 0 ? 'boxes' : (mode & GL_IRRADIANCE_SET) !== 0 ? 'set' : 'grid');
+    return irradianceGridGlsl(text, (options.irradianceGrid! & GL_IRRADIANCE_SET) !== 0);
   },
   bind: bindGlIrradianceGrid,
 };
 
-/** As `prepareGlIrradianceGrid`, after loading the receiver text that probe boxes bring. */
-export async function loadGlIrradianceGrid(...args: Parameters<typeof prepareGlIrradianceGrid>): Promise<GlIrradianceGrid> {
+/** As `prepareGlIrradianceGrid`; probe boxes bring the code that makes theirs. */
+export function loadGlIrradianceGrid(...args: Parameters<typeof prepareGlIrradianceGrid>): GlIrradianceGrid | Promise<GlIrradianceGrid> {
   const desc = args[2];
-  if ('load' in desc) useProbeBoxesGlsl(await desc.load('webgl2'));
-  return prepareGlIrradianceGrid(...args);
+  return 'load' in desc ? desc.load('webgl2').then(create => create(...args)) : prepareGlIrradianceGrid(...args);
 }
 
 export function prepareGlIrradianceGrid(record: Gl, mem: GpuMemory, desc: IrradianceGridSource, programs: GlPrograms, features: FeatureTable,
@@ -96,6 +91,6 @@ export function prepareGlIrradianceGrid(record: Gl, mem: GpuMemory, desc: Irradi
     return fitsSamplerBudget(forward, hook?.textures.length ?? 0, limit);
   });
   const grid = createGlIrradianceGrid(record, mem, desc, fits ? undefined : `irradiance grid requires more than ${limit} WebGL 2 fragment samplers`);
-  if (grid.caps.supported) programs.irradianceText = texts;
+  if (grid.caps.supported) programs.irradianceText ??= gridTexts;
   return grid;
 }

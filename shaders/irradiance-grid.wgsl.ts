@@ -80,7 +80,7 @@ fn gridDiffuse(p: vec3f, n: vec3f, ng: vec3f) -> vec4f {
 `;
 
 /** The single-grid receiver as `gridCellDiffuse(start, …)`, for a buffer that holds several grids. */
-function gridCell(): string {
+export function gridCell(): string {
   return editText(GRID, [
     ['fn gridDiffuse(', 'fn gridCellDiffuse(start: u32, ', 1],
     [/probes\[([0-3])\]/g, 'probes[start + $1u]', 4],
@@ -115,18 +115,9 @@ fn gridDiffuse(p: vec3f, n: vec3f, ng: vec3f) -> vec4f {
 `;
 }
 
-let probeBoxes = '';
-
-/** The receiver of probe boxes (shaders/probe-boxes.wgsl.ts), which the scene loads with them. */
-export function useProbeBoxesWgsl(receiver: string): void { probeBoxes = receiver; }
-
-/** What the scene's buffer holds: one grid, a set of weighted grids or probe boxes. */
-export type IrradianceReceiver = 'grid' | 'set' | 'boxes';
-
-export function irradianceGridWgsl(text: string, kind: IrradianceReceiver = 'grid'): string {
+export function irradianceGridWgsl(text: string, multiple = false, receiver = multiple ? gridSet() : GRID): string {
   const branch = '  if (!lightmapped && frame.time.w == 0.0)';
   const ambient = 'indirectDiffuse = textureSampleLevel(ambientCube, envSampler, N, 0.0).rgb;';
-  const receiver = kind === 'boxes' ? gridCell() + probeBoxes : kind === 'set' ? gridSet() : GRID;
   return receiver + editText(text, [
     [branch, `  var gridLight = vec4f(0.0);
   if (!lightmapped || probes[0].w < 0.0) { gridLight = gridDiffuse(P, N, s.ng); }
