@@ -53,7 +53,7 @@ export interface LookAt {
   enabled: boolean;
   /** Seconds since the last solve, for smoothing (the world sets it every update). */
   dt: number;
-  /** Smoothed model-space look direction (NaN until the first solve). */
+  /** Smoothed model-space look direction: NaN until the first solve, all zero from `restartLookAt` to the next one. */
   readonly dir: Float64Array;
 }
 
@@ -99,6 +99,11 @@ export function createLookAt(skel: Skeleton, desc: LookAtDesc): LookAt {
     smoothing: desc.smoothing ?? 8, weight: desc.weight ?? 1, enabled: true, dt: 1 / 60,
     dir: new Float64Array([NaN, NaN, NaN]),
   };
+}
+
+/** For a layer that was off: its next solve eases from the direction of the pose it finds, not from the old one. */
+export function restartLookAt(la: LookAt): void {
+  if (la.dir[0] === la.dir[0]) la.dir.fill(0);
 }
 
 const s = new Float64Array(24);
@@ -148,6 +153,10 @@ export function solveLookAt(skel: Skeleton, pose: Pose, model: Float64Array, la:
   // Smoothing towards the clamped direction.
   const d = la.dir;
   if (d[0] === d[0] && la.smoothing > 0) {
+    if (d[0] === 0 && d[1] === 0 && d[2] === 0) {
+      modelRotation(skel, model, tip, s, 18);
+      rotateVec(s, 18, la.localForward, 0, d, 0);
+    }
     const k = 1 - Math.exp(-la.smoothing * la.dt);
     let nx = d[0] + (lx - d[0]) * k, ny = d[1] + (ly - d[1]) * k, nz = d[2] + (lz - d[2]) * k;
     const nl = Math.sqrt(nx * nx + ny * ny + nz * nz);
