@@ -16,6 +16,7 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [Installing](start/installing.md) | npm vs. git installs, subpath exports, TypeScript 5.7.2+, Vite, and Node |
 | [Standalone JavaScript](start/standalone.md) | Download a release ZIP, serve it locally and edit `main.js` |
 | [Project generator](guides/init.md) | Create a game from one of six templates |
+| [0.9.0 release notes](development/release-notes-0.9.0.md) | Large levels with many rooms and lamps, tools for building them, and what changes for a 0.8.2 project |
 | [0.8.2 release notes](development/release-notes-0.8.2.md) | Create an app with its first scene and camera, and import cameras, lights and visibility from glTF |
 | [0.8.1 release notes](development/release-notes-0.8.1.md) | Cache panels, mask layers, draw paths and check changes to physics replays |
 | [0.8.0 release notes](development/release-notes-0.8.0.md) | [Upgrade from 0.7.2](guides/migrating-to-0.8.0.md), control scene objects, load a GLB in the browser and prepare effects for the first frame |
@@ -33,6 +34,7 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [Scenes and instances](guides/scenes-and-instances.md) | Statics vs. dynamics, spawning, handles, bulk transforms, scale and mirrors, morphs, UV animation, material swaps, teardown |
 | [HTML in the scene](guides/html-in-the-scene.md) | Experimental `zorzajs/css3d`: screens, signs and menus that turn with the camera |
 | [Saving a scene](guides/saving-scenes.md) | Snapshots: ids, packed placements, changed assets and what is left out |
+| [Selecting and moving objects](guides/editing.md) | `zorzajs/editing`: rectangle selection, outlines and a gizmo that moves, turns and scales |
 | [3D picking, points, and lines](guides/picking-and-lines.md) | Triangle picking (`scene.pick`), multi-view picking (`viewAt`, `toOutputPixels`), and 3D point/line sets (`createLines`, `pickLines`) |
 | [Runtime scene edits and world streaming](guides/world-streaming-and-edits.md) | Staged `scene.edit()` updates, groups, mutable meshes, editable textures, `createWorldStreamer`, and `packLevel` |
 | [Camera views, portals, and temporal rendering](guides/views-portals-and-temporal.md) | Split-screen, view targets, portals, per-view `temporalScale` TAA/upscaling, and camera cuts |
@@ -58,6 +60,7 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [Custom meshes](guides/custom-meshes.md) | `buildMesh` and `buildMeshes`, vertex precision, tangents, skinning, splitting above 65,535 vertices |
 | [Assets and packs](guides/assets-and-packs.md) | glTF to `.bin` packing, streaming loads, merging packs, skinned bounds |
 | [Packing in the browser](guides/packing-in-the-browser.md) | Experimental `zorzajs/pack`: a dropped `.glb` to a model on screen, what differs from the CLI, time and memory |
+| [Pack a JSON glTF model](guides/json-gltf.md) | Experimental `glbFromGltf`: a `.gltf` file with separate buffers and images |
 
 ### Subsystems and workflows
 
@@ -89,6 +92,11 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [Error codes](reference/errors.md) | Find the message and source location for an error from the installed package |
 | [API reference](reference/api-reference.md) | Signature tables of `zorzajs` and the other entries, page by page under [`reference/api/`](reference/api/engine.md) |
 | [Runtime exports](reference/runtime-exports.md) | Every importable JavaScript value by package entry |
+| [Engine API](reference/api/engine.md) | `createEngine` and its options, the `Engine` object, support checks, backends and GPU pacing |
+| [Scene API](reference/api/scene.md) | The `Scene` object: instances, picking, scene edits, points and lines, groups |
+| [Scene options API](reference/api/scene-options.md) | Every option of `createScene`, size and distance cutoffs, fog |
+| [Camera, views and labels API](reference/api/camera-and-views.md) | Cameras, orbit and follow controls, camera views, portals and HTML labels |
+| [Post-processing API](reference/api/post-processing.md) | `engine.post` and colour LUTs |
 | [2D renderer API](reference/api/2d.md) | `zorzajs/2d` cameras, sprites, data textures, palettes, shape batches, tiled updates, bloom and capture |
 | [Particles API](reference/api/particles.md) | GPU billboard kinds, emitters, bursts, bounce, and sorting |
 | [Physics 3D API](reference/api/physics.md) | `zorzajs/physics` rigid bodies, shapes, joints, queries, CCD, and character controller |
@@ -101,23 +109,34 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [Camera controls API](reference/api/controls.md) | `zorzajs/controls` flight, map and arcball cameras, stereo pair |
 | [Background API](reference/api/background.md) | `zorzajs/background` images, skies and hooks |
 | [Decals API](reference/api/decals.md) | `zorzajs/decals`: marks on surfaces, placed while the game runs |
+| [Lights API](reference/api/lights.md) | `zorzajs/lights`: area lights, IES profiles and lamps that project a picture |
+| [Shadow slots API](reference/api/shadow-slots.md) | `zorzajs/shadow-slots`: hand the shadows of a scene to the lamps near the player |
 | [Upscaling API](reference/api/upscale.md) | `zorzajs/upscale` temporal upscaling on WebGPU |
 | [Tone API](reference/api/tone.md) | `zorzajs/tone` exposure meter and a film curve of your own |
 | [Captured environments API](reference/api/capture.md) | `zorzajs/capture` environments captured from a scene |
+| [Typed textures API](reference/api/texels.md) | `zorzajs/texels`: 3D and array textures for material hooks and screen passes |
+| [Video textures API](reference/api/video.md) | `zorzajs/video`: a scene texture that follows a video |
+| [Readback API](reference/api/readback.md) | `zorzajs/readback`: the pixels of a frame, without waiting for the GPU |
 | [Material looks API](reference/api/materials.md) | Experimental `zorzajs/materials` hooks for matcaps, cel shading, rim lighting, reflections, wet surfaces and contact shading |
+| [Material variants API](reference/api/variants.md) | `zorzajs/variants`: the finishes an imported model declares, one object at a time |
 | [Occlusion culling API](reference/api/occlusion.md) | `zorzajs/occlusion`: GPU culling of static instances hidden behind others |
 | [Pass times API](reference/api/pass-times.md) | `zorzajs/pass-times`: GPU time of each screen pass, and of the engine's passes under a view list |
 | [Probe boxes API](reference/api/probe-boxes.md) | `zorzajs/probe-boxes`: irradiance probes in many turned boxes, one for each room |
+| [Reflection probes API](reference/api/reflection-probes.md) | `zorzajs/reflection-probes`: reflections of the room a surface is in |
 | [First-person layer API](reference/api/first-person.md) | `zorzajs/first-person`: hands and a weapon with their own angle of view that never sink into a wall |
 | [Screen effects API](reference/api/screen-effects.md) | `zorzajs/screen-effects`: FXAA, SMAA, motion blur, ambient occlusion and reflections |
 | [Devtools API](reference/api/devtools.md) | `zorzajs/devtools`: frame traces, statistics, the trace file, the overlay, the frame debugger, the GPU memory and shader inspectors, capture and replay |
 | [World streaming API](reference/api/streaming.md) | `createWorldStreamer`, `createSceneStreamTarget`, `distancePolicy`, and `heightPolicy` |
+| [Editing API](reference/api/editing.md) | `zorzajs/editing`: rectangle selection, outlines and a transform gizmo |
+| [Prefabs API](reference/api/prefabs.md) | `zorzajs/prefabs`: independent copies of a group and what is in it |
+| [Wireframe API](reference/api/wireframe.md) | Experimental `zorzajs/wireframe`: the edges of a mesh as line segments |
 | [Elements in the scene API](reference/api/css3d.md) | Experimental `zorzajs/css3d`: `createPanels`, HTML elements placed in a 3D scene |
 | [Scene snapshot API](reference/api/snapshot.md) | `zorzajs/snapshot`: `saveScene`, `restoreScene`, `hashAsset` and the JSON they read and write |
 | [Asset exchange API](reference/api/exchange.md), [model files](reference/api/model-files.md) | `zorzajs/exchange` writes glTF and reads and writes OBJ, PLY and STL (experimental) |
 | [Cluster LOD API](reference/api/cluster-lod.md) | `zorzajs/cluster-lod` builds and streams meshes, selects detail per camera and culls hidden objects |
 | [Diffuse GI API](reference/api/gi.md) | `zorzajs/gi` and `zorzajs/gi/worker` producers, probe grids and HDR lightmap baking |
 | [GPU ray queries API](reference/api/gi-rays.md) | Experimental `zorzajs/gi/rays`: GI scene rays in compute shaders |
+| [GPU light transport API](reference/api/gi-gpu.md) | Experimental `zorzajs/gi/gpu`: a path-traced picture, a lightmap bake and probe updates on WebGPU |
 | [UI API](reference/api/ui.md) | `zorzajs/ui`: menus, row and column layout and localisation |
 | [Packer API](reference/api/packer.md) | Experimental `zorzajs/pack` and `zorzajs/pack/worker`: `buildPack` and `createPackWorkers` |
 | [Asset analyzer](reference/api/analyzer.md) | `zorzajs/pack/analyze`, behind `zorzajs analyze` |
@@ -126,6 +145,7 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [Water API](reference/api/water.md) | `createWaters`: shapes, live fields, rings, mirror views |
 | [Compute passes API](reference/api/compute.md) | `zorzajs/compute`: declared buffers, WebGPU compute passes, their WebGL 2 path, and buffers drawn as lines. Guide: [compute passes](guides/compute.md) |
 | [Volumetric media](reference/api/volumes-and-atmosphere.md#volumetric-media) | Experimental density fields, `createAtmosphere`, shadows, local light sampling, glass and packs |
+| [Volume hooks API](reference/api/volume-hooks.md) | Experimental `zorzajs/volume-hooks`: flames, veils and mist from a WGSL function |
 | [CLI tools](reference/tools.md) | Flags, defaults, and exit codes for scripts in `tools/` |
 | [Stats](reference/stats.md) | Every field of `engine.stats` and the `__zorza` test record |
 | [glTF support](reference/gltf-support.md) | Core glTF features and extensions the packer keeps, skips, or rejects |
@@ -139,6 +159,7 @@ Examples throughout the guides import from package names (`zorzajs`, `zorzajs/ph
 | [Setup and testing](development/setup-and-testing.md) | Repo layout, coding rules, local checks, and CI workflows |
 | [GPU testing](development/gpu-testing.md) | Driving Chrome with `tools/shot.ts`, Linux gamescope setup, testable pages, example suite |
 | [Measuring tracks](development/measurement-tracks.md) | Seeded scenes and camera tracks, captures, the control revision and what to record |
+| [Developer tools: release checks](development/devtools-release-checks.md) | What proves each promise of `zorzajs/devtools`, and what the tools cost |
 | [Benchmarks and quality](development/benchmarks-and-quality.md) | What to run after a change, plus links into [`bench/`](../bench/README.md) |
 | [0.7.2 implementation and checks](development/status-0.7.2.md) | What each 0.7.2 area offers, its evidence, limits, and release qualification |
 | [0.8.0 implementation and checks](development/status-0.8.0.md) | Source, installed package, GPU checks and visual comparisons with 0.7.2 |
