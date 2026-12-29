@@ -256,6 +256,16 @@
       "api": [{ "pages": ["reference/api/screen-effects"] }]
     },
     {
+      "id": "tone",
+      "name": "Tone",
+      "import": "zorzajs/tone",
+      "importLine": "import { createExposureMeter, createFilmCurve } from 'zorzajs/tone';",
+      "summary": "An exposure meter of your own and a tone curve written in WGSL, for one scene. The engine never loads it.",
+      "source": "docs/reference/api/tone.md",
+      "guides": [{ "pages": [{ "doc": "guides/post-processing-and-quality", "alias": true }] }],
+      "api": [{ "pages": ["reference/api/tone"] }]
+    },
+    {
       "id": "occlusion",
       "name": "Occlusion culling",
       "import": "zorzajs/occlusion",
