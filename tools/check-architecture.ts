@@ -336,6 +336,7 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
   ],
   'src/input': [
     { to: 'src/core', why: '§3: input depends on core only' },
+    { to: 'src/scene/touch-action.ts', from: ['src/input/input.ts'], why: 'input and the camera controls share one hold of touch-action on a canvas' },
     { to: 'src/scene-contract/camera.ts', from: ['src/input/picking.ts'], typeOnly: true, why: 'picking reads the camera through its type' },
   ],
   'src/fx': [

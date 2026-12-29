@@ -18,7 +18,7 @@ engine.start(scene, camera, dt => { map.update(dt); });
 
 A bad option throws `EngineError`. `canvas` may be `null` for a camera that only your code moves. `update(dt)` takes seconds, returns whether motion remains and allocates nothing of its own. A flight also returns true while a key, a stick, a trigger, a bumper in free mode or a pointer is held.
 
-`remove()` takes every listener off and releases pointer capture; a second call does nothing. The canvas gets its own `touch-action` back when the last control on it is removed.
+`remove()` takes every listener off and releases pointer capture; a second call does nothing. The canvas gets its own `touch-action` back when the last control or input on it is removed.
 
 ## Flight settings
 
