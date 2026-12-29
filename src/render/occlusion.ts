@@ -298,7 +298,6 @@ export class Occlusion {
   private updated = 0;
   /** The views served this frame: one that comes again begins the next. */
   private readonly served = new Set<ForwardPass>();
-  /** The box dispatches of the writes not yet submitted: one submit a frame, whatever was written. */
   private chunkData = new Uint32Array(1);
   private readonly uniformData = new ArrayBuffer(CULL_UNIFORM_BYTES);
   private readonly uf: Float32Array<ArrayBuffer>;
