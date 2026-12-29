@@ -77,6 +77,8 @@ engine.post.targetGpuMs = 12;         // ms of GPU time to stay under; default 1
 
 Culling on the CPU is automatic. A small scene tests every chunk or instance in turn. A large one builds a hierarchy at load that skips whole regions and draws the same things in the same order. Large means about a thousand static chunks on WebGPU, or two thousand static instances on WebGL 2. There is nothing to set.
 
+A mesh is culled by a ball round its origin, so keep the origin inside the mesh. This matters for instances (`scene.add`) of a mesh with world coordinates in its vertices: one that holds the origin of the world is hardly ever culled. WebGL 2 handles statics itself; instances you place, so build their meshes about their middle.
+
 For scattered detail such as grass and pebbles, you can also stop drawing what is too small or too far to matter. This is off unless you ask, and it changes the picture:
 
 ```ts

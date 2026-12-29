@@ -327,6 +327,8 @@ export interface DynamicSet<S extends DynamicStores = DynamicStores> {
   mesh: Int32Array;
   /** Mesh radius plus the slot's largest vertex displacement. Camera and shadow culls share this lookup. */
   cullRadius: Float32Array;
+  /** WebGL 2: the centres taken out of statics far from their meshes' origins (gl/static-centre.ts), once one is. */
+  centred?: import('./gl/static-centre.ts').StaticCentres;
   /** First item of the slot's chain (itemNext), and the chain's length. */
   firstItem: Uint32Array;
   itemCount: Uint8Array;

@@ -631,7 +631,14 @@ async function fillGlScene(
   // with 'static'), and an unlisted mesh's spawns draw on its own rows. The statics keep their rows and ratios.
   const own = listed.slice();
   listed.set(twins);
-  if (instancedStatics.length > 0) spawnStatics(dynamic, arena, materials, content.statics, instancedStatics);
+  const slots = instancedStatics.length > 0 ? spawnStatics(dynamic, arena, materials, content.statics, instancedStatics) : [];
+  // A mesh far from its origin (its ball round the origin over twice its own radius): placed at its centre.
+  if (editable || instancedStatics.some((i) => arena.cullRadius[content.statics[i].mesh] > 2 * arena.bounds[content.statics[i].mesh * 4 + 3])) {
+    const { StaticCentres } = await import('./static-centre.ts');
+    dynamic.centred = new StaticCentres(host.programs.hooks.list);
+    for (const [m, mesh] of placing.meshes.entries()) if (mesh.clusterLod || mesh.clusterStream) dynamic.centred.clusters.add(m);
+    dynamic.centred.place(dynamic, arena, materials, slots);
+  }
   if (merged.length > 0) spawnMergedStatics(dynamic, arena, materials, merged, content.meshes.length, placing.plan!.chunkCasts, placing.plan!.chunkVisibility, placing.mergedAt);
   listed.set(own);
   dynamic.cutoff = cutoff;
