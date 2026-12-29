@@ -38,7 +38,11 @@ RTX 4070 SUPER, Chrome 158, WebGPU, 2026-12-29. The card was shared with other w
 
 The conversion copy costs 0.02, 0.04 and 0.13 ms in the three cases, and 10, 18 and 74 MB of textures. Neither is counted in the reference's row.
 
-On these frames Zorza is lower in error, time and texture memory in all three cases.
+On these frames Zorza has the lower error in all three cases. The rest needs care:
+
+- **Time.** These times are preliminary: the card did not hold one clock while they were taken.
+- **Texture memory.** The table leaves out what each side's scene pass needs. Counted in full, the two are level at 2× and Zorza is lower at 1.5× and at 4K.
+- **Steadiness.** The reference's still picture is steadier: at 2×, 19 pixels a frame change by more than 20 of 255 against 2,297 of Zorza's.
 
 ## What the numbers do not show
 

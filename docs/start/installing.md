@@ -52,6 +52,8 @@ Copy `index.html` next to `site/main.js` and serve `site/`. This puts both rende
 
 ## Package entries
 
+The entries most games use. [The index](../README.md) names all of them.
+
 | Entry | Contents | Needs renderer? |
 | --- | --- | --- |
 | `zorzajs` | The 3D renderer and what a first scene needs. [Full list below the table](#the-zorzajs-entry) | Yes |
@@ -61,7 +63,7 @@ Copy `index.html` next to `site/main.js` and serve `site/`. This puts both rende
 | `zorzajs/input` | `createInput`, action maps, contexts, `createLook`, touch controls, gestures, picking, replay | No |
 | `zorzajs/physics` | `World`, shapes, joints, queries, `CharacterController`, builders, `debugDraw` | No |
 | `zorzajs/physics2d` | `World2D`, circles and convex polygons, contacts, sensors, queries and snapshots. [2D physics](../reference/api/physics2d.md) | No |
-| `zorzajs/navigation` | Experimental: shortest routes over a prepared navigation mesh, and a follower for the character controller. [Route finding](../guides/navigation.md). |
+| `zorzajs/navigation` | Experimental: shortest routes over a prepared navigation mesh, and a follower for the character controller. [Route finding](../guides/navigation.md) | No |
 | `zorzajs/asset` | Streaming and buffer `.bin` pack reader alone | No |
 | `zorzajs/marching-cubes` | Experimental: surfaces from a scalar field, and field chunks a game digs or fills | No |
 | `zorzajs/geometry` | Primitives (`box`, `sphere`, ...), curves, `createModel`, [`tessellate`](../reference/api/content-and-geometry.md#tessellation-and-height-displacement), `buildMesh`, `buildMeshes` | No |
