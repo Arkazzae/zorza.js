@@ -4,6 +4,7 @@
 
 import { createEngine, lookAt, type Engine, type Scene as EngineScene } from '../../src/engine.ts';
 import type { OcclusionCulling } from '../../src/occlusion/index.ts';
+import type { Upscaler } from '../../src/render/upscale.ts';
 import type { Camera } from '../../src/scene-contract/camera.ts';
 import { material, mesh, pointLight, texture } from '../adapters/zorza.ts';
 import type { SceneContent } from '../../src/scene-contract/content-types.ts';
@@ -20,6 +21,12 @@ export interface PlayOptions {
   readonly height?: number;
   /** createOcclusionCulling (zorzajs/occlusion) on the scene, with or without counters. */
   readonly occlusion?: boolean | { readonly counters: boolean };
+  /** EngineOptions.msaa 1; the tier's own when absent. */
+  readonly msaa?: 1;
+  /** PostSettings.renderScale, 1 when absent. */
+  readonly scale?: number;
+  /** createUpscaler (zorzajs/upscale) on the scene. */
+  readonly upscaler?: boolean;
   /** SceneOptions.chunkSize; the track's own when absent. */
   readonly chunkSize?: number;
   /** What is played besides the manifest (variants.ts). */
@@ -38,6 +45,7 @@ export interface Player {
   readonly engine: Engine;
   readonly scene: EngineScene;
   readonly culling: OcclusionCulling | null;
+  readonly upscaler: Upscaler | null;
   readonly camera: Camera;
   readonly track: TrackScene;
   readonly arrays: FrameArrays;
@@ -62,6 +70,7 @@ export async function openPlayer(manifest: TrackManifest, options: PlayOptions):
   const errors: string[] = [];
   const engine = await createEngine(canvas, {
     tier: 'high', fixedDt: 1 / manifest.fps, backend: options.backend, timestamps: options.timestamps ?? false,
+    ...(options.msaa === 1 ? { msaa: 1 as const } : {}),
     onError: message => { errors.push(message); console.error(message); },
   });
   try {
@@ -71,7 +80,7 @@ export async function openPlayer(manifest: TrackManifest, options: PlayOptions):
     // that adapts or varies between runs.
     Object.assign(engine.post, {
       taa: true, toneMapper: 'neutral', bloom: 0, lutStrength: 0, vignette: 0, grain: 0, dither: 0, sharpen: 0,
-      autoExposure: false, depthOfField: false, dynamicResolution: false, renderScale: 1, directOutput: options.directOutput ?? false,
+      autoExposure: false, depthOfField: false, dynamicResolution: false, renderScale: options.scale ?? 1, directOutput: options.directOutput ?? false,
     });
     const meshMaterial = new Int32Array(track.meshes.length);
     for (let i = track.statics.count - 1; i >= 0; i--) meshMaterial[track.statics.mesh[i]] = track.statics.material[i];
@@ -106,6 +115,8 @@ export async function openPlayer(manifest: TrackManifest, options: PlayOptions):
     const culling = options.occlusion
       ? await (await import('../../src/occlusion/index.ts')).createOcclusionCulling(scene, typeof options.occlusion === 'object' ? options.occlusion : {})
       : null;
+    // Last: what joins a frame has to be made before the upscaler.
+    const upscaler = options.upscaler ? await (await import('../../src/render/upscale.ts')).createUpscaler(scene) : null;
     scene.envIntensity = 0;
     scene.clearColor.set(track.clear);
     let slot = 0;
@@ -130,7 +141,7 @@ export async function openPlayer(manifest: TrackManifest, options: PlayOptions):
       { camera, rect: { x: 0, y: 0, width, height } },
     ]);
     return {
-      canvas, engine, scene, culling, camera, track, arrays,
+      canvas, engine, scene, culling, upscaler, camera, track, arrays,
       get width() { return size[0]; },
       get height() { return size[1]; },
       get drawMs() { return drawMs; },
@@ -170,6 +181,12 @@ export async function openPlayer(manifest: TrackManifest, options: PlayOptions):
  * the same state however long loading took.
  */
 export async function settle(player: Player): Promise<void> {
+  // The upscaler makes its textures over a few frames, and draws nothing until then.
+  for (let i = 0; player.upscaler !== null && !player.upscaler.active; i++) {
+    if (i > 600) throw new Error(`the upscaler did not start: ${player.upscaler.reason}`);
+    await new Promise(requestAnimationFrame);
+    player.draw(0);
+  }
   // Without temporal antialiasing there is no history to wait for, only the targets' first frames.
   const held = (): boolean => (player.engine.post.taa ? player.engine.stats.taa.historyFrames >= 2 : player.engine.stats.frame >= 4);
   for (let i = 0; !held(); i++) {

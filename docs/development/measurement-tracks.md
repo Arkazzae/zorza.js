@@ -39,6 +39,12 @@ A frame takes 0.4 to 3 ms of 16.7, so at 60 frames a second the card idles, its 
 
 Tier `high`, 4× MSAA, temporal antialiasing on at render scale 1, neutral tone mapper. Bloom, vignette, grain, dither, sharpening, auto exposure, depth of field, dynamic resolution and shadows are off. Manifests are 960 × 540.
 
+## Reconstruction runs
+
+A timed run takes `--msaa 1|4`, `--scale` (a number or a fraction such as `2/3`) and `--upscaler 1`, with or without `--occlusion 1`. The upscaler needs `--msaa 1` and WebGPU; other combinations are refused.
+
+`--paced 1` paces the frames, so that nearly every WebGPU frame has a timing. The report then gives `afterCutMs`, the frames that follow a cut.
+
 ## Captures
 
 `--mode capture` writes `.shots/tracks/<track>/<backend>/`, with `capture.json` naming each file. Arrays are little-endian, rows top to bottom.
