@@ -47,13 +47,13 @@ export function createEngineViews(
       return Object.freeze(view);
     }));
     // Loaded with the first list that clips a view.
-    const clip = views.some(v => v?.clip !== undefined) ? await import('./render/view-clip.ts') : null;
+    const clip = given.some(v => v?.clip !== undefined) ? await import('./render/view-clip.ts') : null;
     // Loaded with the first list in which a view has values of its own.
-    const values = views.some(v => OWN_VALUES.some(key => v?.[key] !== undefined)) ? await import('./render/view-values.ts') : null;
+    const values = given.some(v => OWN_VALUES.some(key => v?.[key] !== undefined)) ? await import('./render/view-values.ts') : null;
     const specs = prepared.map((v, i) => ({
       pointerMatrix: scene.pickBytes > 0 && (v?.destination ?? CANVAS) === CANVAS ? new Float32Array(16) : undefined,
       get hideVolumes(): boolean { return given[i]?.volumes === false; },
-      camera: v?.camera, destination: v?.destination ?? CANVAS, rect: v?.rect ?? null, mask: views[i]?.mask ?? ALL_VISIBILITY, temporalScale: v?.temporalScale, upscale: v?.upscale,
+      camera: v?.camera, destination: v?.destination ?? CANVAS, rect: v?.rect ?? null, mask: given[i]?.mask ?? ALL_VISIBILITY, temporalScale: v?.temporalScale, upscale: v?.upscale,
       clip: v?.clip === undefined ? undefined : clip!.createViewClip(scene.internal, v.camera, v.clip, i, (v.destination ?? CANVAS) === CANVAS, v.temporalScale !== undefined),
       values: !OWN_VALUES.some(key => given[i]?.[key] !== undefined) ? undefined
         : values!.createViewValues(scene.internal, r.post, given[i], i, (v.destination ?? CANVAS) === CANVAS),
