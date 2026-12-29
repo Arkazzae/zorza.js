@@ -603,3 +603,21 @@ test('upscale: dynamic resolution that drops the scale keeps the upscaler and it
     r.restore();
   }
 });
+
+test('upscale: a scene with display-space fog compiles the temporal resolve before its first frame', async () => {
+  const r = await start(1);
+  try {
+    r.engine.post.renderScale = 0.5;
+    const scene = await r.engine.createScene(content(), { fog: { space: 'srgb', density: 0.05 } });
+    await createUpscaler(scene);
+    const camera = r.engine.createCamera();
+    lookAt(camera, 0, 0, 5, 0, 0, 0);
+    for (let i = 0; i < 4; i++) {
+      r.engine.frame(scene, camera, r.now());
+      await new Promise((done) => setTimeout(done, 0));
+    }
+    assert.equal(r.engine.stats.lateCompiles, 0);
+  } finally {
+    r.restore();
+  }
+});
