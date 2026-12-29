@@ -2,18 +2,23 @@
 // the data and builds what the route finder reads: a shared edge is a portal and any other edge a wall; around each
 // wall vertex, the sectors of floor a shortest route can turn in; which polygons are connected; and a grid for
 // finding the polygon under a point. The mesh is data: nothing here generates it from geometry, and nothing moves its
-// walls in by an agent's radius.
+// walls in by an agent's radius. Polygons may name an area, which a search can weigh, and links join two points that
+// are not walked between (nav-points.ts).
 
 import { fail } from '../core/assert.ts';
+import { NavPoints, REACH, type NavLink, type NavLinkData } from './nav-points.ts';
 
-/** Vertex coordinates lie within this distance of the origin, m: products of differences stay finite and exact enough. */
-export const REACH = 1e6;
+export { REACH };
 const MAX_POLYGONS = 1 << 20, MAX_CORNERS = 1 << 22;
 /**
  * A vertex this far inside the line through its neighbours still counts as on it, m: coordinates written with six
  * decimals, as OBJ files have them, leave a vertex on a slanted side up to 1.5 µm off it.
  */
 const FLAT = 2e-6;
+const MAX_AREA = 0xffff;
+/** nodeKind bits: a wall juts into the floor here, so a route can bend round it; the areas around it differ. */
+export const TAUT = 1;
+const MIXED = 2;
 
 /**
  * The JSON form of a navigation mesh. Lengths in metres. The mesh must already be prepared for the radius of the
@@ -33,6 +38,18 @@ export interface NavMeshData {
    * one door at most.
    */
   readonly doors?: Readonly<Record<string, ArrayLike<ArrayLike<number>>>>;
+  /**
+   * The area of each polygon, a whole number from 0 to 65535, which {@link RouteCosts.areas} weighs. One area per
+   * polygon gives every polygon a cost of its own. All 0 when left out.
+   */
+  readonly areas?: ArrayLike<number>;
+  /** One-way ways between points of the mesh that are not walked: jumps, drops, ladders. */
+  readonly links?: ArrayLike<NavLinkData>;
+  /**
+   * How far apart a weighted route may choose to cross from one area into another, along their shared edges, m, above
+   * 0. Smaller comes nearer the cheapest way over the floor and costs more time. @default 1
+   */
+  readonly borderSpacing?: number;
 }
 
 /** A loaded mesh, made by {@link createNavMesh}. Finders on it see its doors. @experimental */
@@ -44,6 +61,8 @@ export interface NavMesh {
   readonly bytes: number;
   /** Goes up each time a door changes state. */
   readonly revision: number;
+  /** The links, in the order given; a route names them by their place here. */
+  readonly links: readonly NavLink[];
   /** Closes or opens every edge of a door. Allocation-free; it takes time in proportion to the mesh. */
   setDoorClosed(name: string, closed: boolean): void;
 }
@@ -87,9 +106,18 @@ export class NavMeshArrays implements NavMesh {
   nodeCorner!: Int32Array;
   /** The most turning nodes that closing doors can give. */
   maxNodes = 0;
+  /** Per turning node: TAUT, MIXED or both. */
+  nodeKind!: Uint8Array;
+  /** Per polygon, its area. */
+  readonly areas: Uint16Array;
+  /** Whether two neighbours differ in area, the only case in which weights can bend a route. */
+  mixed = false;
+  readonly points: NavPoints;
+  readonly links: readonly NavLink[];
   /** Per polygon: the same number for polygons that open portals connect. */
   readonly component: Int32Array;
   readonly #fill: Int32Array;
+  readonly #mark: Int32Array;
   readonly #doors = new Map<string, Int32Array>();
   /** A grid over XZ: cell i holds the polygons cellPolygons[cellStart[i] … cellStart[i + 1]] whose box meets it. */
   cellSize = 0;
@@ -121,6 +149,16 @@ export class NavMeshArrays implements NavMesh {
     this.cornerNode = new Int32Array(corners);
     this.component = new Int32Array(polygonCount);
     this.#fill = new Int32Array(polygonCount);
+    this.#mark = new Int32Array(polygonCount);
+    const areas = this.areas = new Uint16Array(polygonCount);
+    if (data.areas !== undefined) {
+      if (data.areas.length !== polygonCount) fail(`navmesh: areas must name one area for each of the ${polygonCount} polygons`);
+      for (let p = 0; p < polygonCount; p++) {
+        const area = data.areas[p];
+        if (!(Number.isInteger(area) && area >= 0 && area <= MAX_AREA)) fail(`navmesh: areas[${p}] is not a whole number from 0 to ${MAX_AREA}`);
+        areas[p] = area;
+      }
+    }
     const seen = new Set<number>();
     for (let p = 0; p < polygonCount; p++) {
       const poly = data.polygons[p], o = start[p], n = start[p + 1] - o;
@@ -188,16 +226,23 @@ export class NavMeshArrays implements NavMesh {
       }
       this.#doors.set(name, portals);
     }
-    this.maxNodes = corners - 2 * this.portalCount + 2 * inDoor.size;
+    for (let c = 0; c < corners && !this.mixed; c++) if (twin[c] >= 0) this.mixed = areas[polygon[c]] !== areas[polygon[twin[c]]];
+    // A vertex with floor all round it is a node too when its areas differ.
+    this.maxNodes = corners - 2 * this.portalCount + 2 * inDoor.size + (this.mixed ? vertexCount : 0);
+    this.nodeKind = new Uint8Array(this.maxNodes);
     this.nodeVertex = new Int32Array(this.maxNodes);
     this.nodeFrom = new Int32Array(this.maxNodes);
     this.nodeTo = new Int32Array(this.maxNodes);
     this.nodeCorner = new Int32Array(this.maxNodes);
     this.#creases();
     this.#grid();
+    this.points = new NavPoints(this, data.links ?? [], data.borderSpacing);
+    this.links = Object.freeze(this.points.links);
     this.#connect();
     for (const a of [positions, start, vertex, next, previous, polygon, twin, portal, this.closed, this.crease, this.cornerNode,
-      this.nodeVertex, this.nodeFrom, this.nodeTo, this.nodeCorner, this.component, this.#fill, this.cellStart, this.cellPolygons]) this.bytes += a.byteLength;
+      this.nodeVertex, this.nodeFrom, this.nodeTo, this.nodeCorner, this.nodeKind, areas, this.component, this.#fill, this.#mark,
+      this.cellStart, this.cellPolygons]) this.bytes += a.byteLength;
+    this.bytes += this.points.bytes;
   }
 
   setDoorClosed(name: string, closed: boolean): void {
@@ -235,6 +280,57 @@ export class NavMeshArrays implements NavMesh {
     return ring;
   }
 
+  /** The polygons whose box may come within `radius` of a point, in order. Load time. */
+  near(point: Float64Array, radius: number): number[] {
+    const { columns, rows, cellSize, cellStart, cellPolygons } = this, out = new Set<number>();
+    const column = (x: number): number => Math.max(0, Math.min(columns - 1, Math.floor((x - this.originX) / cellSize)));
+    const row = (z: number): number => Math.max(0, Math.min(rows - 1, Math.floor((z - this.originZ) / cellSize)));
+    for (let j = row(point[2] - radius); j <= row(point[2] + radius); j++) {
+      for (let i = column(point[0] - radius); i <= column(point[0] + radius); i++) {
+        for (let k = cellStart[j * columns + i]; k < cellStart[j * columns + i + 1]; k++) out.add(cellPolygons[k]);
+      }
+    }
+    return [...out].sort((a, b) => a - b);
+  }
+
+  /** out = the point of polygon p closest to q in XZ, with the polygon's height there, and the squared distance. */
+  closestOn(p: number, q: Float64Array, out: Float64Array): void {
+    const pos = this.positions, verts = this.vertex, next = this.next;
+    const from = this.polygonStart[p], to = this.polygonStart[p + 1];
+    const x = q[0], z = q[2];
+    let inside = true;
+    out[3] = Infinity;
+    for (let k = from; k < to; k++) {
+      const a = verts[k] * 3, b = verts[next[k]] * 3;
+      const ex = pos[b] - pos[a], ez = pos[b + 2] - pos[a + 2], wx = x - pos[a], wz = z - pos[a + 2];
+      if (ex * wz - ez * wx < 0) inside = false;
+      let t = (wx * ex + wz * ez) / (ex * ex + ez * ez);
+      t = t < 0 ? 0 : t > 1 ? 1 : t;
+      const dx = wx - ex * t, dz = wz - ez * t;
+      if (dx * dx + dz * dz < out[3]) {
+        out[0] = pos[a] + ex * t; out[1] = pos[a + 1] + (pos[b + 1] - pos[a + 1]) * t; out[2] = pos[a + 2] + ez * t;
+        out[3] = dx * dx + dz * dz;
+      }
+    }
+    if (inside) {
+      out[0] = x; out[2] = z; out[3] = 0;
+      // Height from the fan triangle that holds the point.
+      const a = verts[from] * 3;
+      for (let k = from + 1; k + 1 < to; k++) {
+        const b = verts[k] * 3, c = verts[k + 1] * 3;
+        const ux = pos[b] - pos[a], uz = pos[b + 2] - pos[a + 2], vx = pos[c] - pos[a], vz = pos[c + 2] - pos[a + 2];
+        const wx = x - pos[a], wz = z - pos[a + 2], area = ux * vz - uz * vx;
+        const s = (wx * vz - wz * vx) / area, t = (ux * wz - uz * wx) / area;
+        if (area > 0 && s >= -1e-9 && t >= -1e-9 && s + t <= 1 + 1e-9) {
+          out[1] = pos[a + 1] + s * (pos[b + 1] - pos[a + 1]) + t * (pos[c + 1] - pos[a + 1]);
+          break;
+        }
+      }
+    }
+    const dy = out[1] - q[1];
+    out[3] += dy * dy;
+  }
+
   /** Whether the edge of a corner can be crossed. */
   open(corner: number): boolean {
     return this.twin[corner] >= 0 && this.closed[this.portal[corner]] === 0;
@@ -259,10 +355,27 @@ export class NavMeshArrays implements NavMesh {
         if (!this.open(last) || ++steps > vertex.length) break;
         c = twin[last];
       }
-      if (!wide) continue;
+      const kind = (wide ? TAUT : 0) | (this.#differs(first, c) ? MIXED : 0);
+      if (kind === 0) continue;
+      this.nodeKind[nodes] = kind;
       this.nodeVertex[nodes] = vertex[first];
       this.nodeFrom[nodes] = vertex[next[first]];
       this.nodeTo[nodes] = vertex[last];
+      this.nodeCorner[nodes] = first;
+      for (let k = first; ; k = twin[previous[k]]) {
+        cornerNode[k] = nodes;
+        if (k === c) break;
+      }
+      nodes++;
+    }
+    for (let first = 0; this.mixed && first < vertex.length; first++) {
+      if (cornerNode[first] >= 0 || !this.open(first)) continue;
+      // All round the vertex and back: no wall begins a sector here.
+      let c = first, steps = 0;
+      while (this.open(previous[c]) && twin[previous[c]] !== first && ++steps <= vertex.length) c = twin[previous[c]];
+      if (!this.open(previous[c]) || !this.#differs(first, c)) continue;
+      this.nodeKind[nodes] = MIXED;
+      this.nodeVertex[nodes] = vertex[first];
       this.nodeCorner[nodes] = first;
       for (let k = first; ; k = twin[previous[k]]) {
         cornerNode[k] = nodes;
@@ -286,6 +399,14 @@ export class NavMeshArrays implements NavMesh {
       }
       parts++;
     }
+    this.points.connect(this, fill, this.#mark);
+  }
+
+  /** Whether the sector from corner `first` to corner `last` holds more than one area. */
+  #differs(first: number, last: number): boolean {
+    const { areas, polygon, twin, previous } = this;
+    for (let k = first; k !== last; k = twin[previous[k]]) if (areas[polygon[twin[previous[k]]]] !== areas[polygon[first]]) return true;
+    return false;
   }
 
   /** Marks the portals across which the second polygon leaves the plane of the first. */

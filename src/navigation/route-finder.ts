@@ -11,11 +11,17 @@
 // queue holds each node once, and the stack of cones holds no more than the mesh has corners, because a branch of it
 // follows a straight ray, which enters a polygon once.
 //
+// Links and costs add nodes of a second sort, points (nav-points.ts): a path may stop at a link's start, goes to its
+// end at the link's cost and looks all round from there. With area weights it may also bend on a border between areas,
+// at its vertices and at the points along it, it looks all round from every node, and the length of each straight
+// piece is weighed by the floor it crosses. That gives the cheapest path among those that bend at these nodes.
+// Weights and link costs are never below the distance, so the straight line to the goal stays a lower bound.
+//
 // Deterministic: + − × ÷ and Math.sqrt only, and every tie goes to the lower index. find() allocates nothing and
 // returns the same Route object, rewritten.
 
 import { fail } from '../core/assert.ts';
-import { NavMeshArrays, REACH, type NavMesh } from './nav-mesh.ts';
+import { NavMeshArrays, REACH, TAUT, type NavMesh } from './nav-mesh.ts';
 
 /** Sine of the angle under which two directions count as one. */
 const EPS = 1e-10;
@@ -24,18 +30,39 @@ const ON = 1e-6;
 /** How far a route's end moves into its polygon when it lies where floor on both sides of a closed door meets, m. */
 const PULL = 1e-3;
 
+/** How one search weighs the floor and the links, so that walkers choose their ways differently. @experimental */
+export interface RouteCosts {
+  /**
+   * By area number, what a metre of walking there costs, 1 or more. An area past the end costs 1. A cost below 1 is
+   * refused: the search's estimate of the way left is the straight distance.
+   */
+  readonly areas?: ArrayLike<number>;
+  /**
+   * By link kind, what the link's cost is multiplied by, 1 or more. `Infinity` keeps this walker off such links. A
+   * `Map`, since reading fractions from an object by name can allocate.
+   */
+  readonly links?: ReadonlyMap<string, number>;
+}
+
 /** The answer of {@link RouteFinder.find}. @experimental */
 export interface Route {
   /** 'unreachable': closed doors or the mesh's shape cut the goal off, and the route ends at the reachable point closest to it. */
   status: 'found' | 'unreachable';
   /** x, y, z of the waypoints, the start first: the turns, and where the floor changes slope. `count` of them are the route. */
-  readonly waypoints: Float64Array;
+  waypoints: Float64Array;
   count: number;
   /** The portals the route crosses, in order: `portalCount` of them. */
-  readonly portals: Int32Array;
+  portals: Int32Array;
   portalCount: number;
-  /** Length of the waypoint path, m. */
+  /**
+   * Per waypoint, the link to take from it to the next one, as a place in {@link NavMesh.links}, or −1 to walk. A
+   * longer route than any before may replace this array and `waypoints` and `portals` with larger ones.
+   */
+  links: Int32Array;
+  /** Length of the waypoint path, links as straight lines, m. */
   length: number;
+  /** What the search minimised: metres over XZ weighed by area, plus the weighed link costs. */
+  cost: number;
   /** How far the start and the goal were from the point used for them, m: above 0 for a point off the mesh. */
   startMoved: number;
   goalMoved: number;
@@ -43,14 +70,19 @@ export interface Route {
   searched: number;
 }
 
+function grown<T extends Int32Array | Float64Array>(from: T, to: T): T {
+  to.set(from);
+  return to;
+}
+
 /** Finds routes on one mesh, for agents whose radius the mesh was prepared for. @experimental */
 export class RouteFinder {
   readonly mesh: NavMesh;
   readonly route: Route;
-  /** Bytes of the finder's arrays, the route included. */
+  /** Bytes of the finder's arrays as made, the route included. */
   readonly bytes: number;
   readonly #mesh: NavMeshArrays;
-  // A* by node: the turning nodes, then the goal. A stamp equal to the search's generation replaces clearing.
+  // A* by node: the turning nodes, the goal, then the points. A stamp equal to the search's generation replaces clearing.
   readonly #g: Float64Array;
   readonly #f: Float64Array;
   readonly #parent: Int32Array;
@@ -87,9 +119,16 @@ export class RouteFinder {
   readonly #point = new Float64Array(3);
   readonly #closest = new Float64Array(4);
   readonly #from = new Float64Array(3);
+  readonly #from2 = new Float64Array(2);
   readonly #length = new Float64Array(1);
   readonly #query2 = new Float64Array(2);
   #cut = false;
+  /** Per link, its weight in this query (Infinity: not taken); per connected part, the query that can reach it. */
+  readonly #linkWeight: Float64Array;
+  readonly #reach: Int32Array;
+  #areaCosts: ArrayLike<number> | null = null;
+  /** Whether this query's area weights can bend a route. */
+  #weighted = false;
   /** While tracing, the polygon in which the target was seen. */
   #found = -1;
   /** The node searched for by a trace (the goal's number for the goal), or −1 while searching. */
@@ -100,7 +139,9 @@ export class RouteFinder {
   constructor(mesh: NavMesh) {
     if (!(mesh instanceof NavMeshArrays)) fail('route finder: the mesh must come from createNavMesh');
     this.mesh = this.#mesh = mesh;
-    const nodes = mesh.maxNodes + 1, P = mesh.polygonCount;
+    const nodes = mesh.maxNodes + 1 + mesh.points.count, P = mesh.polygonCount;
+    this.#linkWeight = new Float64Array(mesh.links.length);
+    this.#reach = new Int32Array(P);
     this.#g = new Float64Array(nodes);
     this.#f = new Float64Array(nodes);
     this.#parent = new Int32Array(nodes);
@@ -117,43 +158,49 @@ export class RouteFinder {
     this.#chain = new Int32Array(nodes);
     this.route = {
       status: 'found', waypoints: new Float64Array((nodes + 1 + mesh.creaseCount) * 3), count: 0,
-      portals: new Int32Array(mesh.portalCount), portalCount: 0, length: 0, startMoved: 0, goalMoved: 0, searched: 0,
+      portals: new Int32Array(mesh.portalCount), portalCount: 0, links: new Int32Array(nodes + 1 + mesh.creaseCount), length: 0,
+      cost: 0, startMoved: 0, goalMoved: 0, searched: 0,
     };
     let bytes = 0;
     for (const a of [this.#g, this.#f, this.#parent, this.#seen, this.#done, this.#heap, this.#place, this.#holders, this.#held,
       this.#atGoal, this.#atStart,
-      this.#stack, this.#trail, this.#chain, this.route.waypoints, this.route.portals]) bytes += a.byteLength;
+      this.#stack, this.#trail, this.#chain, this.#linkWeight, this.#reach, this.route.waypoints, this.route.portals,
+      this.route.links]) bytes += a.byteLength;
     this.bytes = bytes;
   }
 
   /**
    * The shortest route from `start` to `goal` (x, y, z each, on or near the floor; the height picks among floors).
-   * The returned object is reused by the next call.
+   * `costs` weighs areas and link kinds for this query only. The returned object is reused by the next call.
    *
    * A route never ends where floor on the two sides of a closed door meets, or two parts of the floor touch at a
    * point: its end lies 1 mm inside the side it arrives on, so that a query from there starts on that side. A start
    * given on such a line or point is taken to be on the side of the polygon listed first.
    */
-  find(start: ArrayLike<number>, goal: ArrayLike<number>): Route {
+  find(start: ArrayLike<number>, goal: ArrayLike<number>, costs?: RouteCosts): Route {
     const route = this.route, mesh = this.#mesh, point = this.#point, closest = this.#closest, from = this.#from, to = this.#goal;
     for (let k = 0; k < 3; k++) {
       from[k] = start[k]; to[k] = goal[k];
       if (!(Math.abs(from[k]) <= REACH && Math.abs(to[k]) <= REACH)) fail(`route finder: start and goal must be three numbers within ${REACH} m`);
     }
+    this.#weigh(costs);
     route.status = 'found';
+    route.cost = 0;
     route.searched = 0;
     route.portalCount = 0;
     point.set(from);
     const startPolygon = this.#nearest(-1);
     this.#measure(from, closest);
     route.startMoved = this.#length[0];
+    if (++this.#query === 0x7fffffff) { this.#atGoal.fill(0); this.#reach.fill(0); this.#query = 1; }
+    this.#spread(mesh.component[startPolygon]);
     for (let k = 0; k < 3; k++) from[k] = closest[k];
     this.#asked.set(to);
     point.set(to);
     let goalPolygon = this.#nearest(-1);
-    if (mesh.component[goalPolygon] !== mesh.component[startPolygon]) {
+    if (this.#reach[mesh.component[goalPolygon]] !== this.#query) {
       const off = Math.sqrt(closest[3]);
-      goalPolygon = this.#nearest(mesh.component[startPolygon]);
+      goalPolygon = this.#nearest(-2);
       // A goal on a closed door's line belongs to both sides, and the start's side reaches it.
       if (!(Math.sqrt(closest[3]) <= off + ON)) route.status = 'unreachable';
     }
@@ -161,19 +208,56 @@ export class RouteFinder {
     route.goalMoved = this.#length[0];
     for (let k = 0; k < 3; k++) to[k] = closest[k];
 
-    if (++this.#query === 0x7fffffff) { this.#atGoal.fill(0); this.#query = 1; }
     this.#starts = 0;
     this.#holding(to, goalPolygon, false);
     this.#holding(from, startPolygon, true);
     for (let k = 0; k < 3; k++) route.waypoints[k] = from[k];
     route.count = 1;
+    route.links[0] = -1;
     route.length = 0;
     if (!this.#search()) {
       route.status = 'unreachable';
       return route;
     }
+    route.cost = this.#g[mesh.maxNodes];
     this.#rebuild();
     return route;
+  }
+
+  /** Reads and checks this query's weights. */
+  #weigh(costs: RouteCosts | undefined): void {
+    const mesh = this.#mesh, areas = costs?.areas, links = costs?.links, weights = this.#linkWeight;
+    let weighted = false;
+    if (areas !== undefined) {
+      for (let i = 0; i < areas.length; i++) {
+        const w = areas[i];
+        if (!(w >= 1 && w < Infinity)) fail(`route finder: the cost of area ${i} must be 1 or more, not ${w}`);
+        if (w !== 1) weighted = true;
+      }
+    }
+    // Where no two neighbours differ in area, weights count in the cost but cannot bend a route.
+    this.#weighted = weighted && mesh.mixed;
+    this.#areaCosts = weighted ? areas! : null;
+    for (let l = 0; l < weights.length; l++) {
+      const kind = mesh.links[l].kind, w = links?.get(kind) ?? 1;
+      if (!(w >= 1)) fail(`route finder: the cost of "${kind}" links must be 1 or more, not ${w}`);
+      weights[l] = w;
+    }
+  }
+
+  /** Stamps the connected parts that a walker from `part` can get to, over the links it takes. */
+  #spread(part: number): void {
+    const mesh = this.#mesh, side = mesh.points.endSide, reach = this.#reach, query = this.#query;
+    reach[part] = query;
+    for (let more = true; more;) {
+      more = false;
+      for (let l = 0; l < mesh.links.length; l++) {
+        const to = mesh.component[side[l * 2 + 1]];
+        if (reach[to] === query || reach[mesh.component[side[l * 2]]] !== query || this.#linkWeight[l] === Infinity) continue;
+        reach[to] = query;
+        more = true;
+      }
+    }
   }
 
   /** A* from the start to the goal within a growing bound; false when the goal cannot be seen at all. */
@@ -190,14 +274,33 @@ export class RouteFinder {
         const node = this.#pop();
         if (node === goal) return true;
         this.#done[node] = this.#generation;
-        this.#look(node);
+        const link = this.#linkFrom(node);
+        if (link >= 0) this.#take(node, link);
+        else this.#look(node);
       }
       if (!this.#cut) return false;
     }
   }
 
+  /** The link whose start is this node, or −1. */
+  #linkFrom(node: number): number {
+    const mesh = this.#mesh, i = node - mesh.maxNodes - 1 - mesh.points.borders;
+    return i >= 0 && (i & 1) === 0 ? i >> 1 : -1;
+  }
+
+  /** Offers the far end of a link from its start. */
+  #take(node: number, link: number): void {
+    const mesh = this.#mesh, at = (mesh.points.borders + link * 2 + 1) * 3, apex = this.#apex, v = this.#v;
+    apex[2] = this.#g[node];
+    this.#apexNode = node;
+    this.#from2[0] = mesh.points.positions[at]; this.#from2[1] = mesh.points.positions[at + 2];
+    v[12] = this.#from2[0]; v[13] = this.#from2[1];
+    this.#length[0] = mesh.links[link].cost * this.#linkWeight[link];
+    this.#relax(node + 1);
+  }
+
   /**
-   * Looks from the start (−1) or from a turning node into the mesh. While searching it offers every node and the goal
+   * Looks from the start (−1), from a turning node or from a point into the mesh. While searching it offers every node and the goal
    * it sees; while tracing it follows the one direction of the target and keeps the portals crossed.
    */
   #look(node: number): void {
@@ -206,12 +309,27 @@ export class RouteFinder {
     if (node < 0) {
       apex[0] = this.#from[0]; apex[1] = this.#from[2]; apex[2] = 0;
       for (let i = 0; i < this.#starts && this.#depth < 0; i++) this.#seed(this.#atStart[i], false);
-    } else {
+    } else if (node < mesh.maxNodes) {
       const at = mesh.nodeVertex[node] * 3;
       apex[0] = mesh.positions[at]; apex[1] = mesh.positions[at + 2];
       apex[2] = this.#g[node];
-      if (this.#target >= 0) this.#fan(node, false);
+      // Over floor of one cost a path bends only round a wall. A weighted one may turn any way, towards cheaper floor.
+      if (this.#target >= 0 || this.#weighted) this.#fan(node, false);
       else this.#turn(node);
+    } else {
+      const points = mesh.points, i = node - mesh.maxNodes - 1;
+      apex[0] = points.positions[i * 3]; apex[1] = points.positions[i * 3 + 2];
+      apex[2] = this.#g[node];
+      if (i < points.borders) {
+        const c = points.borderCorner[i];
+        this.#seed(mesh.polygon[c], false);
+        if (this.#depth < 0) this.#seed(mesh.polygon[mesh.twin[c]], false);
+      } else {
+        const end = i - points.borders;
+        for (let h = points.endStart[end]; h < points.endStart[end + 1] && this.#depth < 0; h++) {
+          if (points.endActive[h] !== 0) this.#seed(points.endPolygons[h], false);
+        }
+      }
     }
     this.#walk();
   }
@@ -219,9 +337,9 @@ export class RouteFinder {
   /** The directions that stay taut after turning at `node`: between straight on and the wall the path bends around. */
   #turn(node: number): void {
     const mesh = this.#mesh, pos = mesh.positions, v = this.#v, apex = this.#apex;
-    const parent = this.#parent[node], p = parent < 0 ? -1 : mesh.nodeVertex[parent] * 3;
-    const a = mesh.nodeFrom[node] * 3, b = mesh.nodeTo[node] * 3;
-    const bx = (p < 0 ? this.#from[0] : pos[p]) - apex[0], bz = (p < 0 ? this.#from[2] : pos[p + 2]) - apex[1];
+    const parent = this.#parent[node], a = mesh.nodeFrom[node] * 3, b = mesh.nodeTo[node] * 3;
+    this.#place2(parent);
+    const bx = this.#from2[0] - apex[0], bz = this.#from2[1] - apex[1];
     const ax = pos[a] - apex[0], az = pos[a + 2] - apex[1], cx = pos[b] - apex[0], cz = pos[b + 2] - apex[1];
     // A wall that juts into open floor has the same edge on both sides of its sector.
     const slit = Math.abs(ax * cz - az * cx) <= EPS * (ax * ax + az * az + cx * cx + cz * cz) && ax * cx + az * cz > 0;
@@ -244,8 +362,18 @@ export class RouteFinder {
     const mesh = this.#mesh;
     for (let c = mesh.nodeCorner[node]; this.#depth < 0; c = mesh.twin[mesh.previous[c]]) {
       this.#seed(mesh.polygon[c], wedged);
-      if (!mesh.open(mesh.previous[c])) break;
+      // At a wall, or all the way round.
+      if (!mesh.open(mesh.previous[c]) || mesh.twin[mesh.previous[c]] === mesh.nodeCorner[node]) break;
     }
+  }
+
+  /** #from2 = x, z of a node, or of the start for −1. */
+  #place2(node: number): void {
+    const mesh = this.#mesh, out = this.#from2;
+    if (node < 0) { out[0] = this.#from[0]; out[1] = this.#from[2]; return; }
+    const positions = node < mesh.maxNodes ? mesh.positions : mesh.points.positions;
+    const at = (node < mesh.maxNodes ? mesh.nodeVertex[node] : node - mesh.maxNodes - 1) * 3;
+    out[0] = positions[at]; out[1] = positions[at + 2];
   }
 
   /** A polygon that holds the apex: all of it is seen, within the wedge when there is one. */
@@ -341,6 +469,7 @@ export class RouteFinder {
       this.#toEdge(a, b);
       const least = this.#length[0];
       if (least > this.#bound[0]) { this.#cut = true; return; }
+      // Both distances are under what the way costs: no weight or link is cheaper than the line.
       if (this.#seen[mesh.maxNodes] === this.#generation && least >= this.#g[mesh.maxNodes]) return;
     }
     const t = this.#top++ * 4, stack = this.#stack;
@@ -361,43 +490,104 @@ export class RouteFinder {
   #aim(): void {
     const mesh = this.#mesh, v = this.#v;
     if (this.#target === mesh.maxNodes) { v[12] = this.#goal[0] - this.#apex[0]; v[13] = this.#goal[2] - this.#apex[1]; }
-    else this.#side(mesh.nodeVertex[this.#target], 12);
+    else {
+      this.#place2(this.#target);
+      v[12] = this.#from2[0] - this.#apex[0]; v[13] = this.#from2[1] - this.#apex[1];
+    }
   }
 
   /**
    * What polygon p shows in the cone: its turning nodes (but for those on the edge `back`, shown by the polygon
-   * before) and the goal. A polygon that holds the apex shows everything, or what is in the wedge.
+   * before), its points and the goal. A polygon that holds the apex shows everything, or what is in the wedge.
+   * `depth` portals of the trail lead from the apex to it.
    */
   #see(p: number, back: number, narrowed: boolean, depth: number): void {
     const mesh = this.#mesh, pos = mesh.positions, v = this.#v, apex = this.#apex, goal = mesh.maxNodes;
-    const r = back < 0 ? 4 : 0, l = r + 2, target = this.#target;
+    const r = back < 0 ? 4 : 0, l = r + 2, target = this.#target, weighted = this.#weighted;
     this.route.searched++;
     for (let k = mesh.polygonStart[p]; k < mesh.polygonStart[p + 1]; k++) {
       const node = mesh.cornerNode[k];
       if (node < 0 || node === this.#apexNode || (back >= 0 && (k === back || k === mesh.next[back]))) continue;
+      if (!weighted && (mesh.nodeKind[node] & TAUT) === 0) continue;
       if (target >= 0 && node !== target) continue;
       const at = mesh.nodeVertex[node] * 3;
       v[12] = pos[at] - apex[0]; v[13] = pos[at + 2] - apex[1];
       if (narrowed && !this.#within(r, l, 12)) continue;
       if (target >= 0) { this.#depth = depth; this.#found = p; }
-      else this.#offer(node);
+      else this.#offer(node, p, depth);
     }
+    if (mesh.points.count > 0) this.#seePoints(p, narrowed ? r : -1, depth);
     if (this.#depth >= 0 || this.#atGoal[p] !== this.#query || (target >= 0 && target !== goal)) return;
     v[12] = this.#goal[0] - apex[0]; v[13] = this.#goal[2] - apex[1];
     if (narrowed && !this.#within(r, l, 12)) return;
     if (target >= 0) { this.#depth = depth; this.#found = p; }
-    else this.#offer(goal);
+    else this.#offer(goal, p, depth);
+  }
+
+  /** The points of polygon p: those along its area borders when weights can bend a route, and the link starts. */
+  #seePoints(p: number, r: number, depth: number): void {
+    const mesh = this.#mesh, points = mesh.points, first = mesh.maxNodes + 1;
+    if (this.#weighted) {
+      for (let k = mesh.polygonStart[p]; k < mesh.polygonStart[p + 1]; k++) {
+        const e = mesh.portal[k];
+        if (e < 0 || mesh.closed[e] !== 0) continue;
+        for (let i = points.portalStart[e]; i < points.portalStart[e + 1]; i++) this.#seePoint(first + i, i, p, r, depth);
+      }
+    }
+    for (let h = points.firstStart[p]; h >= 0; h = points.nextStart[h]) {
+      const end = points.entryEnd[h];
+      if (this.#linkWeight[end >> 1] !== Infinity) this.#seePoint(first + points.borders + end, points.borders + end, p, r, depth);
+    }
+  }
+
+  #seePoint(node: number, point: number, p: number, r: number, depth: number): void {
+    const at = point * 3, positions = this.#mesh.points.positions, v = this.#v;
+    if (node === this.#apexNode || (this.#target >= 0 && node !== this.#target)) return;
+    v[12] = positions[at] - this.#apex[0]; v[13] = positions[at + 2] - this.#apex[1];
+    if (r >= 0 && !this.#within(r, r + 2, 12)) return;
+    if (this.#target >= 0) { this.#depth = depth; this.#found = p; }
+    else this.#offer(node, p, depth);
   }
 
   /**
-   * A node or the goal is seen from the apex, v[12], v[13] away: keep the path if it is the shortest to it so far.
-   * The direction is passed in the array, since a fraction passed to a call can be boxed.
+   * A node or the goal is seen from the apex, v[12], v[13] away in polygon p: offers the straight way to it, weighed
+   * by the floor it crosses. The direction is passed in the array, since a fraction passed to a call can be boxed.
    */
-  #offer(node: number): void {
-    const generation = this.#generation, apex = this.#apex, goal = this.#goal;
+  #offer(node: number, p: number, depth: number): void {
+    const apex = this.#apex, v = this.#v;
+    if (this.#done[node] === this.#generation) return;
+    const dx = v[12], dz = v[13];
+    let length = Math.sqrt(dx * dx + dz * dz);
+    const costs = this.#areaCosts;
+    if (costs !== null) {
+      // The line leaves each polygon of the trail where it crosses the portal into the next one.
+      const mesh = this.#mesh, pos = mesh.positions, areas = mesh.areas, trail = this.#trail;
+      let t = 0, sum = 0;
+      for (let i = 0; i < depth; i++) {
+        const c = trail[i], a = mesh.vertex[c] * 3, b = mesh.vertex[mesh.next[c]] * 3;
+        const ex = pos[b] - pos[a], ez = pos[b + 2] - pos[a + 2], across = dx * ez - dz * ex;
+        let at = across === 0 ? t : ((pos[a] - apex[0]) * ez - (pos[a + 2] - apex[1]) * ex) / across;
+        at = at < t ? t : at > 1 ? 1 : at;
+        const area = areas[mesh.polygon[c]];
+        sum += (at - t) * (area < costs.length ? costs[area] : 1);
+        t = at;
+      }
+      const area = areas[p];
+      sum += (1 - t) * (area < costs.length ? costs[area] : 1);
+      length *= sum;
+    }
+    this.#from2[0] = apex[0] + dx; this.#from2[1] = apex[1] + dz;
+    v[12] = this.#from2[0]; v[13] = this.#from2[1];
+    this.#length[0] = length;
+    this.#relax(node);
+  }
+
+  /** Keeps the way to a node at v[12], v[13] that costs #length[0] from the apex node, if it is the cheapest so far. */
+  #relax(node: number): void {
+    const generation = this.#generation, goal = this.#goal;
     if (this.#done[node] === generation) return;
-    const dx = this.#v[12], dz = this.#v[13], g = apex[2] + Math.sqrt(dx * dx + dz * dz);
-    const hx = goal[0] - apex[0] - dx, hz = goal[2] - apex[1] - dz, f = g + Math.sqrt(hx * hx + hz * hz);
+    const g = this.#apex[2] + this.#length[0];
+    const hx = goal[0] - this.#v[12], hz = goal[2] - this.#v[13], f = g + Math.sqrt(hx * hx + hz * hz);
     // The rounding of two sums must not push a straight line over the bound.
     if (f > this.#bound[0] * (1 + EPS)) { this.#cut = true; return; }
     const known = this.#seen[node] === generation;
@@ -438,24 +628,34 @@ export class RouteFinder {
 
   /** Walks the found path again, leg by leg, for the portals it crosses and the floor's height at changes of slope. */
   #rebuild(): void {
-    const mesh = this.#mesh, pos = mesh.positions, chain = this.#chain, goal = mesh.maxNodes;
+    const mesh = this.#mesh, pos = mesh.positions, chain = this.#chain, goal = mesh.maxNodes, points = mesh.points;
     let n = 0;
     for (let node = goal; node >= 0; node = this.#parent[node]) chain[n++] = node;
     let at = -1, arrived = -1;
     for (let i = n - 1; i >= 0; i--) {
-      const node = chain[i];
+      const node = chain[i], link = at < 0 ? -1 : this.#linkFrom(at);
+      if (link >= 0) {
+        // Not walked: the route names the link at its start and goes to its end, even straight up.
+        const end = points.borders + link * 2 + 1;
+        for (let j = 0; j < 3; j++) this.#point[j] = points.positions[end * 3 + j];
+        this.route.links[this.route.count - 1] = link;
+        this.#waypoint(this.#point, true);
+        at = node;
+        arrived = points.endSide[link * 2 + 1];
+        continue;
+      }
       this.#target = node;
       this.#depth = -1;
       this.#look(at);
       const depth = this.#depth;
       if (node === goal) this.#point.set(this.#goal);
       else {
-        const v = mesh.nodeVertex[node] * 3;
-        this.#point[0] = pos[v]; this.#point[1] = pos[v + 1]; this.#point[2] = pos[v + 2];
+        const from = node < goal ? pos : points.positions, v = (node < goal ? mesh.nodeVertex[node] : node - goal - 1) * 3;
+        this.#point[0] = from[v]; this.#point[1] = from[v + 1]; this.#point[2] = from[v + 2];
       }
       const px = this.#apex[0], pz = this.#apex[1], dx = this.#point[0] - px, dz = this.#point[2] - pz;
       // The turn itself goes round a vertex, from the polygon the last leg came in by to the one this leg leaves by.
-      if (at >= 0 && depth >= 0) this.#around(at, arrived, depth > 0 ? mesh.polygon[this.#trail[0]] : this.#found);
+      if (at >= 0 && depth >= 0) this.#turned(at, arrived, depth > 0 ? mesh.polygon[this.#trail[0]] : this.#found);
       for (let k = 0; k < depth; k++) {
         const c = this.#trail[k], e = mesh.portal[c];
         this.#cross(e);
@@ -465,9 +665,9 @@ export class RouteFinder {
         let t = sa === sb ? 0 : sa / (sa - sb);
         t = t < 0 ? 0 : t > 1 ? 1 : t;
         for (let j = 0; j < 3; j++) this.#closest[j] = pos[a + j] + (pos[b + j] - pos[a + j]) * t;
-        this.#waypoint(this.#closest);
+        this.#waypoint(this.#closest, false);
       }
-      this.#waypoint(this.#point);
+      this.#waypoint(this.#point, false);
       at = node;
       arrived = this.#found;
     }
@@ -509,7 +709,7 @@ export class RouteFinder {
     for (let k = from; k < end; k++) { x += pos[mesh.vertex[k] * 3]; z += pos[mesh.vertex[k] * 3 + 2]; }
     const dx = x / (end - from) - to[0], dz = z / (end - from) - to[2], t = Math.min(0.5, PULL / Math.sqrt(dx * dx + dz * dz));
     point[0] = to[0] + dx * t; point[1] = to[1]; point[2] = to[2] + dz * t;
-    this.#closestOn(p);
+    mesh.closestOn(p, this.#point, this.#closest);
     const last = route.count * 3 - 3, before = last - 3;
     let ex = out[last] - out[before], ey = out[last + 1] - out[before + 1], ez = out[last + 2] - out[before + 2];
     route.length -= Math.sqrt(ex * ex + ey * ey + ez * ez);
@@ -518,6 +718,14 @@ export class RouteFinder {
     route.length += Math.sqrt(ex * ex + ey * ey + ez * ez);
     this.#measure(this.#asked, to);
     route.goalMoved = this.#length[0];
+  }
+
+  /** The portals crossed in turning at a node, from polygon `a` to polygon `b`. */
+  #turned(node: number, a: number, b: number): void {
+    const mesh = this.#mesh, i = node - mesh.maxNodes - 1;
+    if (i < 0) { this.#around(node, a, b); return; }
+    // A border point lies on one edge. A link's end is left from the side it was reached on.
+    if (i < mesh.points.borders && a !== b) this.#cross(mesh.portal[mesh.points.borderCorner[i]]);
   }
 
   /** The portals between two polygons of a node's sector, in the order a path from `a` to `b` crosses them. */
@@ -531,7 +739,7 @@ export class RouteFinder {
         between = true;
         backwards = p === b;
       }
-      if (!mesh.open(mesh.previous[c])) break;
+      if (!mesh.open(mesh.previous[c]) || mesh.twin[mesh.previous[c]] === mesh.nodeCorner[node]) break;
       if (between) this.#cross(mesh.portal[mesh.previous[c]]);
     }
     // The sector is read one way round, whichever way the path turns.
@@ -545,15 +753,23 @@ export class RouteFinder {
 
   #cross(portal: number): void {
     const route = this.route;
-    if (route.portalCount < route.portals.length) route.portals[route.portalCount++] = portal;
+    if (route.portalCount === route.portals.length) route.portals = grown(route.portals, new Int32Array(2 * route.portals.length + 8));
+    route.portals[route.portalCount++] = portal;
   }
 
-  #waypoint(p: Float64Array): void {
-    const route = this.route, out = route.waypoints, last = route.count * 3 - 3;
+  #waypoint(p: Float64Array, always: boolean): void {
+    const route = this.route, last = route.count * 3 - 3;
+    // Only weights and links can make a route longer than the arrays: it may then cross the same floor twice.
+    if (last + 6 > route.waypoints.length) {
+      route.waypoints = grown(route.waypoints, new Float64Array(2 * route.waypoints.length));
+      route.links = grown(route.links, new Int32Array(2 * route.links.length));
+    }
+    const out = route.waypoints;
     const dx = p[0] - out[last], dy = p[1] - out[last + 1], dz = p[2] - out[last + 2];
     const step = Math.sqrt(dx * dx + dy * dy + dz * dz);
-    if (step <= 1e-9 || last + 6 > out.length) return;
+    if (!always && step <= 1e-9) return;
     out[last + 3] = p[0]; out[last + 4] = p[1]; out[last + 5] = p[2];
+    route.links[route.count] = -1;
     route.count++;
     route.length += step;
   }
@@ -565,7 +781,7 @@ export class RouteFinder {
   }
 
   /**
-   * The polygon nearest to #point (of one connected part, or of any for −1), and in #closest the point to use. The
+   * The polygon nearest to #point (of any for −1, of those this query reaches for −2), and in #closest the point to use. The
    * grid is read in rings around the point's cell until no further cell can hold anything nearer.
    */
   #nearest(part: number): number {
@@ -584,8 +800,8 @@ export class RouteFinder {
           const cell = j * columns + i;
           for (let k = mesh.cellStart[cell]; k < mesh.cellStart[cell + 1]; k++) {
             const p = mesh.cellPolygons[k];
-            if (p === polygon || (part >= 0 && mesh.component[p] !== part)) continue;
-            this.#closestOn(p);
+            if (p === polygon || (part === -2 && this.#reach[mesh.component[p]] !== this.#query)) continue;
+            mesh.closestOn(p, this.#point, this.#closest);
             // On the mesh counts as on it: rounding must not decide which side of a shared edge a point is on.
             const d = closest[3] <= mesh.same * mesh.same ? 0 : closest[3];
             if (d < best || (d === best && p < polygon)) { best = d; polygon = p; }
@@ -593,7 +809,7 @@ export class RouteFinder {
         }
       }
     }
-    this.#closestOn(polygon);
+    mesh.closestOn(polygon, point, closest);
     return polygon;
   }
 
@@ -633,7 +849,7 @@ export class RouteFinder {
         for (let k = mesh.cellStart[cell]; k < mesh.cellStart[cell + 1]; k++) {
           const p = mesh.cellPolygons[k];
           if (held[p] === this.#stamp || (part >= 0 && mesh.component[p] !== part)) continue;
-          this.#closestOn(p);
+          mesh.closestOn(p, this.#point, this.#closest);
           if (!(this.#closest[3] <= (on ? mesh.same * mesh.same : ON * ON))) continue;
           held[p] = this.#stamp;
           this.#holders[count++] = p;
@@ -641,43 +857,5 @@ export class RouteFinder {
       }
     }
     return count;
-  }
-
-  /** #closest = the point of polygon p closest to #point in XZ, with the polygon's height there, and the squared distance. */
-  #closestOn(p: number): void {
-    const mesh = this.#mesh, pos = mesh.positions, verts = mesh.vertex, q = this.#point, out = this.#closest;
-    const from = mesh.polygonStart[p], to = mesh.polygonStart[p + 1];
-    const x = q[0], z = q[2];
-    let inside = true;
-    out[3] = Infinity;
-    for (let k = from; k < to; k++) {
-      const a = verts[k] * 3, b = verts[mesh.next[k]] * 3;
-      const ex = pos[b] - pos[a], ez = pos[b + 2] - pos[a + 2], wx = x - pos[a], wz = z - pos[a + 2];
-      if (ex * wz - ez * wx < 0) inside = false;
-      let t = (wx * ex + wz * ez) / (ex * ex + ez * ez);
-      t = t < 0 ? 0 : t > 1 ? 1 : t;
-      const dx = wx - ex * t, dz = wz - ez * t;
-      if (dx * dx + dz * dz < out[3]) {
-        out[0] = pos[a] + ex * t; out[1] = pos[a + 1] + (pos[b + 1] - pos[a + 1]) * t; out[2] = pos[a + 2] + ez * t;
-        out[3] = dx * dx + dz * dz;
-      }
-    }
-    if (inside) {
-      out[0] = x; out[2] = z; out[3] = 0;
-      // Height from the fan triangle that holds the point.
-      const a = verts[from] * 3;
-      for (let k = from + 1; k + 1 < to; k++) {
-        const b = verts[k] * 3, c = verts[k + 1] * 3;
-        const ux = pos[b] - pos[a], uz = pos[b + 2] - pos[a + 2], vx = pos[c] - pos[a], vz = pos[c + 2] - pos[a + 2];
-        const wx = x - pos[a], wz = z - pos[a + 2], area = ux * vz - uz * vx;
-        const s = (wx * vz - wz * vx) / area, t = (ux * wz - uz * wx) / area;
-        if (area > 0 && s >= -1e-9 && t >= -1e-9 && s + t <= 1 + 1e-9) {
-          out[1] = pos[a + 1] + s * (pos[b + 1] - pos[a + 1]) + t * (pos[c + 1] - pos[a + 1]);
-          break;
-        }
-      }
-    }
-    const dy = out[1] - q[1];
-    out[3] += dy * dy;
   }
 }
