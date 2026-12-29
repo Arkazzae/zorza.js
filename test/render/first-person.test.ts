@@ -632,3 +632,63 @@ test("cluster cuts beside the layer: the world's draws are those without it", as
     }
   }
 });
+
+test("the layer's velocity draws whole meshes beside cluster cuts", async () => {
+  await withEngine(async (engine, fake) => {
+    engine.post.taa = true;
+    const counts: number[] = [];
+    let label = '';
+    const device = fake.device() as unknown as GPUDevice, create = device.createCommandEncoder.bind(device);
+    device.createCommandEncoder = (...args) => {
+      const encoder = create(...args), render = encoder.beginRenderPass.bind(encoder);
+      encoder.beginRenderPass = (d) => {
+        label = d.label!;
+        const pass = render(d), indexed = pass.drawIndexed.bind(pass), own = label;
+        pass.drawIndexed = (...a) => { if (own === 'first person velocity') counts.push(a[0]); indexed(...a); };
+        return pass;
+      };
+      return encoder;
+    };
+    const scene = await engine.createScene({
+      meshes: [clustered('rock', 6), buildMesh({ name: 'gun', positions: [-1, -1, 0, 1, -1, 0, 0, 1, 0], indices: [0, 1, 2] })],
+      materials: [{}],
+    });
+    const camera = engine.createCamera({ position: [0, 4, 9], target: [0, 0, 0] });
+    scene.add('rock');
+    const gun = scene.add('gun', { position: [0.2, 3.6, 8], visibility: 2 });
+    await createFirstPersonLayer(scene, options);
+    for (let i = 0; i < 4; i++) {
+      gun.position.set(0.2 + i / 100, 3.6, 8);
+      counts.length = 0;
+      draw(engine, scene, camera);
+    }
+    assert.deepEqual(counts, [3]);
+  });
+});
+
+test('WebGL 2: the layer is drawn behind cluster cuts that fill the draw list', async () => {
+  const gl = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+  const engine = await createEngine(new FakeCanvas(gl.gl, 64, 48).canvas, { backend: 'webgl2', fixedDt: 1 / 60 });
+  try {
+    const scene = await engine.createScene({
+      meshes: [clustered('rock', 11), buildMesh({ name: 'gun', positions: [-1, -1, 0, 1, -1, 0, 0, 1, 0], indices: [0, 1, 2, 0, 1, 2, 0, 1, 2] })],
+      materials: [{ doubleSided: true }],
+    }, { maxInstances: 128 });
+    const camera = engine.createCamera({ position: [0, 4, 9], target: [0, 0, 0] });
+    // 93 cuts of 11 ranges and the one draw of both guns are the list's 1024 draws. Apart, the guns are two.
+    for (let i = 0; i < 93; i++) scene.add('rock');
+    scene.add('gun');
+    scene.add('gun', { position: [0.2, 3.6, 8], visibility: 2 });
+    await createFirstPersonLayer(scene, options);
+    let guns = 0, draws = 0;
+    const native = gl.gl as unknown as { drawElementsInstanced(...a: number[]): void };
+    const call = native.drawElementsInstanced.bind(native);
+    native.drawElementsInstanced = (...a) => { draws++; if (a[1] === 9) guns++; call(...a); };
+    for (let i = 0; i < 2; i++) {
+      guns = draws = 0;
+      draw(engine, scene, camera);
+    }
+    assert.deepEqual([draws, guns], [1025, 2]);
+    assert.deepEqual(gl.misuse, []);
+  } finally { engine.destroy(); }
+});

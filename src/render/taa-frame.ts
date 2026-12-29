@@ -544,7 +544,8 @@ export function drawMovers(
     }
     const is = g.indexSlot[geo];
     if (is !== indexSlot) { p.setIndexBuffer((is < 2 ? r.indexBuffers[is] : r.indexPages![is])!, (is & 1) === 0 ? 'uint16' : 'uint32'); indexSlot = is; }
-    const ranges = statics ? undefined : scene.dynamic.list.ranges;
+    // The world's cluster cuts give its own list ranges. Another list (the first-person layer's) draws whole geometry.
+    const ranges = d === scene.dynamic.list.data ? scene.dynamic.list.ranges : undefined;
     p.drawIndexed(ranges?.[i * 2 + 1] ?? g.indexCount[geo], d[o + D_INSTANCE_COUNT], ranges?.[i * 2] ?? g.firstIndex[geo], g.baseVertex[geo], d[o + D_FIRST_INSTANCE]);
   }
 }
