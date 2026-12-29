@@ -567,6 +567,8 @@ export interface RenderScene {
   outline?: import('./outline-pass.ts').OutlineHook | null;
   readonly lightmapLayers: number;
   readonly meshCount: number;
+  /** The build's material descriptions by content index, for what reads their hints (upscale-reactive.ts). */
+  readonly hints?: readonly ResolvedMaterial[];
   readonly staticInstanceCount: number;
   readonly buildMs: number;
   /**
@@ -1047,6 +1049,7 @@ async function buildRenderScene(
     layers, exposure: 1, envIntensity: 1, environment, clearColor: Float64Array.from(DEFAULT_CLEAR_COLOR), fog, ambient, ambientCube, irradianceGrid, effects: null, lines, screen, chain, viewTargets, viewStaticBits,
     lightmapLayers: content.lightmaps ? content.lightmaps.layersPerAtlas : 0,
     meshCount: content.meshes.length,
+    hints: content.materials,
     staticInstanceCount: content.statics.length,
     buildMs: performance.now() - t0,
     edits,

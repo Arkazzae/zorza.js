@@ -34,6 +34,7 @@ import { DEPTH_FORMAT, ensureForwardVariants, pipelinesFor, type ForwardPipeline
 import { FRAME_TYPICAL, frameSetName, frameSpecializedWgsl } from './forward-frame.ts';
 import { F_JITTER } from './material-layout.ts';
 import { PipelineTable } from './pipeline-table.ts';
+import { createReactive } from './upscale-reactive.ts';
 import { CANVAS } from '../scene-contract/views.ts';
 import type { PostChain } from './post-chain.ts';
 import { PostStruct, POST_FLOATS, FLAG_DOF, type PostSettings } from './post-settings.ts';
@@ -67,6 +68,8 @@ export interface UpscalerState extends UpscalerStatus {
   status(record: object): UpscalerStatus;
   /** For the engine's own comparison page: resolve with the old history instead. */
   control?: boolean;
+  /** For the same page: reactive surfaces are left unmarked. */
+  unmarked?: boolean;
   remove(): void;
 }
 
@@ -221,6 +224,7 @@ async function createInstance(shared: Shared, target: Target): Promise<{ front: 
   const up = await createTaaFrame(shared.velocity, mem, post.settings.taaBlend, r.colorFormat);
   up.settings = post.settings;
   await createTaaMovers(up, mem, r.forward);
+  const reactive = createReactive(up, mem, shared.velocity, VELOCITY_FORMAT);
   const params = createBuffer(device, mem, 'upscale params', UPSCALE_PARAMS.size, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST);
   const outputPost = createBuffer(device, mem, 'upscale post', PostStruct.size, GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST);
   const data = new Float32Array(UPSCALE_PARAMS.size >> 2), postData = new Float32Array(POST_FLOATS);
@@ -510,6 +514,8 @@ async function createInstance(shared: Shared, target: Target): Promise<{ front: 
     v.draw(3);
     v.end();
     encodeTaaMovers(up, encoder, depth, rw, rh);
+    // The control (bench) resolves with the old history, which reads no mark.
+    if (!control && handle.unmarked !== true) reactive.encode(encoder, depth, rw, rh);
     // A background picture stays where it is on screen (background-common.ts lock).
     up.scene?.dynamic.sky?.lock(up.reproject);
     if (control) {
@@ -605,7 +611,7 @@ async function createInstance(shared: Shared, target: Target): Promise<{ front: 
     },
     cut: () => { stock?.cut(); up.cut(); },
     forScene: async (s: RenderScene) => {
-      await Promise.all([stock?.forScene(s), up.forScene(s)]);
+      await Promise.all([stock?.forScene(s), up.forScene(s), reactive.forScene(s)]);
       await bias(s);
     },
   };

@@ -43,6 +43,14 @@ engine.post.renderScale = 2 / 3;
 
 In those cases the frame is the one you get without the upscaler: temporal antialiasing where `post.taa` is on, else the spatial upscale.
 
+## Reactive surfaces
+
+Motion does not say that a picture changed on a surface that stands still. On such a surface the upscaler compares the brightness of the new samples with its history, and keeps less history where they differ.
+
+A material that shows a view target has this without being told. Set `reactive: true` on a material whose brightness changes where it stands, such as a flickering emissive. A pattern that only moves, such as a scrolling tile, has the same brightness and gains nothing. The mark is a second draw of those surfaces, and takes no memory of its own beyond a kilobyte.
+
+Surfaces that write no depth are not covered: blended, additive and glass materials, and particles. Nor are a vertex hook's surfaces and material shaders. Without an upscaler `reactive` does nothing.
+
 ## Camera views
 
 `Engine.frameViews` upscales every canvas view that has no `temporalScale` of its own, at `PostSettings.renderScale` of the view's rectangle, each with a history of its own. `list.cut(i)`, `list.setMask(i, mask)` and a resize of one view leave the other views' histories as they are. Set `upscale: false` on a view that needs its exact pixels, such as a map or a HUD.

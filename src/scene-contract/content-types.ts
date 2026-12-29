@@ -544,6 +544,13 @@ export interface MaterialDesc {
   readonly volumeFade?: boolean;
   /** Used when alphaMode is 'mask' (default 0.5). */
   readonly alphaCutoff?: number;
+  /**
+   * The surface's brightness changes where it stands, as with a flickering emissive: zorzajs/upscale keeps less history
+   * where it changed. A pattern that only moves, such as a scrolling tile, has the same brightness and gains nothing.
+   * Without an upscaler it does nothing. A material that shows a view target has it without being told. Surfaces that
+   * write no depth (blend, additive, glass) are not covered.
+   */
+  readonly reactive?: boolean;
   /** Default false. */
   readonly doubleSided?: boolean;
   /**

@@ -14,7 +14,7 @@
 // an upscaler removed leaves the picture and target bytes of an engine that never had one.
 //
 //   node tools/build.ts && node tools/shot.ts --page examples/upscale-check/index.html --frames 3 [--url-params backend=webgl2]
-// ?only=quality, extras, drawn, fallbacks, views or portal runs one part (each takes about a minute on a discrete GPU).
+// ?only=quality, extras, drawn, fallbacks, views, portal or reactive runs one part (each takes about a minute on a discrete GPU).
 // ?bench=1 instead reports the median GPU frame time of each at 1920 × 1080 (preliminary, one machine); &lights=48 or
 // more makes it bound by shading. ?bench=cost pairs native TAA with the upscaler at 2/3, five times in alternating
 // order, each pair with a second native TAA run whose difference from the first is the noise of the measurement.
@@ -94,6 +94,15 @@ async function portalContent(): Promise<SceneContent> {
   } as unknown as SceneContent;
 }
 
+/** content() with a panel in front of the rails that flickers ('glow') or scrolls ('scroll'), with or without the hint. */
+async function panelContent(kind: 'glow' | 'scroll', reactive: boolean): Promise<SceneContent> {
+  const c = await portalContent();
+  const material = kind === 'glow'
+    ? { name: 'panel', color: [0.02, 0.02, 0.02], emissive: [0.9, 0.5, 0.1], emissiveTexture: 1, reactive }
+    : { name: 'panel', unlit: true, colorTexture: 1, animatedUv: ['color'], reactive };
+  return { ...c, materials: c.materials!.map((m) => (m.name === 'monitor' ? material : m)), textures: c.textures!.slice(0, 2) } as unknown as SceneContent;
+}
+
 interface Run {
   readonly engine: Engine;
   readonly canvas: HTMLCanvasElement;
@@ -109,7 +118,7 @@ interface Run {
 
 let clock = 0;
 
-interface Options { options?: SceneOptions; tier?: 'low' | 'medium' | 'high'; msaa?: 4; width?: number; height?: number; upscaler?: boolean; scale?: number; set?: Record<string, unknown>; open?: boolean; glass?: boolean; portal?: boolean }
+interface Options { options?: SceneOptions; tier?: 'low' | 'medium' | 'high'; msaa?: 4; width?: number; height?: number; upscaler?: boolean; scale?: number; set?: Record<string, unknown>; open?: boolean; glass?: boolean; portal?: boolean; panel?: ['glow' | 'scroll', boolean] }
 
 async function run(o: Options = {}): Promise<Run> {
   const canvas = document.createElement('canvas');
@@ -118,7 +127,7 @@ async function run(o: Options = {}): Promise<Run> {
   const reports: string[] = [];
   const engine = await createEngine(canvas, { backend: BACKEND, tier: o.tier ?? 'medium', msaa: o.msaa === 4 ? undefined : 1, fixedDt: 1 / 60, onError: (m) => reports.push(m) });
   Object.assign(engine.post, { dither: 0, grain: 0, bloom: 0, vignette: 0, sharpen: 0, renderScale: o.scale ?? 1 }, o.set);
-  const scene = await engine.createScene(o.portal ? await portalContent() : await content(o.open, o.glass), o.options);
+  const scene = await engine.createScene(o.panel ? await panelContent(...o.panel) : o.portal ? await portalContent() : await content(o.open, o.glass), o.options);
   const upscaler = o.upscaler ? await createUpscaler(scene) : null;
   const camera = engine.createCamera();
   lookAt(camera, 0, 1.5, 3.6, 0, 0.7, -1);
@@ -566,6 +575,8 @@ async function portal(): Promise<void> {
   const modes = [
     { name: 'canvas view, upscaler 50%', frame: false, o: { upscaler: true, scale: 0.5 } },
     { name: 'canvas view, upscaler 100%', frame: false, o: { upscaler: true, scale: 1 } },
+    { name: 'canvas view, upscaler 67%', frame: false, o: { upscaler: true, scale: 2 / 3 } },
+    { name: 'canvas view, upscaler 75%', frame: false, o: { upscaler: true, scale: 0.75 } },
     { name: 'canvas view, TAA', frame: false, o: {} },
     { name: 'frame, upscaler 50%', frame: true, o: { upscaler: true, scale: 0.5 } },
     { name: 'frame, upscaler 100%', frame: true, o: { upscaler: true, scale: 1 } },
@@ -631,8 +642,129 @@ async function portal(): Promise<void> {
     }
     check(`portal cut, ${mode.name}: the rest keeps its history`, row.box > 2000 && [1, 2, 4, 8].every((k) => row[`outside ${k}`] === 0) && clean(cut),
       { ...row, ...problems(cut) });
+    // The TAA rows come last of their kind: each upscaler's leftover is then not above TAA's.
+    if (mode.o.upscaler !== true) {
+      for (const [name, other] of Object.entries(table)) {
+        if (name.startsWith(mode.frame ? 'frame, upscaler' : 'canvas view, upscaler')) {
+          check(`portal cut, ${name}: no more of the old picture than TAA leaves`, [1, 2, 4, 8].every((k) => other[`left ${k}`] <= row[`left ${k}`]), { ...other });
+        }
+      }
+    }
     for (const r of all) r.close();
   }
+}
+
+/** Mean absolute difference of the colour channels over the pixels of `mask`. */
+function errorIn(a: Uint8ClampedArray, b: Uint8ClampedArray, mask: Uint8Array): number {
+  let sum = 0, n = 0;
+  for (let p = 0; p < mask.length; p++) {
+    if (!mask[p]) continue;
+    for (let c = 0; c < 3; c++) sum += Math.abs(a[p * 4 + c] - b[p * 4 + c]);
+    n += 3;
+  }
+  return sum / n;
+}
+
+/**
+ * Surfaces whose picture changes where they stand, with the mark and without it, and the engine's TAA: a portal at rest
+ * and one whose view slides, a panel whose light flickers and one whose texture scrolls. `error` is against a picture
+ * of 4 × 4 the pixels and 4 samples, `change` from one frame to the next, `left` the share of the old light.
+ */
+async function reactive(): Promise<void> {
+  const table: Record<string, Row> = {};
+  harness.stats.reactive = table;
+  const FRAMES = 40;
+  interface Drawn { read(): Uint8ClampedArray; draw(i: number): Promise<void>; close(): void; readonly engine: Engine; readonly reports: string[] }
+  const open = async (o: Options, portal: boolean, state: (r: Run, eye: Camera, i: number) => void): Promise<Drawn> => {
+    const r = await run(o);
+    const eye = r.engine.createCamera();
+    lookAt(eye, 0, 1.5, 3.6, 0, 0.7, -1);
+    const list = portal ? await r.engine.prepareViews(r.scene, [{ camera: eye, destination: 0, mask: 1 }]) : null;
+    return {
+      ...r,
+      async draw(i) {
+        state(r, eye, i);
+        await new Promise(requestAnimationFrame);
+        if (list !== null) r.engine.frameViews(r.scene, list, clock += 1000 / 60);
+        r.engine.frame(r.scene, r.camera, clock += 1000 / 60);
+      },
+    };
+  };
+  const marked = (r: Drawn, on: boolean): void => { (r as unknown as Run).upscaler && (((r as unknown as Run).upscaler as unknown as { unmarked?: boolean }).unmarked = !on); };
+  const BIG = { msaa: 4 as const, width: W * 4, height: H * 4 };
+  /** The pictures of the last two frames of a run; the reference's downsampled. */
+  const last = async (r: Drawn, big: boolean): Promise<[Uint8ClampedArray, Uint8ClampedArray]> => {
+    const out: Uint8ClampedArray[] = [];
+    const frames = big ? 2 : FRAMES;
+    for (let i = FRAMES - frames; i < FRAMES; i++) {
+      await r.draw(i);
+      if (i >= FRAMES - 2) out.push(big ? boxDownsample(r.read(), W, H, 4) : r.read());
+    }
+    r.close();
+    return [out[0], out[1]];
+  };
+  const slideEye = (speed: number) => (_: Run, eye: Camera, i: number): void => lookAt(eye, i * speed, 1.5, 3.6, i * speed, 0.7, -1);
+  const scroll = (r: Run, _: Camera, i: number): void => r.scene.materials[5].setTextureTransform('color', i * 0.004, 0, 0, 1, 1);
+  const cases = [
+    { name: 'portal at rest', portal: true, o: { portal: true } as Options, state: slideEye(0), other: slideEye(0.4) },
+    { name: 'portal sliding', portal: true, o: { portal: true } as Options, state: slideEye(0.004), other: slideEye(0.4) },
+    { name: 'panel scrolling', portal: false, o: { panel: ['scroll', true] } as Options, state: scroll, other: (r: Run): void => r.scene.materials[5].setTextureTransform('color', 0.37, 0.21, 0, 1, 1) },
+  ];
+  for (const c of cases) {
+    const ref = await last(await open({ ...c.o, ...BIG }, c.portal, c.state), true);
+    const elsewhere = await last(await open({ ...c.o, ...BIG }, c.portal, c.other), true);
+    const mask = new Uint8Array(W * H);
+    for (let p = 0; p < W * H; p++) mask[p] = [0, 1, 2].reduce((n, k) => n + Math.abs(ref[1][p * 4 + k] - elsewhere[1][p * 4 + k]), 0) > 60 ? 1 : 0;
+    table[`${c.name}, reference`] = { error: 0, change: fix(errorIn(ref[0], ref[1], mask)), pixels: mask.reduce((a, b) => a + b, 0) };
+    for (const kind of ['marked', 'unmarked', 'TAA'] as const) {
+      for (const scale of kind === 'TAA' ? [1] : [0.5, 1]) {
+        const o: Options = kind === 'TAA' ? { ...c.o, set: { taa: true } } : { ...c.o, upscaler: true, scale };
+        if (c.o.panel) o.panel = ['scroll', kind !== 'unmarked'];
+        const r = await open(o, c.portal, c.state);
+        marked(r, kind !== 'unmarked');
+        const [a, b] = await last(r, false);
+        table[`${c.name}, ${kind} ${scale * 100}%`] = { error: fix(errorIn(b, ref[1], mask)), change: fix(errorIn(a, b, mask)) };
+      }
+    }
+  }
+  // The flicker: the panel's light drops to a fifth in one frame.
+  const bright = [0.9, 0.5, 0.1], dim = [0.18, 0.1, 0.02];
+  for (const kind of ['marked', 'unmarked', 'TAA'] as const) {
+    for (const scale of kind === 'TAA' ? [1] : [0.5, 1]) {
+      const o: Options = { panel: ['glow', kind !== 'unmarked'], ...(kind === 'TAA' ? { set: { taa: true } } : { upscaler: true, scale }) };
+      const lit = (at: number) => (r: Run, _: Camera, i: number): void => { r.scene.materials[5].emissive = i < at ? bright : dim; };
+      const all = [await open(o, false, lit(1e9)), await open(o, false, lit(0)), await open(o, false, lit(32))];
+      const row: Row = table[`panel flickering, ${kind} ${scale * 100}%`] = {};
+      for (let i = 0; i < 40; i++) {
+        const shots: Uint8ClampedArray[] = [];
+        for (const r of all) { await r.draw(i); shots.push(r.read()); }
+        const k = i - 31;
+        if (k < 1 || (k & (k - 1)) !== 0) continue;
+        const [a, b, x] = shots;
+        let kept = 0, span = 0;
+        for (let p = 0; p < W * H; p++) {
+          const j = p * 4;
+          if (Math.abs(a[j] - b[j]) + Math.abs(a[j + 1] - b[j + 1]) + Math.abs(a[j + 2] - b[j + 2]) <= 60) continue;
+          for (let n = 0; n < 3; n++) { kept += (x[j + n] - b[j + n]) * (a[j + n] - b[j + n]); span += (a[j + n] - b[j + n]) ** 2; }
+        }
+        row[`left ${k}`] = fix(kept / span);
+      }
+      for (const r of all) r.close();
+    }
+  }
+  const at = (name: string): Row => table[name];
+  // A still portal keeps its antialiasing under the mark, and changes about as little from frame to frame as under TAA.
+  for (const scale of [50, 100]) {
+    const on = at(`portal at rest, marked ${scale}%`), off = at(`portal at rest, unmarked ${scale}%`);
+    check(`reactive: a still portal at ${scale}% as antialiased as unmarked`, on.error <= off.error * 1.1 && on.change <= at('portal at rest, TAA 100%').change * 1.1,
+      { marked: on.error, unmarked: off.error, change: on.change });
+  }
+  // A flickering light: little of the old one stays under the hint.
+  for (const scale of [50, 100]) {
+    const on = at(`panel flickering, marked ${scale}%`), taa = at('panel flickering, TAA 100%');
+    check(`reactive: a flickering panel at ${scale}% leaves no more than under TAA`, [1, 2, 4, 8].every((k) => on[`left ${k}`] <= taa[`left ${k}`]), { ...on });
+  }
+  check('reactive surfaces measured', Object.keys(table).length === 23 && Object.values(table).every((r) => Object.values(r).every(Number.isFinite)), { rows: Object.keys(table).length });
 }
 
 const hook = (name: string, wgsl: string): ScreenHookDesc => ({ name, wgsl });
@@ -801,6 +933,7 @@ try {
     if (BACKEND === 'webgpu' && (only ?? 'drawn') === 'drawn') await drawn();
     if (BACKEND === 'webgpu' && (only ?? 'views') === 'views') await views();
     if (BACKEND === 'webgpu' && (only ?? 'portal') === 'portal') await portal();
+    if (BACKEND === 'webgpu' && (only ?? 'reactive') === 'reactive') await reactive();
     if ((only ?? 'fallbacks') === 'fallbacks') await fallbacks();
   }
 } catch (error) {

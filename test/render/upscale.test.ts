@@ -475,3 +475,27 @@ test('upscale: textures the device refuses leave the view as without the upscale
     r.restore();
   }
 });
+
+test('upscale: a material with the reactive hint has its draws marked, and a scene without one has no such pass', async () => {
+  for (const reactive of [false, true]) {
+    const r = await start(1);
+    try {
+      r.engine.post.renderScale = 0.5;
+      const scene = await r.engine.createScene({ ...content(), materials: [{ name: 'grey', reactive }] });
+      const camera = r.engine.createCamera();
+      lookAt(camera, 0, 0, 5, 0, 0, 0);
+      await createUpscaler(scene);
+      let t = 0;
+      for (let i = 0; i < 8; i++) {
+        r.engine.frame(scene, camera, t += 16);
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+      const made = r.labels.filter((l) => l.startsWith('post.upscale.reactive'));
+      assert.equal(made.length > 0, reactive, String(made));
+      assert.equal([...r.fake.live].some((x) => x.label === 'upscale reactive marks'), reactive);
+      assert.deepEqual([r.fake.misuse, r.engine.stats.gpuErrors, r.engine.stats.lateCompiles], [[], 0, 0]);
+    } finally {
+      r.restore();
+    }
+  }
+});
