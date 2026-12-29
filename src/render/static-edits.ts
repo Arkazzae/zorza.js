@@ -11,7 +11,7 @@
 
 import type { ResolvedStatic } from './content-defaults.ts';
 import type { MeshDesc } from '../scene-contract/content-types.ts';
-import { planSteps, staticCell, type StaticPlan } from './static-merge.ts';
+import { planSteps, staticCell, type MergeInput, type StaticPlan } from './static-merge.ts';
 
 export interface StaticChunks {
   /** Live statics by content index; undefined where removed. */
@@ -150,9 +150,9 @@ export function chunkStatics(chunks: StaticChunks, c: number): { readonly indice
  */
 export function* planChunkSteps(
   chunks: StaticChunks, c: number, meshes: readonly MeshDesc[], chunkSize: number, merge: boolean,
-  mergeableMaterial: (material: number) => boolean, noCastMaterial: ((material: number) => boolean) | null,
+  mergeableMaterial: (material: number) => boolean, noCastMaterial: ((material: number) => boolean) | null, baked?: MergeInput['baked'],
 ): Generator<void, { readonly indices: number[]; readonly statics: ResolvedStatic[]; readonly plan: StaticPlan }> {
   const { indices, statics } = chunkStatics(chunks, c);
-  const plan = yield* planSteps(meshes, statics, chunkSize, merge, mergeableMaterial, null, noCastMaterial, chunks.uses);
+  const plan = yield* planSteps(meshes, statics, chunkSize, merge, mergeableMaterial, null, noCastMaterial, chunks.uses, baked);
   return { indices, statics, plan };
 }

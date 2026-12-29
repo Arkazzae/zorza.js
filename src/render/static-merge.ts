@@ -58,6 +58,12 @@ export interface MergeInput {
    * statics with the scene's counts, so a mesh placed once in the scene merges as a build of the whole scene would.
    */
   readonly uses?: ArrayLike<number>;
+  /**
+   * A scene edit's: the statics a build baked with a scale per axis, whose meshes have no stretch twins to be instanced
+   * with. For them staysInstanced takes neither the count of placements nor the vertex limit as a reason; the edit
+   * refuses one it still calls instanced.
+   */
+  readonly baked?: (s: ResolvedStatic) => boolean;
 }
 
 /**
@@ -122,9 +128,10 @@ interface Unit {
  * attributes that nothing carries (`carried`) or that edits may update (`mutable`), or one of its materials may not be
  * merged. mergeStatics decides with it, and the scene build asks it ahead (which placements with a per-axis scale need
  * stretch twins).
+ * `uses` null says neither the count of placements nor the vertex limit is a reason (MergeInput.baked).
  */
 export function staysInstanced(
-  meshes: readonly MeshDesc[], statics: readonly ResolvedStatic[], uses: ArrayLike<number>, si: number,
+  meshes: readonly MeshDesc[], statics: readonly ResolvedStatic[], uses: ArrayLike<number> | null, si: number,
   mergeableMaterial: (material: number) => boolean, maxVertices = MERGE_MAX_VERTICES,
 ): boolean {
   const s = statics[si], m = meshes[s.mesh];
@@ -132,7 +139,7 @@ export function staysInstanced(
   // Keep the vertex order of meshes with morph deltas, an independent material UV stream or attributes edits update.
   // A placement with user values keeps a record of its own (merged geometry has none to hold them), and so does one
   // that asks not to be merged (a scene edit's `merge: false`: a mesh whose vertices edits update in place).
-  return !(uses[s.mesh] === 1 && !m.clusterLod && !m.clusterStream && m.layout === 'static' && m.vertexCount <= maxVertices && m.morph === undefined && m.secondaryUv === undefined
+  return !((uses === null || uses[s.mesh] === 1 && m.vertexCount <= maxVertices) && !m.clusterLod && !m.clusterStream && m.layout === 'static' && m.morph === undefined && m.secondaryUv === undefined
     && !(m.attributes?.length && (!carried.m || (m as { readonly mutable?: boolean }).mutable)) && s.user === undefined && s.fields === undefined && s.merge !== false
     && m.submeshes.every((_, k) => mergeableMaterial(materialOf(k))));
 }
@@ -159,7 +166,7 @@ export function* mergeSteps(input: MergeInput): Generator<void, MergeResult> {
     const s = statics[si];
     const m = meshes[s.mesh];
     const materialOf = (k: number): number => s.materials?.[k] ?? m.submeshes[k].material;
-    if (staysInstanced(meshes, statics, uses, si, input.mergeableMaterial, maxVertices)) { instanced.push(si); continue; }
+    if (staysInstanced(meshes, statics, input.baked?.(s) ? null : uses, si, input.mergeableMaterial, maxVertices)) { instanced.push(si); continue; }
     const indices = readIndices(m);
     for (const [k, sm] of m.submeshes.entries()) {
       const material = materialOf(k);
@@ -381,7 +388,7 @@ export function planStatics(...args: Parameters<typeof planSteps>): StaticPlan {
 export function* planSteps(
   meshes: readonly MeshDesc[], statics: readonly ResolvedStatic[], chunkSize: number, merge: boolean,
   mergeableMaterial: (material: number) => boolean, readsTargets: ((material: number) => boolean) | null = null,
-  noCastMaterial: ((material: number) => boolean) | null = null, uses: ArrayLike<number> | null = null,
+  noCastMaterial: ((material: number) => boolean) | null = null, uses: ArrayLike<number> | null = null, baked?: MergeInput['baked'],
 ): Generator<void, StaticPlan> {
   const chunkOfStatic = new Int32Array(statics.length);
   const cells = new Map<string, number>();
@@ -409,7 +416,7 @@ export function* planSteps(
   const own = kept === null ? statics : kept.map(i => statics[i]);
   const back = (j: number): number => (kept === null ? j : kept[j]);
   const result = merge
-    ? yield* mergeSteps({ meshes, statics: own, mergeableMaterial, chunkOf: j => chunkOfStatic[back(j)], ...(uses !== null ? { uses } : {}) })
+    ? yield* mergeSteps({ meshes, statics: own, mergeableMaterial, chunkOf: j => chunkOfStatic[back(j)], ...(uses !== null ? { uses } : {}), baked })
     : { instanced: own.map((_, j) => j), meshes: [], merged: [] };
   const instanced = kept === null ? result.instanced : result.instanced.map(back);
   const merged = kept === null ? result.merged : result.merged.map(m => ({ ...m, sources: m.sources.map(back) }));
