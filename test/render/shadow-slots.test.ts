@@ -281,3 +281,21 @@ for (const backend of ['webgpu', 'webgl2'] as const satisfies readonly Backend[]
     r.close();
   });
 }
+
+for (const backend of ['webgpu', 'webgl2'] as const satisfies readonly Backend[]) {
+  test(`${backend}: a shadow turned off after a move is saved as off`, async () => {
+    const r = await rig(backend);
+    const scene = await r.engine.createScene(content(), { shadowCasters: 1 });
+    const { a, b } = scene.lights;
+    moveShadow(scene, a, b);
+    moveShadow(scene, b, a);
+    a.set({ castShadows: false });
+    const saved = saveScene(scene);
+    assert.deepEqual(saved.lights.filter(l => l.kind === 'point').map(l => l.castShadows), [false, false, false]);
+    const restored = await restoreScene(r.engine, saved, { resolve: () => ({ content: content(), options: { shadowCasters: 1 } }) });
+    assert.equal(word(restored.scene, restored.scene.lights.a.index), 0, 'no shadow sampled');
+    restored.scene.destroy();
+    scene.destroy();
+    r.close();
+  });
+}
