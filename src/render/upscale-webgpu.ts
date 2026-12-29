@@ -174,8 +174,10 @@ interface Shared {
   readonly sampler: GPUSampler;
   /** The engine's temporal resolve, whose copy back into a scene colour every target uses. */
   readonly copies: TaaFrame;
-  /** Makes the material bias of a scene ready. */
+  /** Makes the material bias of a scene ready. The caller holds the scene's place in its line, or has not handed it out yet. */
   readonly bias: (scene: RenderScene) => Promise<void>;
+  /** The same for a scene that is drawn already, in its place of the line. Reports what fails. */
+  readonly biasDrawn: (scene: RenderScene) => Promise<void>;
   /** The scenes whose materials and statics have it, or are taking it. */
   readonly seen: WeakSet<RenderScene>;
   /** The bytes of textures each instance's scope holds or is about to, in the order they were admitted (maxBytes). */
@@ -218,7 +220,7 @@ const MIN_VIEW_SIDE = 64;
 async function createInstance(shared: Shared, target: Target): Promise<{ front: TaaFrame; detach: () => void }> {
   const { r, prepared, accumulate, prefilter, prepareLayout, accumulateLayout, dofLayout, sampler } = shared;
   const { post, mem, stock, handle, status, report } = target;
-  const { copies, bias, seen, held } = shared;
+  const { copies, bias, biasDrawn, seen, held } = shared;
   // A camera view's jitter and history age are not the engine's (stats.taa).
   const viewStats = stock === null ? { historyFrames: 0, jitterX: 0, jitterY: 0 } : null;
   const device = r.device;
@@ -611,10 +613,7 @@ async function createInstance(shared: Shared, target: Target): Promise<{ front: 
         }
       }
       // A scene that was there before the upscaler, other than the one it was made with.
-      if (upscaling && on && !seen.has(camScene)) {
-        beginLoad(r.cache);
-        bias(camScene).catch((error: unknown) => r.reportError(`upscaler: ${String(error)}`)).finally(() => endLoad(r.cache));
-      }
+      if (upscaling && on && !seen.has(camScene)) void biasDrawn(camScene);
       const offset = upscaling && on ? materialBias(rw / ow) : 0;
       f[F_JITTER + 2] = offset;
       status.mipBias = handle.mipBias = offset;
@@ -731,9 +730,24 @@ export async function attachUpscaler(r: Renderer, scene: RenderScene, mem: GpuMe
       }
       if (!s.mem.released) recordStatics(device, s);
     };
+    // An edit on its way recorded its statics with the pipelines it found, so the bias waits for it to be published.
+    const biasDrawn = async (s: RenderScene): Promise<void> => {
+      seen.add(s);
+      const place = joinSceneLine(s);
+      beginLoad(cache);
+      try {
+        if (place.ahead !== null) await place.ahead;
+        await biasScene(s);
+      } catch (error) {
+        r.reportError(`upscaler: ${String(error)}`);
+      } finally {
+        endLoad(cache);
+        place.leave();
+      }
+    };
 
     const shared: Shared = {
-      r, velocity, prepared, accumulate, prefilter, prepareLayout, accumulateLayout, dofLayout, sampler, copies: stock, bias: biasScene, seen, held: new Map(),
+      r, velocity, prepared, accumulate, prefilter, prepareLayout, accumulateLayout, dofLayout, sampler, copies: stock, bias: biasScene, biasDrawn, seen, held: new Map(),
     };
     const { width, height } = r.gpu.canvas;
     const main = await createInstance(shared, { post, mem, stock, handle, status: handle, report: () => {}, width, height });
