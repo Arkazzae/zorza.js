@@ -27,7 +27,9 @@ Use 2 to 32 probes per axis, up to 4,096 total. Each probe traces 16 to 1,024 ra
 
 The producer accepts up to 64 meshes, 262,144 triangles in total and 32 direct lights. Vertex coordinates must have magnitude below 2^126.
 
-The grid must reach every floor, wall and ceiling, or go slightly past it. Without a sky, the receiver reads zero outside the bounds. A surface outside the grid then gets no light from the grid and reflects none in later bounces.
+The grid must reach every floor, wall and ceiling: end it on their faces. With solid walls it may go past them by less than half their thickness: the producer moves those probes into the room. Behind a wall that is a single face, probes stay dark and darken the wall.
+
+Without a sky, the receiver reads zero outside the bounds. A surface outside the grid then gets no light from the grid and reflects none in later bounces. A bounce point outside a bound by less than a thousandth of the smallest probe spacing counts as on it, so rounding does not lose a wall that lies on a bound.
 
 ## From scene content
 
