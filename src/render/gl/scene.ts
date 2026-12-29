@@ -406,7 +406,7 @@ export async function buildGlScene(
   let fieldLayout = opts.instanceFields === undefined ? null
     : (await import('../instance-fields.ts')).packInstanceFields(opts.instanceFields);
   const hookOf = materialHookIds(content.materials, hookMap, fog?.space ?? null, glassFallback);
-  if (stretched) fieldLayout = fieldLayout?.stretched() ?? null;
+  if (stretched && fieldLayout !== null) fieldLayout = (await import('../instance-fields-stretched.ts')).stretchedFields(fieldLayout);
   tools?.streams.checkHookedGeometry(content, hookOf, twins, host.programs.hooks.list, fieldLayout);
   const gl = host.record.gl;
   tools?.streams.checkHookTextureBudget(content.materials, hookOf, host.programs.hooks.list, gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS),
