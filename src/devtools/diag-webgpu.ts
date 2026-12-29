@@ -120,6 +120,8 @@ export function diagnoseWebGpu(gpu: Gpu, notes: WebGpuNotes): DiagnosticBackend 
     used: boolean;
   }
 
+  const channelsOf = (velocity: GPUTexture): number => (velocity.label === 'upscale velocity' ? 4 : 2);
+
   const record = (view: View, session: Session, scope: () => GpuMemory): (() => Promise<RawImage[]>) => {
     const targets = new Map<string, Target>();
     const velocity = new Map<string, { view: number; texture: GPUTexture; buffer: GPUBuffer; row: number }>();
@@ -180,13 +182,14 @@ export function diagnoseWebGpu(gpu: Gpu, notes: WebGpuNotes): DiagnosticBackend 
           const real = begin(d), colour = [...d.colorAttachments][0];
           if (!colour || (session.only !== 'all' && session.only !== session.view)) return real;
           const texture = textures.get((colour.resolveTarget ?? colour.view) as object), at = session.view;
-          const main = !motion && /^forward\b/.test(d.label ?? ''), velocityPass = motion && texture?.label === 'taa velocity';
+          const main = !motion && /^forward\b/.test(d.label ?? ''), velocityPass = motion && (texture?.label === 'taa velocity' || texture?.label === 'upscale velocity');
           if (!texture || (!main && !velocityPass)) return real;
           const end = real.end.bind(real);
           if (velocityPass) {
             real.end = () => {
               end();
-              const key = `${at}:${texture.width}x${texture.height}`, row = Math.ceil(texture.width * 4 / 256) * 256;
+              // Two half floats a pixel from the resolve, four from the upscaler, which keeps depth beside the motion.
+              const key = `${at}:${texture.width}x${texture.height}`, row = Math.ceil(texture.width * 2 * channelsOf(texture) / 256) * 256;
               let v = velocity.get(key);
               if (v === undefined) velocity.set(key, v = { view: at, texture, row, buffer: createBuffer(device, scope(), 'diagnostic', row * texture.height, GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ) });
               encoder.copyTextureToBuffer({ texture }, { buffer: v.buffer, bytesPerRow: row }, { width: texture.width, height: texture.height });
@@ -247,7 +250,7 @@ export function diagnoseWebGpu(gpu: Gpu, notes: WebGpuNotes): DiagnosticBackend 
       });
       for (const v of velocity.values()) {
         const { width, height } = v.texture;
-        images.push(read(v.buffer, width, height, v.row, 2).then(rgba => ({ view: v.view, width, height, rgba, unavailable: [], pipelines: [] })));
+        images.push(read(v.buffer, width, height, v.row, channelsOf(v.texture)).then(rgba => ({ view: v.view, width, height, rgba, unavailable: [], pipelines: [] })));
       }
       return Promise.all(images);
     };

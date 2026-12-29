@@ -62,8 +62,8 @@ function noteGpu(gpu: Gpu): Notes {
     override(device, 'createRenderPipeline', create => descriptor => note(create(descriptor), descriptor)),
     override(device, 'createRenderPipelineAsync', create => descriptor => create(descriptor).then(p => note(p, descriptor))),
     override(device, 'createTexture', create => (descriptor) => {
-      // The velocity target is read back for the motion view, which changes no picture.
-      const texture = create(descriptor.label === 'taa velocity' ? { ...descriptor, usage: descriptor.usage | GPUTextureUsage.COPY_SRC } : descriptor);
+      // The velocity target (the resolve's or the upscaler's) is read back for the motion view, which changes no picture.
+      const texture = create(descriptor.label === 'taa velocity' || descriptor.label === 'upscale velocity' ? { ...descriptor, usage: descriptor.usage | GPUTextureUsage.COPY_SRC } : descriptor);
       notes.noteViews(texture);
       return texture;
     }),
