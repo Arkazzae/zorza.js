@@ -266,7 +266,9 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean, core
   for (let k = 0; k < bounces; k++) sources.push(new Float32Array(probes * 18));
   const lookup = bounces ? new GridLookup(grid) : null;
   // The hit point, shading and geometric normal of a gather, and its result. A gather reads the field a hair off the
-  // surface, so a wall lying on the grid's bounds stays inside them whichever way its hit point rounds.
+  // surface. A point that still lies outside the grid by less than that lift is taken onto the bound: the published
+  // bounds are float32 and may round inward, and a mesh's faces round as its pose places them, so a wall lying on a
+  // bound would otherwise read nothing.
   const query = new Float64Array(9), gathered = new Float64Array(4);
   // Per probe, the offset of the origin its cached hits start from (zero at its lattice point), as published in
   // grid.offsets. The nearest back-face hit of the last trace (distance, direction) and the offset it asks for.
@@ -677,6 +679,10 @@ function createProducer(options: DynamicDiffuseGiOptions, dynamic: boolean, core
             x += shifted[0]; y += shifted[1]; z += shifted[2];
           }
           query[0] = x + normalX * lift; query[1] = y + normalY * lift; query[2] = z + normalZ * lift;
+          for (let axis = 0; axis < 3; axis++) {
+            const on = Math.min(Math.max(query[axis], min[axis]), max[axis]);
+            if (Math.abs(query[axis] - on) < lift) query[axis] = on;
+          }
           query[3] = query[6] = normalX; query[4] = query[7] = normalY; query[5] = query[8] = normalZ;
           lookup!.sample(from, query, gathered);
           red = albedo[0] * gathered[0]; green = albedo[1] * gathered[1]; blue = albedo[2] * gathered[2];
