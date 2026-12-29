@@ -413,7 +413,7 @@ export function createAnimWorld(options: AnimWorldOptions = {}): AnimWorld {
       if (inst.visible && !inst.wasVisible) {
         changed = true; fresh = true;
         for (let s = 0; s < inst.springs.length; s++) resetSpringChain(inst.springs[s]);
-        for (let s = 0; s < inst.lookAts.length; s++) restartLookAt(inst.lookAts[s]);
+        for (let s = 0; s < inst.lookAts.length; s++) restartLookAt(inst.lookAts[s], false);
       }
       inst.wasVisible = inst.visible;
       let hold = false;
