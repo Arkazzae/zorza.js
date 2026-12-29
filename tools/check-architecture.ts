@@ -278,6 +278,7 @@ export const MODULES: Readonly<Record<string, readonly Edge[]>> = {
     { to: 'src/render', why: 'the entry hands the scene to the layer of its backend' },
     { to: 'src/scene-contract', why: 'visibility bits and the camera of toWorld' },
     { to: 'src/engine.ts', typeOnly: true, why: 'the entry takes a Scene' },
+    { to: 'src/scene/light-object.ts', typeOnly: true, why: 'a layer with shadows takes the Lights to give maps to' },
   ],
   'src/screen-effects': [
     { to: 'src/core', why: 'the optional screen effects (zorzajs/screen-effects) refuse bad options with the load-time error class' },
@@ -631,6 +632,9 @@ export const LAZY: readonly LazyModule[] = [
   { path: 'src/render/first-person-core.ts', why: 'the first-person layer: what both backends share (zorzajs/first-person)' },
   { path: 'src/render/first-person.ts', why: 'the first-person layer on WebGPU' },
   { path: 'src/render/gl/first-person.ts', why: 'the first-person layer on WebGL 2' },
+  { path: 'src/render/first-person-shadow-core.ts', why: 'the shadows of a first-person layer: what both backends share, loaded with the first layer made with them' },
+  { path: 'src/render/first-person-shadows.ts', why: 'the shadows of a first-person layer on WebGPU' },
+  { path: 'shaders/first-person-shadow.wgsl.ts', why: 'the world\'s shadow at one place for a first-person layer' },
   { path: 'shaders/first-person-depth.wgsl.ts', why: 'the first-person layer\'s depth rewrite (zorzajs/first-person)' },
   { path: 'src/render/screen-chain-plan.ts', why: 'screen pass lists (SceneOptions.screen): the plan' },
   { path: 'src/render/screen-chain-shared.ts', why: 'screen pass lists: what both backends share' },
