@@ -220,9 +220,10 @@ export function createMaterialSet(
   const bindGroupOf = new Uint16Array(capacity);
   const keys = new Map<string, number>();
   const bindGroups: GPUBindGroup[] = [];
-  // Plain-layout groups by their key, for the shadow pass of specular materials (MaterialSet.shadowBindGroups).
+  // Plain-layout groups by their key, for the depth passes (MaterialSet.shadowBindGroups). The list is always its own:
+  // a material with group-1 textures past the engine's may come with a later edit.
   const plain = new Map<string, GPUBindGroup>();
-  const shadowBindGroups: GPUBindGroup[] = tables.specular || tables.clearcoat === true ? [] : bindGroups;
+  const shadowBindGroups: GPUBindGroup[] = [];
   const params = createBufferWithData(device, mem, 'material params', data, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST);
   const ctx: MaterialGroupContext = { device, layout, defaults, params, featureLayout, textures, textureDescs };
   for (let i = 0; i < n; i++) {
@@ -235,7 +236,7 @@ export function createMaterialSet(
       keys.set(fullKey, g);
       const made = makeMaterialGroup(ctx, m, i, featuresOf[i], key, plain, g, hookGroup, hookTextures);
       bindGroups.push(made.group);
-      if (shadowBindGroups !== bindGroups) shadowBindGroups.push(made.plain);
+      shadowBindGroups.push(made.plain);
     }
     bindGroupOf[i] = g;
   }

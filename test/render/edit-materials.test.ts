@@ -90,7 +90,7 @@ test('webgpu: a material that would change how the others draw, or glass, is ref
       await assert.rejects(edit.commit(), message);
       edit.abort();
     };
-    await refused([{ name: 'shiny', specular: { strength: 0.5 } }], /material \d+ \(shiny\) needs parameter regions or shadow groups the scene was built without/);
+    await refused([{ name: 'shiny', specular: { strength: 0.5 } }], /material \d+ \(shiny\) needs parameter regions the scene was built without/);
     await refused([{ name: 'pane', glass: { transmission: 1 } }], /material \d+ \(pane\) is glass/);
     // A coat over glass in a scene without one: refused for its glass, before any coat-over-glass code is needed.
     await refused([{ name: 'coated pane', glass: { transmission: 1 }, clearcoat: { strength: 1 } }], /material \d+ \(coated pane\) is glass/);

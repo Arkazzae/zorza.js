@@ -177,10 +177,11 @@ test('bind groups: the specular layout for specular materials, the plain layout 
   const specLayout = (): GPUBindGroupLayout => { asked++; return { label: 'forward.material.specular' } as unknown as GPUBindGroupLayout; };
   const descs: Pick<ResolvedTexture, 'name' | 'usage'>[] = [{ name: 'c', usage: 'color' }, { name: 's', usage: 'specular' }];
   const textures = [texture('rgba8unorm-srgb'), texture('rgba8unorm-srgb')] as unknown as GPUTexture[];
-  // Without the extension: the groups of before, and the shadow pass binds the very same array.
+  // Without the extension: the groups of before, and the shadow pass binds the very same ones.
   let set = createMaterialSet(device, createMemory(), plainLayout, defaults, [MATERIAL, { ...MATERIAL, name: 'b', colorTexture: 0 }].map(resolveMaterial), descs, textures, specLayout);
   assert.equal(asked, 0);
-  assert.equal(set.shadowBindGroups, set.bindGroups);
+  assert.equal(set.shadowBindGroups.length, 2);
+  assert.ok(set.shadowBindGroups.every((g, i) => g === set.bindGroups[i]));
   assert.deepEqual(groups.map((g) => [g.label, g.layout, g.entries.length]), [['material set 0', 'forward.material', 6], ['material set 1', 'forward.material', 6]]);
   groups.length = 0;
   // With it: one group per state and texture pair; each specular group has a plain twin for the shadow pass, shared
