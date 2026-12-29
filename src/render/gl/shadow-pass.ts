@@ -14,7 +14,7 @@ import { SHADOW_CONSTANT_BIAS, type ShadowViews } from '../shadow-views.ts';
 import type { GlDynamicStores } from './dynamic-tables.ts';
 import type { GlDepthProgram, GlPrograms } from './programs.ts';
 import type { GlRenderScene } from './scene.ts';
-import { copyTile, createShadowCache, makeCache, splitCasters } from './shadow-cache.ts';
+import { copyTile, createShadowCache, decideView, makeCache, splitCasters } from './shadow-cache.ts';
 import { createDepthArray, type GlShadows } from './shadows.ts';
 import { createGlTable, growGlTable, writeGlTable } from './tables.ts';
 import { bindVao, pointVao } from './vertex.ts';
@@ -201,17 +201,25 @@ export function drawShadows(scene: GlRenderScene, host: ShadowHost): number {
     cache.fresh[v] = 0;
     if (fresh || !cached) cache.held[v] = 0;
     let copy = false;
-    if (cached && cache.on && !fresh && list.count > 0) {
+    const decide = cache.decided[v] !== sh.lightOf[v];
+    if (cached && cache.on && (decide || (!fresh && (cache.force || cache.use[v] !== 0)))) {
       splitCasters(cache, scene, v);
+      if (decide) {
+        decideView(cache, sh, v);
+        cache.decided[v] = sh.lightOf[v];
+      }
+      const use = cache.force || cache.use[v] !== 0;
       // Nothing to keep without still casters, nothing to gain without movers over them.
-      copy = cache.still > 0 && (cache.held[v] !== 0 || cache.moving > 0);
-      if (copy && cache.texture === null) {
+      copy = use && !fresh && cache.still > 0 && (cache.held[v] !== 0 || cache.moving > 0);
+      // Made here, at the decision, so that no later frame allocates it.
+      if (use && cache.still > 0 && cache.texture === null) {
         gl.activeTexture(gl.TEXTURE0 + UNIT_SHADOW);
-        copy = makeCache(cache, sh);
+        if (!makeCache(cache, sh)) copy = false;
         gl.bindTexture(gl.TEXTURE_2D_ARRAY, emptyAtlas.handle);
         bound = -1;
       }
     }
+    if (!cached || cache.use[v] === 0 && !cache.force) cache.held[v] = 0;
     if (list.count > 0) {
       const base = v * sh.itemCapacity, last = (list.count - 1) * DRAW_FIELDS;
       const n = list.data[last + D_FIRST_INSTANCE] + list.data[last + D_INSTANCE_COUNT] - base;
