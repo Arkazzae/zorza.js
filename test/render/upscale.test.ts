@@ -10,6 +10,7 @@ import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type Engine, type SceneContent, type ViewList } from '../../src/engine.ts';
 import { createBackground } from '../../src/render/background.ts';
 import { createUpscaler } from '../../src/render/upscale.ts';
+import { H_OPTIONS } from '../../src/render/volume-layout.ts';
 import { UP_BLEND, UP_PREV, UP_RECT, UPSCALE_PARAMS } from '../../src/render/upscale-math.ts';
 import { lookAt } from '../../src/scene-contract/camera.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
@@ -617,6 +618,33 @@ test('upscale: a scene with display-space fog compiles the temporal resolve befo
       await new Promise((done) => setTimeout(done, 0));
     }
     assert.equal(r.engine.stats.lateCompiles, 0);
+  } finally {
+    r.restore();
+  }
+});
+
+test('upscale: the volumes of an upscaled canvas view take their history', async () => {
+  const { r, scene: _scene, camera } = await startViews();
+  try {
+    const device = r.fake.device()!;
+    (device.limits as unknown as Record<string, number>).maxTextureDimension3D = 2048;
+    const taken: number[] = [];
+    const queue = device.queue as unknown as { writeBuffer(b: { label?: string }, o: number, d: ArrayBuffer, ...rest: number[]): void };
+    const write = queue.writeBuffer.bind(queue);
+    queue.writeBuffer = (b, o, d, ...rest) => {
+      if (b.label === 'volume history projection') taken.push(new Float32Array(ArrayBuffer.isView(d) ? d.buffer : d, ArrayBuffer.isView(d) ? d.byteOffset : 0)[H_OPTIONS]);
+      write(b, o, d, ...rest);
+    };
+    const scene = await r.engine.createScene(content(), { volumes: [{
+      size: { width: 2, height: 2, depth: 2 }, position: [0, 0, 1], halfSize: [1, 1, 1],
+      medium: { scattering: [0, 0, 0], extinction: 0.5, emission: [0.5, 0, 0] }, density: new Uint8Array(8).fill(200),
+    }] });
+    await createUpscaler(scene);
+    const list = await r.engine.prepareViews(scene, [0, 128].map((x) => ({ camera, rect: half(x) })));
+    for (let i = 0; i < 12; i++) await listFrames(r, scene, list, 1);
+    taken.length = 0;
+    await listFrames(r, scene, list, 2);
+    assert.deepEqual(taken, [1, 1, 1, 1]);
   } finally {
     r.restore();
   }
