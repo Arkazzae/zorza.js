@@ -104,7 +104,8 @@ ${TAA_MOVERS_MAIN_ANCHOR}
 #endif
 ${TAA_MOVERS_HOOK_ANCHOR}#ifdef STRETCH
   // The ratios now (forward.glsl.ts STRETCH) and in the copy, where its stretch region starts (now's when it moved).
-  uint now = uint(mv.counts.z) + f.inst.transform, was = uint(mv.counts.w) + f.inst.transform;
+  uint sv = max(uint(f.inst.posOffset.w), 1u), at = f.inst.transform * sv + sv - 1u;
+  uint now = uint(mv.counts.z) + at, was = uint(mv.counts.w) + at;
   vec3 r = texelFetch(transforms, tableCoord(now), 0).xyz;
   vec3 pr = mv.counts.w >= 0.0 && was < uint(mv.counts.x) ? texelFetch(prevTransforms, tableCoord(was), 0).xyz : r;
   local = local * r;

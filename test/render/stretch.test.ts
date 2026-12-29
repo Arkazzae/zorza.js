@@ -88,7 +88,7 @@ test('shader texts: each stretch module is its base text with one piece appended
   for (const entry of ['fn vs_depth_static_stretch(', 'fn vs_depth_skinned_stretch(']) assert.ok(depthStretchPiece(false).includes(entry), entry);
   // No binding is added: the ratios are a region of the transforms buffer, found through arrayLength.
   assert.equal(DRAW_GROUP.length, 4);
-  assert.ok(forwardStretchPiece(false).includes('transforms[arrayLength(&transforms) / 3u * 2u + f.inst.transform]'));
+  assert.ok(forwardStretchPiece(false).includes('transforms[arrayLength(&transforms) / (2u + v) * 2u + f.inst.transform * v + v - 1u]'));
   assert.ok(!/@group|@binding/.test(forwardStretchPiece(true) + depthStretchPiece(true)));
   // The piece calls the unchanged finishVertex and depthVertex.
   assert.ok(forwardStretchPiece(false).includes('return finishVertex(f, s.local, s.normal, s.tangent, s.sign, v.uv);'));

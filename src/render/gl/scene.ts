@@ -33,7 +33,7 @@ import { createFog, type Fog } from '../fog.ts';
 export { resolveContent } from '../content-defaults.ts';
 import { createDynamicSetOn, spawnStatics, type DynamicSet, IDENTITY_JOINTS, JOINT_FLOATS } from '../dynamic-draws.ts';
 import { fitGlStaticBounds, planGlStatics, spawnMergedStatics } from './static-plan.ts';
-import { CULL_HIERARCHY, useHierarchy, staticAxes } from '../static-merge.ts';
+import { CULL_HIERARCHY, useHierarchy } from '../static-merge.ts';
 import { loadMorph } from '../morph-load.ts';
 import { LIGHT_LAYERS } from '../material-layout.ts';
 import { createLightRecords, LIGHT_FLOATS, writeLight, type LightList, type Lamped, type LoadedLamps } from '../lights.ts';
@@ -403,13 +403,10 @@ export async function buildGlScene(
     ? (await Promise.all([loadMorph(), import('./morph-tables.ts')]))[1] : null;
   // Instance fields: the scene's layout, of which every hook its materials name that reads fields reads the first ones,
   // as on WebGPU (renderer.ts), with the words WGSL and GLSL reserve loaded only for a scene that declares fields.
-  const fieldLayout = opts.instanceFields === undefined ? null
+  let fieldLayout = opts.instanceFields === undefined ? null
     : (await import('../instance-fields.ts')).packInstanceFields(opts.instanceFields);
   const hookOf = materialHookIds(content.materials, hookMap, fog?.space ?? null, glassFallback);
-  if (fieldLayout !== null && stretched) {
-    const byStatic = content.statics.some(s => staticAxes(s.scale) !== null);
-    fail(`instanceFields: not yet in a scene with per-axis instance scale (${byStatic ? 'a static placed with one' : 'SceneOptions.stretch'})`);
-  }
+  if (stretched) fieldLayout = fieldLayout?.stretched() ?? null;
   tools?.streams.checkHookedGeometry(content, hookOf, twins, host.programs.hooks.list, fieldLayout);
   const gl = host.record.gl;
   tools?.streams.checkHookTextureBudget(content.materials, hookOf, host.programs.hooks.list, gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS),

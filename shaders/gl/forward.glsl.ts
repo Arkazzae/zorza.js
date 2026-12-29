@@ -216,7 +216,7 @@ uniform highp usampler2D drawOrder;
 uniform highp sampler2D joints;
 // The draw's first instance: the WebGPU draw's firstInstance.
 uniform uint firstInstance;
-// Texel of slot 0's ratios in a set with a stretch region: 2·N for N slots (arrayLength / 3 · 2 in stretch.wgsl.ts).
+// First texel behind the transform slots: 2·N for N slots. Stretch ratios, instance fields or both are there.
 uniform uint stretchBase;
 ${TABLE_GLSL}
 ${glslTableReader(InstanceStruct, 'readInstance', 'instances')}
@@ -316,7 +316,8 @@ void main() {
 #endif
 #ifdef STRETCH
   // stretch.wgsl.ts stretchFrame: position r ⊙ p, normal n ⊙ cofactor(r) · m, tangent r ⊙ t, sign × m.
-  vec3 r = texelFetch(transforms, tableCoord(stretchBase + f.inst.transform), 0).xyz;
+  uint sv = max(uint(f.inst.posOffset.w), 1u);
+  vec3 r = texelFetch(transforms, tableCoord(stretchBase + f.inst.transform * sv + sv - 1u), 0).xyz;
 #ifdef GLASS_EXACT
   v_modelScale *= abs(r);
 #endif

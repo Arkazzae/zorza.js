@@ -265,11 +265,15 @@ fn surface(s: SurfaceHookIn) -> SurfaceHookIn { var o = s; o.base = s.base * s.i
   assert.ok(fake.named('uniform4f').some(x => x[4] === 2), 'the depth uniform');
   assert.equal(engine.stats.drawCalls, 2, 'the hooked static with the spawned instance, and the plain static');
   scene.destroy();
-  // Per-axis instance scale moves the transform region the blocks sit behind: refused for now, as on WebGPU.
-  await assert.rejects(engine.createScene({ ...c, statics: [{ mesh: 0, position: [0, 0, 0], scale: [1, 2, 1], materials: [1] }] }, {
+  // With per-axis instance scale too, the blocks of two vec4s get a third for the ratios, and the hook reads at that stride.
+  const stretched = await engine.createScene({ ...c, lights: [{ kind: 'directional', direction: [0, -1, -1], intensity: 1, castShadows: true }], statics: [...c.statics!, { mesh: 0, position: [0, 0, 0], scale: [1, 2, 1], materials: [1] }] }, {
     instanceFields, hooks: [{ name: 'worn', wgsl, maxDisplacement: 1, castShadows: true, instance: { tint: 'vec3f', wear: 'f32', lift: 'f32' } }],
-  }), /instanceFields: not yet in a scene with per-axis instance scale/);
-  engine.destroy();
+  });
+  fake.calls.length = 0;
+  stretched.add(0, { materials: [1], scale: 1 });
+  engine.frame(stretched, camera, 32);
+  assert.ok(fake.named('uniform4f').some(x => x[4] === 3), 'the depth uniform: the stride with the ratios');
+  stretched.destroy();
   assert.deepEqual(fake.misuse, []);
 });
 

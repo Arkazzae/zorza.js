@@ -97,14 +97,20 @@ fn skinnedPair(f: Fetched, joints: vec4u, w: vec4f, bind: vec4f) -> array<vec3f,
 }
 
 // A stretched instance's axis ratios now and last frame (now's when the buffer grew: its region moved).
+// Where they are in a buffer of n vec4: stretch.wgsl.ts stretchRatios.
+fn ratioAt(f: Fetched, n: u32) -> u32 {
+  let v = max(u32(f.inst.posOffset.w), 1u);
+  return n / (2u + v) * 2u + f.inst.transform * v + v - 1u;
+}
+
 fn ratiosNow(f: Fetched) -> vec3f {
-  return transforms[arrayLength(&transforms) / 3u * 2u + f.inst.transform].xyz;
+  return transforms[ratioAt(f, arrayLength(&transforms))].xyz;
 }
 
 fn ratiosWas(f: Fetched) -> vec3f {
   let n = velView.regions.x;
   if (n != arrayLength(&transforms)) { return ratiosNow(f); }
-  return prev[n / 3u * 2u + f.inst.transform].xyz;
+  return prev[ratioAt(f, n)].xyz;
 }
 
 // Whether the instance's morph block (header and active targets with their weights) differs from last frame's.

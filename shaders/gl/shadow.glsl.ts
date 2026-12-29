@@ -74,7 +74,8 @@ void main() {
 #endif
 #ifdef STRETCH
   // stretch.wgsl.ts stretchRatios.
-  local = local * texelFetch(transforms, tableCoord(stretchBase + f.inst.transform), 0).xyz;
+  uint sv = max(uint(f.inst.posOffset.w), 1u);
+  local = local * texelFetch(transforms, tableCoord(stretchBase + f.inst.transform * sv + sv - 1u), 0).xyz;
 #endif
   // shadow.wgsl.ts depthVertex.
   vec3 world = f.ps.xyz + quatRotate(f.q, local * f.ps.w);

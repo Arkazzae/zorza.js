@@ -169,11 +169,12 @@ test('webgpu: a failed build cannot block later shadow variants or a retry', asy
     };
     const opts = { hooks: [lift], mergeStatics: false };
     await assert.rejects(engine.createScene(content, {
-      ...opts, stretch: true, instanceFields: { amount: 'f32' },
-    }), /instanceFields/);
+      ...opts, stretch: true, irradianceGrid: {} as never,
+    }), /reading 'length'/);
     const camera = engine.createCamera();
     lookAt(camera, 0, 0, 5, 0, 0, 0);
-    // The failed build registered a stretched hook but did not build its depth pipeline. These fogged
+      // (A grid without its counts fails where the hooks are registered and no depth pipeline is asked for yet.)
+  // The failed build registered a stretched hook but did not build its depth pipeline. These fogged
     // words follow that gap. Retrying the first layout must also fill the missing slot.
     const fixed = await engine.createScene({
       ...content, statics: [...content.statics, { mesh: 0, materials: [1], scale: 1 }],
