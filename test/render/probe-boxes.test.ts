@@ -1,11 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { irradianceGridGlsl } from '../../shaders/gl/irradiance-grid.glsl.ts';
+import { gridCell, irradianceGridGlsl } from '../../shaders/gl/irradiance-grid.glsl.ts';
 import { PROBE_BOXES_GLSL } from '../../shaders/gl/probe-boxes.glsl.ts';
-import { PROBE_BOXES_WGSL } from '../../shaders/probe-boxes.wgsl.ts';
 import type { Gl } from '../../src/gpu/gl.ts';
 import { createMemory, releaseScope } from '../../src/gpu/resources.ts';
-import { loadGlIrradianceGrid } from '../../src/render/gl/irradiance-grid.ts';
 import { packIrradianceField, type IrradianceGridChange } from '../../src/render/irradiance-grid.ts';
 import { loadGpuIrradianceGrid } from '../../src/render/irradiance-grid-webgpu.ts';
 import { packProbeBoxes, probeBoxes, type ProbeBoxDesc, type ProbeBoxesOptions } from '../../src/render/probe-boxes.ts';
@@ -43,7 +41,7 @@ test('boxes arrive, move, refill and leave, and the named ranges carry every cha
   const apply = (change: IrradianceGridChange): number => {
     packed.write(change);
     let floats = 0;
-    packed.flush!((first, end) => { mirror.set(packed.data.subarray(first, end), first); floats += end - first; });
+    packed.flush((first, end) => { mirror.set(packed.data.subarray(first, end), first); floats += end - first; }, {} as never);
     assert.deepEqual(Buffer.from(mirror.buffer), Buffer.from(packed.data.buffer));
     return floats;
   };
@@ -66,8 +64,24 @@ test('boxes arrive, move, refill and leave, and the named ranges carry every cha
   apply({ boxId: 'b', box: room(10) });
   assert.equal(packed.probes, 32);
   const report: Record<string, number> = {};
-  packed.report!(report as never);
+  packed.flush(() => {}, report as never);
   assert.deepEqual(report, { probes: 32, boxes: 3, crowdedCells: 0 });
+});
+
+test('a probe range may repeat the placement the box has, not change it', () => {
+  const packed = packProbeBoxes(options()), desc = room(10);
+  const own = { min: [-2, -1.5, -1], max: [2, 1.5, 1] } as const;
+  // The whole description and a producer's grid in the box's space, each with a range of two probes.
+  packed.write({ ...desc, irradiance: irradiance(8, 5), boxId: 'b', position: [10, 0, 0], firstProbe: 1, probeCount: 2 } as IrradianceGridChange);
+  packed.write({ boxId: 'b', irradiance: irradiance(8, 6), bounds: own, size: [4, 3, 2], firstProbe: 0, probeCount: 1 } as never);
+});
+
+test('a changed placement with a probe range is refused', () => {
+  const packed = packProbeBoxes(options()), before = packed.data.slice();
+  for (const over of [{ position: [10.5, 0, 0] }, { rotation: [0, 1, 0, 0] }, { size: [4, 3, 3] }, { bounds: { min: [-2, -1.5, -1], max: [2, 1.5, 2] } }]) {
+    assert.throws(() => packed.write({ boxId: 'b', irradiance: irradiance(8, 5), ...over } as IrradianceGridChange), /new size needs a new box/);
+  }
+  assert.deepEqual(Buffer.from(packed.data.buffer), Buffer.from(before.buffer));
 });
 
 test('an added box without probes is empty until filled', () => {
@@ -122,10 +136,10 @@ test('a source gives each scene a copy of its own, and a grid set refuses box ch
   assert.throws(() => packIrradianceField({ grids: [{ ...grid, id: 'g', fade: 1 }] }).write({ boxId: 'a', box: null }), /no boxes/);
 });
 
-test('a source loads the receiver of the backend asked for', async () => {
+test('a source loads the code of the backend asked for', async () => {
   const source = probeBoxes(options());
-  assert.equal(await source.load('webgpu'), PROBE_BOXES_WGSL);
-  assert.equal(await source.load('webgl2'), PROBE_BOXES_GLSL);
+  assert.equal((await source.load('webgpu')).name, 'createGpuProbeBoxes');
+  assert.equal((await source.load('webgl2')).name, 'prepareGlProbeBoxes');
 });
 
 test('WebGPU uploads each changed range into one storage buffer and releases it', async () => {
@@ -154,9 +168,9 @@ test('WebGPU uploads each changed range into one storage buffer and releases it'
   assert.equal(destroyed, 1);
 });
 
-test('the grid text of probe boxes walks the cells and reads each box’s grid', () => {
+test('a box receiver reads each box’s grid, and a plain grid’s text knows nothing of boxes', () => {
   const stock = 'vec3 shadeSurface(\n  if (!lightmapped && frame.time.w == 0.0)\n indirectDiffuse = lm;\n indirectDiffuse = textureLod(ambientCube, N, 0.0).rgb;';
-  assert.ok(typeof loadGlIrradianceGrid === 'function');
-  assert.ok(irradianceGridGlsl(stock).includes('vec4 gridDiffuse('));
+  const boxes = irradianceGridGlsl(stock, false, gridCell() + PROBE_BOXES_GLSL);
+  assert.ok(boxes.includes('gridCellDiffuse(payload, local,') && boxes.includes('vec4 gridCellDiffuse(int start,'));
   assert.ok(!irradianceGridGlsl(stock).includes('gridCellDiffuse'));
 });

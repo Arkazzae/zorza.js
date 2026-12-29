@@ -125,10 +125,8 @@ export interface PackedIrradianceGrid {
   readonly ends?: readonly number[];
   readonly active: number;
   write(desc: IrradianceGridChange): void;
-  /** Probe boxes: the buffer holds a cell table, and one change can touch several ranges, which `flush` gives. */
-  readonly boxes?: boolean;
-  flush?(upload: (first: number, end: number) => void): void;
-  report?(caps: { -readonly [K in keyof IrradianceGridCaps]: IrradianceGridCaps[K] }): void;
+  /** Upload what the last write touched; probe boxes touch several ranges and add their own figures to `caps`. */
+  flush(upload: (first: number, end: number) => void, caps: IrradianceGridCaps): void;
 }
 
 function gridProbeCount(size: Triple): number {
@@ -187,10 +185,11 @@ export function packIrradianceGrid(desc: IrradianceGridDesc, storage?: Float32Ar
     for (let i = 0; i < 3; i++) if (Math.fround(bounds.min[i]) !== data[i] || Math.fround(bounds.max[i]) !== data[12 + i]) return false;
     return true;
   }
-  function write(update: IrradianceGridChange): void {
-    if ('weight' in update) fail('irradianceGrid.update: a weight requires a grid set');
-    if (storage === undefined && ('boxId' in update || update.gridId !== undefined)) fail('irradianceGrid.update: gridId requires a grid set, boxId probe boxes');
-    if ('box' in update || !('irradiance' in update)) fail('irradianceGrid.update: expected irradiance');
+  function write(change: IrradianceGridChange): void {
+    if ('weight' in change) fail('irradianceGrid.update: a weight requires a grid set');
+    // A probe box hands its range updates to the grid it keeps, boxId and all.
+    const update = change as IrradianceGridUpdate;
+    if (storage === undefined && ('boxId' in change || update.gridId !== undefined)) fail('irradianceGrid.update: gridId requires a grid set, boxId probe boxes');
     const first = update.firstProbe === undefined ? 0 : update.firstProbe;
     const irradiance = update.irradiance, ranged = update.probeCount !== undefined;
     const count = ranged ? update.probeCount : irradiance.length / RGB_PER_PROBE;
@@ -202,7 +201,7 @@ export function packIrradianceGrid(desc: IrradianceGridDesc, storage?: Float32Ar
     if (ranged && irradiance.length !== probes * RGB_PER_PROBE) {
       fail('irradianceGrid.update: with probeCount, irradiance must hold the whole grid');
     }
-    const bounds = 'bounds' in update ? update.bounds : undefined;
+    const bounds = update.bounds;
     const moved = bounds === undefined || held(bounds) ? undefined : checkedBounds(bounds, size);
     if (moved !== undefined && count !== probes) fail('irradianceGrid.update: new bounds must replace every probe');
     const next = moved === undefined ? spacing : moved.inverseSpan;
@@ -262,7 +261,8 @@ export function packIrradianceGrid(desc: IrradianceGridDesc, storage?: Float32Ar
     packed.first = moved === undefined ? start : 0;
     packed.end = start + count * PROBE_FLOATS;
   }
-  const packed = { probes, visibility, data, first: 0, end: 0, write, active: 1 };
+  const flush: PackedIrradianceGrid['flush'] = upload => upload(packed.first, packed.end);
+  const packed = { probes, visibility, data, first: 0, end: 0, write, flush, active: 1 };
   if (desc.offsets !== undefined && desc.offsets.length !== probes * 3) fail('irradianceGrid.offsets: expected three floats per probe');
   function clearOffsets(): void {
     for (let p = 0; p < probes; p++) data[HEADER_FLOATS + p * PROBE_FLOATS + OFFSET_FLOAT] = 0;
@@ -321,6 +321,7 @@ export function packIrradianceField(desc: IrradianceGridSource): PackedIrradianc
   }
   const packed = {
     probes, data, visibility: members.some(m => m.visibility), ends, active, first: 0, end: length,
+    flush: (upload: (first: number, end: number) => void) => upload(packed.first, packed.end),
     write(change: IrradianceGridChange) {
       if ('boxId' in change) fail('irradianceGrid.update: a grid set has no boxes');
       const i = byId.get(change.gridId ?? '');

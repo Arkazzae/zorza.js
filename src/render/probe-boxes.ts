@@ -7,8 +7,10 @@
 import { fail } from '../core/assert.ts';
 import {
   checkedWeight, packIrradianceGrid,
-  type IrradianceGridChange, type IrradianceGridDesc, type IrradianceGridUpdate, type PackedIrradianceGrid,
+  type IrradianceGridCaps, type IrradianceGridChange, type IrradianceGridDesc, type IrradianceGridUpdate, type PackedIrradianceGrid,
 } from './irradiance-grid.ts';
+import type { prepareGlProbeBoxes } from './gl/probe-boxes.ts';
+import type { createGpuProbeBoxes } from './probe-boxes-webgpu.ts';
 import { createProbeCells, PROBE_CELLS, probeCellsVec4, type ProbeCellBox } from './probe-cells.ts';
 
 type Triple = readonly [number, number, number];
@@ -84,8 +86,9 @@ export type ProbeBoxChange =
 
 /** The value of `SceneOptions.irradianceGrid` that {@link probeBoxes} makes. From 0.9.0. */
 export interface ProbeBoxesSource {
-  /** The receiver's shader text of one backend. The renderer loads it when it creates the scene. */
-  load(backend: 'webgpu' | 'webgl2'): Promise<string>;
+  /** The code of one backend that makes the scene's copy. The renderer loads it when it creates the scene. */
+  load(backend: 'webgpu'): Promise<typeof createGpuProbeBoxes>;
+  load(backend: 'webgl2'): Promise<typeof prepareGlProbeBoxes>;
   /** The CPU side of one scene's copy. The renderer calls it when it creates the scene. */
   pack(): PackedIrradianceGrid;
 }
@@ -199,6 +202,21 @@ export function packProbeBoxes(options: ProbeBoxesOptions): PackedIrradianceGrid
     cells.put(slot, box);
   }
 
+  /**
+   * Whether the placement an update of probes carries is the one the box has: a game may hand on the description or the
+   * producer's grid it added the box with, plus a probe range.
+   */
+  function repeats(box: Box, change: object): boolean {
+    const { position, rotation, size, bounds } = change as Partial<ProbeBoxDesc> & { bounds?: IrradianceGridDesc['bounds'] };
+    for (let i = 0; i < 3; i++) {
+      if (position !== undefined && position[i] !== box.position[i]) return false;
+      if (size !== undefined && size[i] !== box.half[i] * 2) return false;
+      if (bounds !== undefined && (Math.fround(bounds.min[i]) !== Math.fround(-box.half[i]) || Math.fround(bounds.max[i]) !== Math.fround(box.half[i]))) return false;
+    }
+    for (let i = 0; i < 4; i++) if (rotation !== undefined && rotation[i] !== box.rotation[i]) return false;
+    return true;
+  }
+
   function find(id: string): Box {
     return byId.get(id) ?? fail(`irradianceGrid.update: unknown boxId '${String(id)}'`);
   }
@@ -224,7 +242,7 @@ export function packProbeBoxes(options: ProbeBoxesOptions): PackedIrradianceGrid
         if ('irradiance' in change || 'position' in change || 'rotation' in change) fail('irradianceGrid.update: change a weight, a pose or probes separately');
         cells.weigh(box.slot, checkedWeight(change.weight));
       } else if ('irradiance' in change) {
-        if ('bounds' in change || 'position' in change || 'rotation' in change) fail('irradianceGrid.update: change the pose or the probes of a box, not both; a new size needs a new box');
+        if (!repeats(box, change)) fail('irradianceGrid.update: change the pose or the probes of a box, not both; a new size needs a new box');
         box.grid.write(change);
         dirty(box.payload * 4 + box.grid.first, box.payload * 4 + box.grid.end);
       } else {
@@ -251,16 +269,15 @@ export function packProbeBoxes(options: ProbeBoxesOptions): PackedIrradianceGrid
   }
   cells.relist();
   count();
+  rangeCount = 0;
 
   return {
-    data, visibility: true, first: 0, end: data.length, boxes: true,
+    data, visibility: true, first: 0, end: data.length,
     get probes() { return used; },
     get active() { return active; },
     write,
-    flush(upload: (first: number, end: number) => void) {
+    flush(upload, caps: { -readonly [K in keyof IrradianceGridCaps]: IrradianceGridCaps[K] }) {
       for (let i = 0; i < rangeCount; i++) upload(ranges[i * 2], ranges[i * 2 + 1]);
-    },
-    report(caps) {
       caps.probes = used;
       caps.boxes = byId.size;
       caps.crowdedCells = cells.crowded;
@@ -275,11 +292,7 @@ export function packProbeBoxes(options: ProbeBoxesOptions): PackedIrradianceGrid
  * `Scene.updateIrradianceGrid`. From 0.9.0.
  */
 export function probeBoxes(options: ProbeBoxesOptions): ProbeBoxesSource {
-  return {
-    async load(backend) {
-      return backend === 'webgpu' ? (await import('../../shaders/probe-boxes.wgsl.ts')).PROBE_BOXES_WGSL
-        : (await import('../../shaders/gl/probe-boxes.glsl.ts')).PROBE_BOXES_GLSL;
-    },
-    pack: () => packProbeBoxes(options),
-  };
+  const load = async (backend: 'webgpu' | 'webgl2') => backend === 'webgpu' ? (await import('./probe-boxes-webgpu.ts')).createGpuProbeBoxes
+    : (await import('./gl/probe-boxes.ts')).prepareGlProbeBoxes;
+  return { load: load as ProbeBoxesSource['load'], pack: () => packProbeBoxes(options) };
 }
