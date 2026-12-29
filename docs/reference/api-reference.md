@@ -19,6 +19,7 @@ For the export names available from each package entry, see the [runtime export 
 | [Exposure meter and film curve](api/tone.md) | `zorzajs/tone` | `createExposureMeter`, `createFilmCurve` |
 | [2D renderer](api/2d.md) | `zorzajs/2d` | `createEngine2D`, cameras, sprites, data textures, palettes, shape batches, tiled surfaces, hooks, bloom, targets and capture |
 | [Marching Cubes](api/marching-cubes.md) (experimental) | `zorzajs/marching-cubes` | `createFieldChunk`, `editFieldChunks`, `chunkMeshInput`, `chunkRanges`, `marchingCubes` |
+| [Wireframe](api/wireframe.md) (experimental) | `zorzajs/wireframe` | `wireframeLines` |
 | [Content, Geometry, Models, Normal Maps](api/content-and-geometry.md) | `zorzajs`, `zorzajs/geometry`, `zorzajs/exr`, `zorzajs/svg`, `zorzajs/font` | `parseExr`, `svgShapes`, `textShapes`, `SceneContent`, `MaterialDesc`, `TextureDesc`, `LightDesc`, `buildMesh`, `buildMeshes`, `geometry.*`, `createModel`, `normalMapFromHeight` |
 | [Asset exchange](api/exchange.md), [Model files](api/model-files.md) | `zorzajs/exchange` | glTF and GLB export; **experimental** OBJ, PLY and STL import and export |
 | [Cluster LOD](api/cluster-lod.md) | `zorzajs/cluster-lod` | Per-camera detail, depth culling, paged meshes and GI proxies |

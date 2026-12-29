@@ -473,6 +473,7 @@ export interface LazyModule {
  */
 export const LAZY: readonly LazyModule[] = [
   { path: 'src/asset/marching-cubes.ts', why: 'the surfaces and editable chunks of zorzajs/marching-cubes' },
+  { path: 'src/render/wireframe.ts', why: 'the edges of a mesh, zorzajs/wireframe' },
   { path: 'src/css3d/index.ts', why: 'the optional entry zorzajs/css3d; the engine never loads it' },
   { path: 'src/css3d/panels.ts', why: 'the panels of zorzajs/css3d' },
   { path: 'src/css3d/matrix.ts', why: 'the matrices of zorzajs/css3d' },

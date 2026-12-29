@@ -37,6 +37,7 @@
     "./fetch-pack/worker": "./src/asset/fetch-pack-worker.ts",
     "./geometry": "./src/asset/geometry.ts",
     "./marching-cubes": "./src/asset/marching-cubes.ts",
+    "./wireframe": "./src/render/wireframe.ts",
     "./controls": "./src/scene/controls.ts",
     "./background": "./src/render/background.ts",
     "./upscale": "./src/render/upscale.ts",

@@ -92,6 +92,8 @@ canvas.addEventListener('pointerdown', (e) => {
 
 ## Drawing and picking 3D points and lines
 
+For the edges of a mesh, `wireframeLines` of [`zorzajs/wireframe`](../reference/api/wireframe.md) gives the geometry.
+
 Enable `SceneOptions.lines: true` to draw world-space point clouds, independent line segments, and connected strips with pixel-accurate sizes at any render scale.
 
 ```ts
