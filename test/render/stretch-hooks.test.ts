@@ -46,6 +46,23 @@ test('fixed placements prune unreachable variants and retain submesh overrides a
   assert.equal((await planStretch(content, { mergeStatics: false }, () => true)).stretchMaterials, undefined, 'spawned glass');
 });
 
+test('a stretched wall with an attribute loads beside an empty list of hooks or shaders, as beside none', async () => {
+  // A level passes the list it has, which may hold nothing: no hook is there to carry the attribute into a merged mesh.
+  const wall = { meshes: [panel], materials: [{ name: 'plain' }], statics: [{ mesh: 0, scale: [1, 2, 1] as [number, number, number] }] };
+  for (const options of [{}, { hooks: [] }, { shaders: [] }]) {
+    const fake = installFakeWebGpu();
+    try {
+      const engine = await createEngine(fake.canvas, { backend: 'webgpu', tier: 'high' });
+      const scene = await engine.createScene(wall, options);
+      engine.frame(scene, engine.createCamera(), 16);
+      assert.deepEqual(fake.misuse, [], JSON.stringify(options));
+      engine.destroy();
+    } finally {
+      fake.restore();
+    }
+  }
+});
+
 test('the uniform scale fast path cannot bypass validation', async () => {
   for (const scale of [0, NaN, Infinity, -Infinity, [1, 0, 1]]) {
     const content = resolveContent({ meshes: [panel], statics: [{ mesh: 0, scale }] });
