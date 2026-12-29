@@ -50,6 +50,20 @@ A page that cannot start the worker reads on the calling thread and writes one c
 
 `FetchPackOptions` is `StreamPackOptions` with `init`, the options of the request (its `signal` gives the load up), and `worker`.
 
+A worker of your own is one file with one import. A bundler that does not emit the engine's worker emits this one, because the page's code names it:
+
+```ts
+// pack-worker.ts
+import 'zorzajs/fetch-pack/worker';
+```
+
+```ts
+import { fetchPack } from 'zorzajs/fetch-pack';
+
+const worker = new Worker(new URL('./pack-worker.ts', import.meta.url), { type: 'module' });
+const pack = await fetchPack('level.bin', { worker });
+```
+
 ### `openPackStream(stream, options?)`
 
 ```ts
