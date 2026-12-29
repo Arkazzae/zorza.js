@@ -277,7 +277,7 @@ engine.start(scene, camera, () => {
 
 With your own `AnimWorld`, call `throttle.update` before `world.update(dt)`.
 
-By default an instance keeps the full rate while it is at least a tenth of the view's height. Below that it is posed every 2nd frame, below a twentieth every 3rd and below a fortieth every 4th. Pass `steps` to change this. The instances of one interval are spread over the frames, so each frame does about the same work.
+By default an instance keeps the full rate while it is at least a tenth of the view's height. Below that it is posed every 2nd frame, below a twentieth every 3rd and below a fortieth every 4th. A model whose joints all lie at one point, such as a door or a fan with one animated node, has no size to go by and keeps the full rate. Pass `steps` to change this. The instances of one interval are spread over the frames, so each frame does about the same work.
 
 A held pose differs from the full-rate one. For a walk, the farthest joint lags by up to about 2 pixels at 1080 lines with the default steps. Poses are held, not blended: blending would cost an upload of every instance each frame and would lag further.
 

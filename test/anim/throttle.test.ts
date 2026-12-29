@@ -275,3 +275,15 @@ test('remove, removed instances, models and bad options', () => {
   assert.throws(() => createAnimThrottle({ steps: [{ height: 0.1, interval: 2 }, { height: 0.2, interval: 3 }] }), /step 1/);
   assert.throws(() => createAnimThrottle({ steps: [{ height: 0.1, interval: 3 }, { height: 0.05, interval: 3 }] }), /step 1/);
 });
+
+test('a model whose joints lie at one point has no size to go by and keeps the full rate, near and far', () => {
+  const one = createSkeleton({ ...skeletonData({ names: ['fan'], parents: [-1], offsets: [[0, 0, 0]] }) });
+  const world = createAnimWorld(), throttle = createAnimThrottle();
+  const inst = world.add(one);
+  throttle.add(inst);
+  for (const z of [-3, -2000]) {
+    world.setWorldTransform(inst, 0, 0, z, 0, 0, 0, 1, 1);
+    throttle.update(camera());
+    assert.equal(inst.interval, 1, `at ${-z} m`);
+  }
+});
