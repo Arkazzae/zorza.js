@@ -25,7 +25,8 @@ export function bindNativeS5(scene: Scene, spec: ClosedFormParticles): S5Binding
   function remember(slot: number): void {
     counts.push(() => state!.head[slot] - state!.tail[slot]);
   }
-  api.timeScale = 0;
+  // All but held, since sync sets the clock: a burst waits while the clock stands still.
+  api.timeScale = 1e-9;
   for (let i = 0; i < PLUME_EMITTERS; i++) {
     const plume = scene.addEmitter('s5-plume', { position: spec.sources.subarray(i * 3, i * 3 + 3) });
     if (!plume.alive) throw new Error(`particles: could not add plume ${i}`);

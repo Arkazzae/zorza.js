@@ -621,8 +621,9 @@ function prepareFrame(st: SystemState, out: Mutable, camera: Camera): void {
         n = Math.floor(acc);
         st.acc[slot] = acc - n;
       }
-      const burst = st.bursts[slot];
-      st.bursts[slot] = 0;
+      // While the clock stands still a burst waits for it: a hit-stop's sparks come when the game runs on.
+      const burst = out.api.timeScale === 0 ? 0 : st.bursts[slot];
+      st.bursts[slot] -= burst;
       let room = cap - (st.head[slot] - st.tail[slot]);
       const stream = Math.min(n, room);
       room -= stream;
