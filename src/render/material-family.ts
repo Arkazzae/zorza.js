@@ -37,6 +37,7 @@ function join(a: MaterialFamily, b: MaterialFamily): MaterialFamily {
       return upper(word2) !== 0 ? b.glsl!(base, word2, multisampled) : base;
     },
     ownSpace: m => b.ownSpace!(m),
+    render: b.render,
     vertex: (text, word2) => b.vertex?.(text, word2) ?? text,
     bind: (gl, program) => { a.bind?.(gl, program); b.bind?.(gl, program); },
     glMaps: (...args) => {

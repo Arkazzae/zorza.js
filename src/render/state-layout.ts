@@ -6,7 +6,7 @@ import { M_BASE_COLOR, M_EMISSIVE, M_PBR, REGION_CLEARCOAT } from './material-la
 
 /** Second-word bits below this one are the lobes' (lobe-layout.ts). */
 export const STATE_BITS_FIRST = 12;
-/** The family's bits: 12 to 15. From 16 the word is the shaped lights' (src/lights/lamp-bits.ts). */
+/** The family's bits of the shader text: 12 to 15. 16 to 18 are the shaped lights' (src/lights/lamp-bits.ts). */
 export const STATE_BITS = 0xf000;
 /** The second word's bit: the material has a separate occlusion map (MaterialDesc.occlusion). */
 export const FEATURE_AO = 1 << 12;
@@ -21,6 +21,10 @@ export const FEATURE_BUMP = 1 << 14;
 export const FEATURE_COVERAGE = 1 << 15;
 /** The group bit of a layout with the height map and its sampler: the one bit above a hook's texture shape id. */
 export const GROUP_BUMP = 1 << 31;
+
+/** Second word: the id of the material's render state (render-states.ts), 0 for the default one. */
+export const STATE_ID_SHIFT = 19;
+export const STATE_ID = 31 << STATE_ID_SHIFT;
 
 /** The parameter regions of the states family's numbers, after the lobes' two (ME_*). */
 export const REGION_STATES = REGION_CLEARCOAT + 3;

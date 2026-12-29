@@ -326,6 +326,8 @@ interface GlCalls {
   /** The states' (material-states.ts): whether a material's statics keep the mesh's own space, and its vertex text's edits. */
   ownSpace?: (m: MaterialDesc) => boolean;
   vertex?: (text: string, word2: number) => string;
+  /** The states' pipeline state (render-states.ts). */
+  render?: typeof import('./render-states.ts').RENDER_STATES;
   glMaps?: (
     m: MaterialDesc, pick: Parameters<typeof import('./gl/lobes.ts').glLobeMaps>[1], host: import('./gl/scene.ts').GlSceneHost,
     samplerFor: typeof import('./gl/scene.ts').samplerFor,

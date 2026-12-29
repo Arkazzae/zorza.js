@@ -680,6 +680,13 @@ export interface MaterialDesc {
    * impostor.
    */
   readonly alphaToCoverage?: boolean;
+  /**
+   * Moves the surface in the depth test only, so that paint or a stamp lying on another surface draws over it. A number
+   * is `constant`, in steps of the depth buffer: each is about 1.2e-7 of the distance. `slope` adds that many times the
+   * triangle's depth change over a pixel. Positive is toward the viewer. Shadows do not move. Picking moves by
+   * `constant` alone, read from the mesh's materials and a static's overrides.
+   */
+  readonly depthBias?: number | { readonly constant?: number; readonly slope?: number };
   /** Slots that sample MeshDesc.secondaryUv. Their placements are relative to that stream, and instance UV transforms apply only to the primary set. */
   readonly secondaryUv?: readonly SecondaryUvSlot[];
   /**

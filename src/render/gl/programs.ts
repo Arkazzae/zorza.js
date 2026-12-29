@@ -46,7 +46,7 @@ const SUPPORTED = TEX_ALL | UVX_ALL | UNLIT | FEATURE_COLORS | FEATURE_STRETCH |
   | FEATURE_DISPERSION | FEATURE_GLASS_FALLBACK | FEATURE_CLEARCOAT_ALL | FEATURE_IMPOSTOR | FEATURE_VOLUME_FADE;
 
 /** Second-word bits they draw (materials.ts materialFeatures2). */
-const SUPPORTED2 = 0xf1ff;
+const SUPPORTED2 = 0xf8f1ff;
 
 /**
  * What the WebGL 2 renderer cannot draw yet in a forward feature word, as words for an error message, or null
@@ -96,8 +96,8 @@ export interface GlVariant {
   readonly mirror: boolean;
   /** Premultiplied blending, no depth writes. */
   readonly blend: boolean;
-  /** Alpha to coverage (MaterialDesc.alphaToCoverage): a mask variant whose alpha takes the pixel's samples. */
-  readonly coverage: boolean;
+  /** The draws' state beyond these flags (render-states.ts: depth bias, alpha to coverage), else null. */
+  readonly state: import('../render-states.ts').GlDrawState | null;
   readonly volumeCoverage?: number;
   readonly exactGlass?: boolean;
   /** Its casters' shadow depth program: null for blended variants (they cast none) and in a scene without shadow maps. */
@@ -352,7 +352,7 @@ export function planVariant(p: GlPrograms, features: FeatureTable, variant: numb
   const casts = depth !== null && (hook === null || hook.castShadows);
   const depthHook = casts && hook !== null && hook.vertex ? hook : null;
   // The shaped lights' bits of the forward mode (src/lights/lamp-bits.ts, 16-18) go on as bits of the second word.
-  const stock = optionsOf(word, layout, alpha, custom, forwardMode, word2 | forwardMode & 458752);
+  const stock = optionsOf(word, layout, alpha, custom, forwardMode, word2 & ~0xf80000 | forwardMode & 458752);
   const grid = (forwardMode & GL_IRRADIANCE_GRID) !== 0 && receivesIrradianceGrid(word, alpha, hook);
   return { layout, alpha, doubleSided, word, forward: grid ? { ...stock, irradianceGrid: forwardMode & (GL_IRRADIANCE_GRID | GL_IRRADIANCE_SET | GL_IRRADIANCE_BOXES) } : stock, depth: casts ? depth : null, hook, depthHook };
 }
@@ -384,8 +384,8 @@ export function ensureVariant(p: GlPrograms, features: FeatureTable, variant: nu
   }
   const v: GlVariant = {
     program, layout: plan.layout, cull: plan.doubleSided === 0, mirror: (plan.word & FEATURE_MIRROR) !== 0, blend: plan.alpha === ALPHA_BLEND, depth,
-    // state-layout.ts FEATURE_COVERAGE, not imported: that module stays out of the start.
-    coverage: (plan.forward.features2! & 32768) !== 0,
+    // 32768: state-layout.ts FEATURE_COVERAGE, not imported: that module stays out of the start.
+    state: optional.m?.render?.gl(variantWord2(features, variant), (plan.forward.features2! & 32768) !== 0) ?? null,
     hook: plan.hook, exactGlass: plan.forward.glass && !plan.forward.glassFallback, volumeCoverage: plan.forward.volumeGlass ? 1 : plan.forward.volumeFade ? 2 : 0,
   };
   table[variant] = v;
