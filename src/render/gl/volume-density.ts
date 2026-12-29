@@ -10,7 +10,7 @@ export interface GlVolumeDensity {
 export function createGlVolumeDensity(owner: GlOwner, memory: GpuMemory, size: VolumeGridSize, repeat = false): GlVolumeDensity {
   const { gl } = owner, { width, height, depth } = size;
   const grid = { width, height, depth };
-  checkVolumeGridSize(grid, gl.getParameter(gl.MAX_3D_TEXTURE_SIZE));
+  if (!gl.isContextLost()) checkVolumeGridSize(grid, gl.getParameter(gl.MAX_3D_TEXTURE_SIZE));
   const { handle } = createGlTexture(owner, memory, {
     label: 'volume density', target: gl.TEXTURE_3D, internalFormat: gl.R8, width, height, layers: depth, bytesPerTexel: 1,
   });
