@@ -42,7 +42,9 @@ const camera = engine.createCamera({ position: [2.8, 2.2, 4], target: [0, 0.7, 0
 requestAnimationFrame(now => engine.frame(scene, camera, now));
 ```
 
-Extend the grid slightly past every floor, wall and ceiling. Without a sky, surfaces outside the grid receive no light from it and reflect none in later bounces.
+End the grid on the faces of the floor, walls and ceiling. With solid walls it may go past them by less than half their thickness: the producer moves those probes into the room. Behind a wall that is a single face, probes stay dark and darken the wall.
+
+Without a sky, surfaces outside the grid receive no light from it and reflect none in later bounces.
 
 Use [`bounces`](../reference/api/gi.md#bounced-light) for up to eight additional generations of reflected light.
 
