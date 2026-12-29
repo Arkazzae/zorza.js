@@ -24,10 +24,11 @@ import {
 } from './events.ts';
 import { FormatSupport, rankSources, resolveSpec, type ResolvedSource } from './formats.ts';
 import { entryToDef, type LibraryEntry, type LibraryRule } from './library.ts';
+import type { ListenerWalls, Split } from './listeners.ts';
 import { BufferCache, CacheEntry, ENTRY_ERROR, ENTRY_READY } from './loader.ts';
 import { Mixer, type Bus } from './mixer.ts';
 import { Reverb, resolveReverb } from './reverb.ts';
-import { Listener, coneGain, distanceModelIndex, setAt } from './spatial.ts';
+import { Listener, coneAt, distanceModelIndex, setAt } from './spatial.ts';
 import { Shaper, distanceCurve, setAux } from './shaping.ts';
 import { clipFromRegion, groupVariants, parseSprite, startDuration, wholeClip, type SpriteJson, type SpriteRegion } from './sprite.ts';
 import { createStats, type AudioStats } from './stats.ts';
@@ -162,7 +163,14 @@ export interface PlayTarget {
 export class AudioEngine {
   readonly stats: AudioStats = createStats();
   readonly events: AudioEvents;
+  /** Listener 0: the one a game with one player has. */
   readonly listener = new Listener();
+  /** @internal The listeners of a split screen (listeners.ts), once one of them is more than `listener`. */
+  split: Split | null = null;
+  /** @internal createListeners(): checks an index and makes `split`. */
+  listening: ((index: number) => Split) | null = null;
+  /** @internal createRooms(): the walls, as the choice of a listener needs them. */
+  walls: ListenerWalls | null = null;
   readonly support = new FormatSupport();
   readonly lifecycle: Lifecycle;
   readonly cache: BufferCache;
@@ -177,7 +185,7 @@ export class AudioEngine {
   /** @internal The envelope code, once createDialogue() has handed it over. */
   envelopes: EnvelopeCode | null = null;
   /** @internal What createMusic() and createDialogue() made for this engine, so a second call returns it. */
-  readonly parts: { music?: object; dialogue?: object; rooms?: object } = {};
+  readonly parts: { music?: object; dialogue?: object; rooms?: object; listeners?: object } = {};
   private mixerRef: Mixer | null = null;
   /** @internal Gains, filters and sends of playing sounds; made with the graph. */
   shaper!: Shaper;
@@ -208,7 +216,8 @@ export class AudioEngine {
   private readonly maxStreams: number;
   private readonly fetchFn: (url: string) => Promise<ResponseLike>;
   private readonly makeElement: (() => MediaElementLike) | null;
-  private listenerApplied = -1;
+  /** @internal The version of the pose the context's AudioListener last got; -1 makes the next update() write it. */
+  listenerApplied = -1;
   private cacheVersion = -1;
   private masterVolume = 1;
   private masterMuted = false;
@@ -694,10 +703,11 @@ export class AudioEngine {
     return this.playInto(sound, o, null);
   }
 
-  playInto(sound: string | number, o: PlayOptions | undefined, target: PlayTarget | null): Sound {
+  playInto(sound: string | number, o: PlayOptions | undefined, target: PlayTarget | null, head = false): Sound {
     this.watchUpdate();
     const rec = typeof sound === 'number' ? this.sounds[sound] : this.byName.get(sound);
     if (!rec || this.lifecycle.disposed) { this.stats.refusedPlays++; this.events.push(EV_REFUSED, 0, rec ? rec.index : -1, this.now); return this.refused; }
+    if (o?.listener !== undefined) this.needListeners('play({ listener })')(o.listener);
     const ctx = this.graph();
     const now = ctx.currentTime;
     if (rec.cooldown > 0 && this.clock - rec.lastPlay < rec.cooldown) return this.refuse(rec, now);
@@ -779,6 +789,7 @@ export class AudioEngine {
     // Streams do not virtualise: a paused element would not advance.
     v.virtualize = rec.virtualize && v.loop && !rec.stream;
     v.spatial = rec.spatial;
+    v.head = head;
     v.x = o?.x ?? 0; v.y = o?.y ?? 0; v.z = o?.z ?? 0;
     v.ox = 0; v.oy = 0; v.oz = 0;
     v.model = rec.model; v.ref = rec.ref; v.maxDistance = rec.maxDistance; v.rolloff = rec.rolloff;
@@ -818,6 +829,8 @@ export class AudioEngine {
     v.gain = o?.gain !== undefined && o.gain >= 0 && o.gain < Infinity ? o.gain : 1;
     v.lowpass = o?.lowpass !== undefined && o.lowpass > 0 ? o.lowpass : Infinity;
     v.sendMask = 0;
+    v.presence = 1;
+    v.heard?.reset(o?.listener ?? -1);
     v.occlusion = -1; v.occlusionTarget = 0; v.occlusionGain = 1; v.occlusionHz = Infinity;
     v.shaped = v.gain !== 1 || v.lowpass !== Infinity || (v.spatial !== SPATIAL_NONE && (v.air > 0 || v.curve !== null));
     if (o?.reverbSend !== undefined) this.writeSend(v, 0, o.reverbSend);
@@ -949,9 +962,10 @@ export class AudioEngine {
     // The fade-in starts when the voice does (queued voices start late).
     if (v.fadeIn > 0) { v.gainTrack.reset(0); v.gainTrack.ramp(v.volume, v.fadeIn, v.fadeCurve, at, now); }
     if (v.streamUrl && !this.acquirePlayer(v)) { this.finishRefused(v, now); return false; }
-    const ch = this.acquireChannel(v, now, false);
+    const deaf = this.split?.deaf(v);
+    const ch = deaf ? null : this.acquireChannel(v, now, false);
     if (!ch) {
-      if (v.virtualize) {
+      if (v.virtualize || deaf) {
         v.state = V_VIRTUAL;
         this.stats.virtualisations++;
         this.events.push(EV_VIRTUAL, v.handle, v.sound, now);
@@ -990,15 +1004,19 @@ export class AudioEngine {
     }
     ch.voice = v;
     v.channel = ch;
+    if (v.heard !== null) v.heard.w = 1;
     const route = v.spatial >= SPATIAL_EQUALPOWER ? 1 : 0;
     if (route === 1) this.configurePanner(v, ch.ensurePanner(ctx), t);
     ch.routeTo(route, v.dest!);
     if (declickIn) { ch.gateTrack.set(0, t, now); ch.gateTrack.ramp(1, this.declick, 'linear', t, now); }
     else ch.gateTrack.set(1, t, now);
     v.gainTrack.bind(ch.amp.gain, t);
-    this.measureSpatial(v);
     // What a game's occlusion query throws reaches play(), and the sound gives its channel back.
-    if (this.startHook !== null) try { this.startHook(v); } catch (error) { this.finishRefused(v, now); throw error; }
+    try {
+      this.measureSpatial(v);
+      if (this.startHook !== null) this.startHook(v);
+    } catch (error) { this.finishRefused(v, now); throw error; }
+    this.split?.bind(v, ch, t, now);
     setAux(v);
     ch.lastAux = v.aux;
     ch.lastPan = v.spatial === SPATIAL_STEREO ? v.spatialPan : v.spatial === SPATIAL_NONE ? v.pan : 0;
@@ -1010,7 +1028,7 @@ export class AudioEngine {
       s.at = t; s.now = now;
       s.apply(v, ch, true);
     }
-    v.listenerVersion = this.listener.version;
+    v.listenerVersion = this.split?.stamp(v) ?? this.listener.version;
     v.posDirty = false;
     if (v.media) this.connectPlayer(v, ch);
     else this.startSource(v, ch, t, this.positionAt(v, t));
@@ -1065,7 +1083,7 @@ export class AudioEngine {
     // A curve is applied by the aux gain: the panner keeps only the side and the cone.
     if (v.curve !== null) { p.distanceModel = 'inverse'; p.refDistance = 1; p.rolloffFactor = 0; }
     p.coneInnerAngle = v.coneInner; p.coneOuterAngle = v.coneOuter; p.coneOuterGain = v.coneOuterGain;
-    this.writePannerPosition(v, p, t);
+    if (this.split === null) this.writePannerPosition(v, p, t);
   }
 
   private writePannerPosition(v: Voice, p: PannerNode, t: number): void {
@@ -1080,14 +1098,19 @@ export class AudioEngine {
     }
   }
 
+  /** @internal Writes the voice's spatial values as heard: by the one listener, or by the one listeners.ts chooses. */
+  measureSpatial(v: Voice): void {
+    if (v.spatial === SPATIAL_NONE) { v.spatialGain = 1; v.distanceGain = 1; v.coneFactor = 1; v.spatialPan = 0; }
+    else if (this.split === null) this.measureFrom(v, this.listener);
+    this.split?.measure(v);
+  }
+
   /**
-   * Writes v.spatialGain (distance × cone, the spec formulas) and v.spatialPan.
-   * Results go into fields: doubles returned from calls V8 does not inline
-   * are boxed, and these run every frame for moving voices.
+   * @internal Writes v.distance, v.spatialGain (distance × cone, the spec formulas) and v.spatialPan of a spatial voice
+   * for one listener. Results go into fields: doubles returned from calls V8 does not inline are boxed, and these run
+   * every frame for moving voices.
    */
-  private measureSpatial(v: Voice): void {
-    if (v.spatial === SPATIAL_NONE) { v.spatialGain = 1; v.distanceGain = 1; v.coneFactor = 1; v.spatialPan = 0; return; }
-    const l = this.listener;
+  measureFrom(v: Voice, l: Listener): void {
     l.locateAt(v);
     const d = l.lastDistance, ref = v.ref, max = v.maxDistance, roll = v.rolloff;
     v.distance = d;
@@ -1107,10 +1130,7 @@ export class AudioEngine {
     }
     v.distanceGain = g;
     v.coneFactor = 1;
-    if (v.coneInner < 360 || v.coneOuter < 360) {
-      const p = l.position;
-      v.coneFactor = coneGain(v.x, v.y, v.z, v.ox, v.oy, v.oz, p[0], p[1], p[2], v.coneInner, v.coneOuter, v.coneOuterGain);
-    }
+    if (v.coneInner < 360 || v.coneOuter < 360) coneAt(v, l.position);
     v.spatialGain = g * v.coneFactor;
     v.spatialPan = l.lastPan;
   }
@@ -1120,7 +1140,7 @@ export class AudioEngine {
     if (v.muted) { v.audibility = 0; return; }
     v.gainTrack.sample(t);
     let a = v.gainTrack.current;
-    if (v.spatial !== SPATIAL_NONE) { this.measureSpatial(v); a *= v.spatialGain; }
+    if (v.spatial !== SPATIAL_NONE) { this.measureSpatial(v); a *= v.spatialGain * v.presence; }
     a *= v.gain * v.occlusionGain;
     if (v.groupTrack) { v.groupTrack.sample(t); a *= v.groupTrack.current; }
     if (v.bus) a *= v.bus.gainEstimate;
@@ -1361,9 +1381,10 @@ export class AudioEngine {
     setEnd(v);
     v.state = V_VIRTUAL; // positionAt must not report the paused position from here on
     if (v.media) { try { v.media.el.currentTime = v.pausedPos; } catch { /* */ } }
-    const ch = this.acquireChannel(v, now, false);
+    const deaf = this.split?.deaf(v);
+    const ch = deaf ? null : this.acquireChannel(v, now, false);
     if (ch) { v.startOffset = v.anchorPos; this.bindChannel(v, ch, at, now, true); }
-    else if (!v.virtualize) { v.state = V_PAUSED; return false; }
+    else if (!v.virtualize && !deaf) { v.state = V_PAUSED; return false; }
     this.duckDirty = true;
     this.refreshDucking(now);
     return true;
@@ -1598,6 +1619,7 @@ export class AudioEngine {
   private updateSpatial(v: Voice, now: number): void {
     const ch = v.channel;
     if (!ch) return;
+    if (this.split !== null) { this.split.write(v, ch, now); return; }
     if (v.spatial === SPATIAL_STEREO) {
       if (!v.posDirty && v.listenerVersion === this.listener.version) return;
       this.measureSpatial(v);
@@ -1707,6 +1729,12 @@ export class AudioEngine {
     this.listener.set(eye[0], eye[1], eye[2], target[0] - eye[0], target[1] - eye[1], target[2] - eye[2], up[0], up[1], up[2]);
   }
 
+  /** @internal Throws unless createListeners() was called; returns what it gave. */
+  needListeners(call: string): (index: number) => Split {
+    if (this.listening === null) throw new EngineError(`audio: ${call} needs createListeners(audio) first`);
+    return this.listening;
+  }
+
   // ---------------------------------------------------------------- frame
 
   /** Registers a per-frame hook (music, dialogue). */
@@ -1725,9 +1753,13 @@ export class AudioEngine {
     const now = ctx.currentTime;
     const m = this.mixerRef;
     m.estimate(now);
-    if (this.listenerApplied !== this.listener.version) {
-      this.listener.apply(ctx.listener, now);
-      this.listenerApplied = this.listener.version;
+    const split = this.split;
+    if (split !== null) split.dt = dt;
+    const ear = split === null ? this.listener : split.frame();
+    if (this.listenerApplied !== ear.version) {
+      ear.apply(ctx.listener, now);
+      this.listenerApplied = ear.version;
+      if (split !== null) split.moved = true;
     }
     let active = 0, virtual = 0, pending = 0, paused = 0, busy = 0;
     const threshold = this.virtualThreshold;
@@ -1739,7 +1771,11 @@ export class AudioEngine {
         case V_PLAYING: {
           const ch = v.channel!;
           if (!v.loop && ((v.buffer && now >= v.endTime) || ch.sourceEnded)) { this.finish(v, EV_ENDED, now); continue; }
+          // Chosen before the channel is written, so that a listener that jumped is heard in this update.
+          split?.advance(v);
           this.updateSpatial(v, now);
+          // A sound of a listener who left fades, then gives its channel up.
+          if (split?.left(v, now)) { this.virtualise(v, now); virtual++; continue; }
           if (v.virtualize && now >= v.startTime) {
             this.measureAudibility(v, now);
             if (v.audibility < threshold) { this.virtualise(v, now); virtual++; continue; }
@@ -1754,6 +1790,8 @@ export class AudioEngine {
         }
         case V_STOPPING:
           if (now >= v.stopAt) { this.finish(v, v.stopReason, now); continue; }
+          // A fading sound of another listener would turn with the context's listener.
+          split?.fade(v, now);
           active++;
           break;
         case V_VIRTUAL: {
@@ -1761,7 +1799,7 @@ export class AudioEngine {
           // Ahead of its time a sound counts at the level it is to reach: its fade-in has not begun, and waiting for
           // it to be heard would start the sound late.
           this.measureAudibility(v, v.startTime > now ? Infinity : now);
-          if (v.audibility > threshold * 2 || !v.virtualize) {
+          if ((v.audibility > threshold * 2 || !v.virtualize) && !this.split?.deaf(v)) {
             const ch = this.acquireChannel(v, now, true);
             if (ch) { this.realise(v, ch, now); active++; continue; }
           }
@@ -1794,6 +1832,7 @@ export class AudioEngine {
     for (let i = 0; i < this.channels.length; i++) if (this.channels[i].voice) busy++;
     if (this.duckDirty) this.refreshDucking(now);
     for (let i = 0; i < this.updaters.length; i++) this.updaters[i](dt, now);
+    if (split !== null) split.moved = false;
     if (this.duckDirty) this.refreshDucking(now);
 
     // Idle suspend (never for offline contexts; Lifecycle ignores those).
@@ -1980,6 +2019,16 @@ export class Sound {
 
   /** Loudness envelope (RMS, linear) at the time the listener hears now. */
   get envelope(): number { const v = this.voice; return v ? this.#e._envelope(v) : 0; }
+
+  /**
+   * The listener that hears the sound now, 0 to 3; -1 when nobody does, when the sound is over, and for a sound without
+   * a place whose play named none.
+   */
+  get listener(): number {
+    this.#e.needListeners('sound.listener');
+    const v = this.voice;
+    return v ? this.#e.split?.hearer(v) ?? (v.spatial === SPATIAL_NONE ? -1 : 0) : -1;
+  }
 
   /** Position of a spatial sound. Made on first use; reads and writes allocate nothing after that. */
   get position(): SoundPosition { return this.#p ??= new SoundPositionView(this); }
