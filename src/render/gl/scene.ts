@@ -27,7 +27,7 @@ import { createAmbient, type Ambient } from '../environment.ts';
 import type { GlIrradianceGrid } from './irradiance-grid.ts';
 import { createGlAmbientCube, type GlAmbientCube } from './environment.ts';
 import type { LightCulling } from '../cluster-lights.ts';
-import { checkStatics, DEFAULT_CLEAR_COLOR, type ResolvedContent, type ResolvedMaterial, type ResolvedTexture, checkViewContent, noteViewTargets, viewTargetIndices } from '../content-defaults.ts';
+import { checkStatics, DEFAULT_CLEAR_COLOR, type ResolvedContent, type ResolvedMaterial, type ResolvedTexture, checkViewContent, viewTargetIndices } from '../content-defaults.ts';
 import { checkLightmapSet } from '../environment.ts';
 import { createFog, type Fog } from '../fog.ts';
 export { resolveContent } from '../content-defaults.ts';
@@ -362,7 +362,12 @@ export async function buildGlScene(
   checkContent(content, opts, host.programs.rangeCompressed, glassFallback);
   checkStatics(content);
   // Visibility bits and view targets (camera views, content-defaults.ts): checked; an edit keeps them (view-edits.ts).
-  checkViewContent(content);
+  const targets = checkViewContent(content);
+  if (targets.length > 0) {
+    const views = await import('../view-notes.ts');
+    checkSceneOpen(mem, 'createScene');
+    views.checkTargetCount(targets);
+  }
   // Baked impostors: on impostor quads only (impostor-checks.ts), as on WebGPU; the check loads only for a scene with one.
   if (content.materials.some(m => impostorFeatures(m) !== 0)) {
     (await import('../impostor-checks.ts')).checkImpostorContent(content.meshes, content.statics, content.materials);
@@ -602,7 +607,7 @@ async function fillGlScene(
   // Enough static instances: culled by spatial groups (cull-tree.ts), loaded then.
   if (useHierarchy(spawned, CULL_HIERARCHY.instances)) dynamic.groups = new (await import('../cull-tree.ts')).InstanceGroups(dynamic);
   const targetIndices = viewTargetIndices(content);
-  const viewStaticBits = noteViewTargets(content, targetIndices, dynamic);
+  const viewStaticBits = targetIndices.length > 0 ? (await import('../view-notes.ts')).noteViewTargets(content, targetIndices, dynamic) : new Uint32Array(0);
   // After the lights (it writes their shadow words) and the statics (their box fits the cascades).
   lights.casters = opts.shadowCasters;
   const shadows = createGlShadows(host.record, mem, host.knobs, lights, shadowFrame);

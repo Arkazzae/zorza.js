@@ -23,7 +23,7 @@ import { fail } from '../core/assert.ts';
 import { DEFAULT_MAX_INSTANCES } from '../core/handle.ts';
 import { updateCameraSize, type Camera } from '../scene-contract/camera.ts';
 import type { MeshDesc, SceneContent } from '../scene-contract/content-types.ts';
-import { checkStatics, DEFAULT_CLEAR_COLOR, resolveContent, type ResolvedContent, type ResolvedMaterial, type ResolvedTexture, checkViewContent, noteViewTargets } from './content-defaults.ts';
+import { checkStatics, DEFAULT_CLEAR_COLOR, resolveContent, type ResolvedContent, type ResolvedMaterial, type ResolvedTexture, checkViewContent } from './content-defaults.ts';
 import {
   createForwardPipelines, DISPLAY_COLOR_FORMAT, ensureForwardVariants, ensureMorphLayouts, materialLayoutFor, pipelinesFor, type ForwardPipelines,
 } from './forward-pipelines.ts';
@@ -745,6 +745,9 @@ async function buildRenderScene(
   checkStatics(content);
   // Visibility bits (camera views, src/scene/views.ts) and view targets (TextureDesc.target); an edit keeps them (view-edits.ts).
   const viewTargetIndices = checkViewContent(content);
+  const views = viewTargetIndices.length > 0 ? await import('./view-notes.ts') : null;
+  if (views !== null) checkSceneOpen(mem, 'createScene');
+  views?.checkTargetCount(viewTargetIndices);
   const fog = opts.fog === undefined ? null : createFog(opts.fog);
   const fogSpace = fog?.space ?? null;
   const colorFormat = fogSpace === 'srgb' ? DISPLAY_COLOR_FORMAT : r.colorFormat;
@@ -1028,7 +1031,7 @@ async function buildRenderScene(
   // View targets: which materials sample each (bit t of a material's word in content order), and the visibility bits of
   // the statics that draw with them, which camera views are planned against (views-webgpu.ts).
   const viewTargets = viewTargetIndices.map((index) => ({ index, texture: textures[index], width: content.textures[index].target!.width, height: content.textures[index].target!.height }));
-  const viewStaticBits = noteViewTargets(content, viewTargetIndices, dynamic);
+  const viewStaticBits = views?.noteViewTargets(content, viewTargetIndices, dynamic) ?? new Uint32Array(0);
   // The shadow pass binds group 1 with its own layout: for KHR_materials_specular materials, groups without their textures.
   if (shadows.viewCount > 0) recordShadowBundles(world, device, r.shadowPipelines!.depth, shadows.currentGroup!, materials.shadowBindGroups);
   shadowFrame?.bindShadowScene(shadows, world, dynamic, arena, materials.shadowBindGroups, r.forward.drawLayout, hookStreams);
