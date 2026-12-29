@@ -119,6 +119,7 @@ export function toneMapperId(t: ToneMapper): number {
  * WebGLRenderer does both). Exact, to dither, for a pixel that is that colour alone, with bloom, the LUT, vignette and
  * grain off; a colour the tone mapper cannot produce (a channel of 255, or a saturation beyond its gamut) gives the
  * nearest one it reaches. Load time or rarely: it allocates nothing, but runs a bisection for 'agx'.
+ * It inverts the engine's tone mappers only: it does not know a film curve of zorzajs/tone.
  */
 export function sceneColorForDisplay(out: Float64Array, srgb: ArrayLike<number>, toneMapper: ToneMapper = 'neutral', exposure = 1): Float64Array {
   invertToneMap(out, toneMapperId(toneMapper), srgbToLinear(srgb[0]), srgbToLinear(srgb[1]), srgbToLinear(srgb[2]));
@@ -166,9 +167,10 @@ export const PostStruct = defineStruct('Post', [
   ['bloom', 'vec4f'],
   // auto exposure: x key × 2^compensation, y smallest multiplier, z largest multiplier, w 1 = snap (no adaptation)
   ['exposure', 'vec4f'],
-  // x adaptation rate towards brighter (1/s), y towards darker, z frame dt (s), w unused
+  // x adaptation rate towards brighter (1/s), y towards darker, z frame dt (s), w the strength of zorzajs/tone's meter
   ['adapt', 'vec4f'],
-  // depth of field: x CoC at infinity (half-res px), y focus distance / near plane, z largest radius (half-res px), w unused
+  // depth of field: x CoC at infinity (half-res px), y focus distance / near plane, z largest radius (half-res px);
+  // w: the centre weight of zorzajs/tone's meter. writePostUniforms writes neither of the two spare floats.
   ['dof', 'vec4f'],
 ]);
 
@@ -291,10 +293,8 @@ export function writePostUniforms(f32: Float32Array, u32: Uint32Array, s: PostSe
   f32[P_ADAPT] = Math.max(0, s.adaptBrighter);
   f32[P_ADAPT + 1] = Math.max(0, s.adaptDarker);
   f32[P_ADAPT + 2] = p.dt;
-  f32[P_ADAPT + 3] = 0;
   const maxRadius = Math.min(DOF_MAX_RADIUS, Math.max(1, s.maxBlur * p.canvasHeight * 0.5));
   writeCocAtInfinity(f32, s, p);
   f32[P_DOF + 1] = Math.max(s.focusDistance, 1e-3) / p.near;
   f32[P_DOF + 2] = maxRadius;
-  f32[P_DOF + 3] = 0;
 }

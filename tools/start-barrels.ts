@@ -62,12 +62,13 @@ function parse(code: string): ts.SourceFile {
 
 /**
  * Lazy modules an entry without the renderer asks for, which can only run once a scene exists: the outline passes of
- * `zorzajs/editing` and the upscaler of `zorzajs/upscale`. The analysis cannot know that, and would count them as
+ * `zorzajs/editing`, the upscaler of `zorzajs/upscale` and `zorzajs/tone`. The analysis cannot know that, and would count them as
  * loading the engine first, so every engine module they import would leave its barrel in every page. They are left out
  * of it, with what only they import, and keep their direct imports.
  */
 const OUTSIDE_THE_PLAN: ReadonlySet<string> = new Set([
   'dist/src/render/outline-pass.js', 'dist/src/render/gl/outline-pass.js', 'dist/src/render/upscale-webgpu.js',
+  'dist/src/render/tone-webgpu.js', 'dist/src/render/gl/tone.js',
 ]);
 
 /**

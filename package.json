@@ -37,6 +37,7 @@
     "./controls": "./src/scene/controls.ts",
     "./background": "./src/render/background.ts",
     "./upscale": "./src/render/upscale.ts",
+    "./tone": "./src/render/tone.ts",
     "./capture": "./src/render/cube-capture.ts",
     "./editing": "./src/scene/editing.ts",
     "./prefabs": "./src/scene/prefabs.ts",

@@ -94,7 +94,7 @@ export const EXPOSURE_GRID = 16;
  * The metered log2 luminance of the smallest bloom level: post-exposure.wgsl.ts (EXPOSURE_WGSL, or with `transparent`
  * EXPOSURE_TRANSPARENT_WGSL). `held`: the adapted value, which a transparent meter keeps when nothing is covered.
  */
-export function meterExposure(level: RgbaImage, transparent: boolean, held: number): number {
+export function meterExposure(level: RgbaImage, transparent: boolean, held: number, centerWeight = 0): number {
   let sum = 0, wsum = 0;
   const s = [0, 0, 0, 0];
   for (let y = 0; y < EXPOSURE_GRID; y++) {
@@ -103,7 +103,7 @@ export function meterExposure(level: RgbaImage, transparent: boolean, held: numb
       sample(level, u, v, s);
       const l = luma(s[0], s[1], s[2]);
       const r = Math.hypot(u - 0.5, v - 0.5) * 2;
-      const w = 1 + 2 * Math.min(Math.max(1 - r, 0), 1);
+      const w = (1 + 2 * Math.min(Math.max(1 - r, 0), 1)) * (1 - centerWeight * Math.min(r, 1));
       if (!transparent) {
         sum += Math.log2(Math.min(Math.max(l, 1e-5), 6e4)) * w;
         wsum += w;
@@ -133,18 +133,25 @@ export interface ExposureParams {
   readonly brighter: number;
   readonly darker: number;
   readonly dt: number;
+  /** zorzajs/tone's meter: the part of a change taken back (default 1) and the middle's extra weight (default 0). */
+  readonly strength?: number;
+  readonly centerWeight?: number;
+  /** EXPOSURE_KEY alone, without the compensation, where strength is below 1. */
+  readonly grey?: number;
 }
 
 /** One frame of the meter and the adaptation, `state` updated in place. */
 export function exposureFrame(level: RgbaImage, transparent: boolean, state: ExposureState, p: ExposureParams): ExposureState {
-  const metered = meterExposure(level, transparent, state.adapted);
+  const metered = meterExposure(level, transparent, state.adapted, p.centerWeight);
   const prev = state.adapted;
   const snap = p.snap || !state.initialised;
   const rate = metered > prev ? p.brighter : p.darker;
   const k = 1 - Math.exp(-p.dt * rate);
   const adapted = snap ? metered : prev + (metered - prev) * k;
   state.adapted = adapted;
-  state.multiplier = Math.min(Math.max(p.key / 2 ** adapted, p.min), p.max);
+  const s = p.strength ?? 1;
+  const used = adapted * s + Math.log2(p.grey ?? 0.18) * (1 - s);
+  state.multiplier = Math.min(Math.max(p.key / 2 ** used, p.min), p.max);
   state.initialised = true;
   state.metered = metered;
   return state;
