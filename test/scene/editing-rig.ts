@@ -37,12 +37,14 @@ export class EditingCanvasFake extends FakeCanvas {
   // The listeners of a GizmoCanvas take an Event, as HTMLElement's do; the fake dispatches plain objects.
   override addEventListener(type: string, fn: (event: Event) => void): void { super.addEventListener(type, fn as (e: object) => void); }
   override removeEventListener(type: string, fn: (event: Event) => void): void { super.removeEventListener(type, fn as (e: object) => void); }
+  /** A CSS scale of the canvas or of a holder of it: its rectangle and the client coordinates grow by it. */
+  scale = 1;
   getBoundingClientRect(): { left: number; top: number; width: number; height: number } {
-    return { left: 10, top: 20, width: this.clientWidth, height: this.clientHeight };
+    return { left: 10, top: 20, width: this.clientWidth * this.scale, height: this.clientHeight * this.scale };
   }
-  /** A pointer event at canvas CSS pixel (x, y). */
+  /** A pointer event on the canvas at its CSS pixel (x, y). */
   send(type: string, x: number, y: number, more: Record<string, unknown> = {}): void {
-    this.dispatch(type, { clientX: x + 10, clientY: y + 20, pointerId: 1, pointerType: 'mouse', button: 0, buttons: type === 'pointerup' ? 0 : type === 'pointermove' ? 0 : 1, ...more });
+    this.dispatch(type, { target: this, offsetX: x, offsetY: y, clientX: x * this.scale + 10, clientY: y * this.scale + 20, pointerId: 1, pointerType: 'mouse', button: 0, buttons: type === 'pointerup' ? 0 : type === 'pointermove' ? 0 : 1, ...more });
   }
 }
 

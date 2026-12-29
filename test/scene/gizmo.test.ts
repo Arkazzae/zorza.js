@@ -492,6 +492,27 @@ test('claimPointer keeps the orbit still in either listener order, and a press o
   }
 });
 
+test('a scaled canvas drags as a plain one, pressed on the canvas or on a child of the element', async (t) => {
+  const moved = async (scale: number, on: Record<string, unknown>): Promise<number[]> => {
+    const rig = await open(t);
+    rig.canvas.scale = scale;
+    const d = make(rig, PERSPECTIVE);
+    const o = rig.scene.add('sbox');
+    d.gizmo.attach(o);
+    const L = gizmoLength(PERSPECTIVE, WHOLE, [0, 0, 0]);
+    const from = project(PERSPECTIVE, WHOLE, [0, L * 0.85, 0]), to = project(PERSPECTIVE, WHOLE, [0, L * 1.6, 0]);
+    rig.canvas.send('pointerdown', ...from, on);
+    assert.ok(d.gizmo.dragging, `met at scale ${scale}`);
+    rig.canvas.send('pointermove', ...to, on);
+    rig.canvas.send('pointerup', ...to, on);
+    return [o.position.x, o.position.y, o.position.z];
+  };
+  const plain = await moved(1, {});
+  assert.ok(plain[1] > 0.1);
+  // A child's offsetX counts from its own corner, so it says nothing of the canvas.
+  for (const on of [{}, { target: {}, offsetX: 1, offsetY: 1 }]) near(await moved(0.5, on), plain, 'moved', 1e-9);
+});
+
 test('constant size on the screen: the handles follow the object and the camera, and rest without uploads', async (t) => {
   for (const spec of [PERSPECTIVE, ORTHOGRAPHIC]) {
     const rig = await open(t);

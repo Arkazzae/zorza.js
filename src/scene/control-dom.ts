@@ -2,8 +2,9 @@
 // wheel, the context menu and keys, and a remove that undoes all of it. Handlers run on input only, never per frame.
 
 import type { PointerClaim } from './pointer-claim.ts';
+import { at, locate } from './pointer-place.ts';
 
-/** The pointers a control holds: `count` of them, their ids and last client positions. */
+/** The pointers a control holds: `count` of them, their ids and last places on the element (pointer-place.ts). */
 export interface HeldPointers {
   count: number;
   readonly ids: number[];
@@ -16,7 +17,7 @@ export interface ControlHandlers {
   claim(): PointerClaim | null;
   /** A tool took a pointer: drop motion still in progress. */
   claimed(): void;
-  /** A press with `held.count` pointers already down (0 or 1). Return false to leave it. */
+  /** A press with `held.count` pointers already down (0 or 1), at `at` (pointer-place.ts). Return false to leave it. */
   down(event: PointerEvent, held: HeldPointers): boolean;
   /** Pointer `index` moved by (dx, dy) CSS pixels; `held` has its new position. */
   move(event: PointerEvent, held: HeldPointers, index: number, dx: number, dy: number): void;
@@ -39,17 +40,20 @@ export function listenControl(element: HTMLElement, keyTarget: EventTarget, h: C
   const down = (e: PointerEvent): void => {
     const claim = h.claim();
     if (claim !== null && claim(e)) { h.claimed(); return; }
-    if (held.count >= 2 || slot(e.pointerId) >= 0 || !h.down(e, held)) return;
+    if (held.count >= 2 || slot(e.pointerId) >= 0) return;
+    locate(e, element);
+    if (!h.down(e, held)) return;
     const s = held.count++;
-    ids[s] = e.pointerId; xs[s] = e.clientX; ys[s] = e.clientY;
+    ids[s] = e.pointerId; xs[s] = at[0]; ys[s] = at[1];
     // Pointer Events: it throws while the pointer is locked, when every mouse event reaches the locked element anyway.
     try { element.setPointerCapture(e.pointerId); } catch { /* locked, or no such pointer */ }
   };
   const move = (e: PointerEvent): void => {
     const s = slot(e.pointerId);
     if (s < 0) return;
-    const dx = e.clientX - xs[s], dy = e.clientY - ys[s];
-    xs[s] = e.clientX; ys[s] = e.clientY;
+    locate(e, element);
+    const dx = at[0] - xs[s], dy = at[1] - ys[s];
+    xs[s] = at[0]; ys[s] = at[1];
     h.move(e, held, s, dx, dy);
   };
   const up = (e: PointerEvent): void => {

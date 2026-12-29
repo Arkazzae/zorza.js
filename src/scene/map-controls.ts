@@ -12,6 +12,7 @@ import { clamp } from '../core/math/scalar.ts';
 import type { Camera } from '../scene-contract/camera.ts';
 import { listenControl, wheelPixels, type HeldPointers } from './control-dom.ts';
 import { checkNumbers, checkPoint } from './control-options.ts';
+import { at, locate } from './pointer-place.ts';
 import type { PointerClaim } from './pointer-claim.ts';
 
 /** Options of the control: its settings, which the game may change at any time, and where it starts. */
@@ -351,9 +352,6 @@ function listen(o: MapControl, element: HTMLElement, keyTarget: EventTarget): ()
     m[NY] = 1 - (2 * y) / h - (ortho ? p[13] : -p[9]);
     m[ASPECT] = w / h;
   };
-  // Client coordinates to the canvas's own, learnt from each event.
-  let left = 0, top = 0;
-  const origin = (e: MouseEvent): void => { left = e.clientX - e.offsetX; top = e.clientY - e.offsetY; };
   const done = (): void => { if (!(o.damping > 0)) o.update(1); };
   /** Takes the ground under canvas point (x, y) as the one to keep there. */
   const grab = (x: number, y: number): void => {
@@ -371,7 +369,6 @@ function listen(o: MapControl, element: HTMLElement, keyTarget: EventTarget): ()
     claimed: () => o.stop(),
     down: (e, held) => {
       const touch = e.pointerType === 'touch';
-      origin(e);
       if (held.count === 0) {
         let next = PAN;
         if (!touch) {
@@ -380,23 +377,22 @@ function listen(o: MapControl, element: HTMLElement, keyTarget: EventTarget): ()
         }
         mode = next;
         o.stop(); // the pose on screen is the one grabbed
-        if (mode === PAN) grab(e.offsetX, e.offsetY);
-        dollyX = e.offsetX; dollyY = e.offsetY;
+        if (mode === PAN) grab(at[0], at[1]);
+        dollyX = at[0]; dollyY = at[1];
         return true;
       }
       if (!touch || mode !== PAN) return false;
       mode = PINCH;
-      const x = e.clientX, y = e.clientY;
+      const x = at[0], y = at[1];
       spread = Math.hypot(x - held.xs[0], y - held.ys[0]);
       angle = Math.atan2(y - held.ys[0], x - held.xs[0]);
-      grab((held.xs[0] + x) / 2 - left, (held.ys[0] + y) / 2 - top);
+      grab((held.xs[0] + x) / 2, (held.ys[0] + y) / 2);
       return true;
     },
-    move: (e, held, _index, dx, dy) => {
-      origin(e);
+    move: (_e, held, index, dx, dy) => {
       if (mode === PAN) {
         if (!o.enablePan || !grabbed) return;
-        pointer(e.offsetX, e.offsetY);
+        pointer(held.xs[index], held.ys[index]);
         panToGrab(o);
       } else if (mode === TURN) {
         m[NX] = dx; m[NY] = dy;
@@ -409,7 +405,7 @@ function listen(o: MapControl, element: HTMLElement, keyTarget: EventTarget): ()
       } else if (mode === PINCH) {
         const s = spread, a = angle;
         pinch(held);
-        const x = (held.xs[0] + held.xs[1]) / 2 - left, y = (held.ys[0] + held.ys[1]) / 2 - top;
+        const x = (held.xs[0] + held.xs[1]) / 2, y = (held.ys[0] + held.ys[1]) / 2;
         if (o.enableRotate) m[YAW] += Math.atan2(Math.sin(angle - a), Math.cos(angle - a));
         if (o.enableZoom && spread > 0 && s > 0) {
           m[ASK] = Math.log(s / spread);
@@ -423,13 +419,14 @@ function listen(o: MapControl, element: HTMLElement, keyTarget: EventTarget): ()
     up: (_e, held) => {
       if (held.count === 1) { // back to one finger, which pans from where it is
         mode = PAN;
-        grab(held.xs[0] - left, held.ys[0] - top);
+        grab(held.xs[0], held.ys[0]);
       } else mode = NONE;
     },
     wheel: e => {
       if (!o.enableZoom) return;
       e.preventDefault();
-      pointer(e.offsetX, e.offsetY);
+      locate(e, element);
+      pointer(at[0], at[1]);
       m[ASK] = wheelPixels(e) * o.zoomSpeed;
       zoomAt(o, false);
       done();

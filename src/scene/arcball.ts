@@ -11,6 +11,7 @@ import { clamp } from '../core/math/scalar.ts';
 import type { Camera } from '../scene-contract/camera.ts';
 import { listenControl, wheelPixels, type HeldPointers } from './control-dom.ts';
 import { checkNumbers, checkPoint } from './control-options.ts';
+import { at } from './pointer-place.ts';
 import type { PointerClaim } from './pointer-claim.ts';
 
 /** Options of the control: its settings, which the game may change at any time, and where it starts. */
@@ -271,7 +272,7 @@ function zoomBy(o: ArcballControl, ask: number): void {
 function listen(o: ArcballControl, element: HTMLElement, keyTarget: EventTarget): () => void {
   const NONE = 0, ROTATE = 1, PAN_DRAG = 2, DOLLY = 3, PINCH = 4;
   const m = o.motion;
-  let mode = NONE, spread = 0, angle = 0, midX = 0, midY = 0, left = 0, top = 0;
+  let mode = NONE, spread = 0, angle = 0, midX = 0, midY = 0;
   const height = (): number => Math.max(1, element.clientHeight);
   const size = (): number => Math.max(1, Math.min(element.clientWidth, element.clientHeight));
   const done = (): void => { if (!(o.damping > 0)) o.update(1); };
@@ -298,7 +299,6 @@ function listen(o: ArcballControl, element: HTMLElement, keyTarget: EventTarget)
     claimed: () => o.stop(),
     down: (e, held) => {
       const touch = e.pointerType === 'touch';
-      left = e.clientX - e.offsetX; top = e.clientY - e.offsetY;
       if (held.count === 0) {
         let next = ROTATE;
         if (!touch) {
@@ -307,21 +307,20 @@ function listen(o: ArcballControl, element: HTMLElement, keyTarget: EventTarget)
         }
         mode = next;
         o.stop(); // a grab holds the view on screen
-        if (mode === ROTATE) grab(e.offsetX, e.offsetY);
+        if (mode === ROTATE) grab(at[0], at[1]);
         return true;
       }
       if (!touch || mode !== ROTATE) return false;
       mode = PINCH;
-      spread = Math.hypot(e.clientX - held.xs[0], e.clientY - held.ys[0]);
-      angle = Math.atan2(e.clientY - held.ys[0], e.clientX - held.xs[0]);
-      midX = (held.xs[0] + e.clientX) / 2; midY = (held.ys[0] + e.clientY) / 2;
+      spread = Math.hypot(at[0] - held.xs[0], at[1] - held.ys[0]);
+      angle = Math.atan2(at[1] - held.ys[0], at[0] - held.xs[0]);
+      midX = (held.xs[0] + at[0]) / 2; midY = (held.ys[0] + at[1]) / 2;
       return true;
     },
-    move: (e, held, _index, dx, dy) => {
-      left = e.clientX - e.offsetX; top = e.clientY - e.offsetY;
+    move: (_e, held, index, dx, dy) => {
       if (mode === ROTATE) {
         if (!o.enableRotate) return;
-        pointer(e.offsetX, e.offsetY);
+        pointer(held.xs[index], held.ys[index]);
         onSphere(o, size(), TO);
         dragSphere(o);
       } else if (mode === PAN_DRAG) {
@@ -333,7 +332,7 @@ function listen(o: ArcballControl, element: HTMLElement, keyTarget: EventTarget)
         // panBy(d) adds minus the world vector of the screen offset d at the target's depth. Adding the point under
         // the old midpoint before the twist and pinch and taking the one under the new midpoint off after keeps what
         // is between the fingers between them.
-        if (o.enablePan) { pointer(midX - left, midY - top); panBy(o, -m[PX], -m[PY], height()); }
+        if (o.enablePan) { pointer(midX, midY); panBy(o, -m[PX], -m[PY], height()); }
         pair(held);
         if (o.enableRotate) {
           // A clockwise twist on screen turns the scene clockwise, so the camera turns about its own +Z.
@@ -342,14 +341,14 @@ function listen(o: ArcballControl, element: HTMLElement, keyTarget: EventTarget)
           turn(o);
         }
         if (o.enableZoom && s > 0 && spread > 0) zoomBy(o, Math.log(s / spread));
-        if (o.enablePan) { pointer(midX - left, midY - top); panBy(o, m[PX], m[PY], height()); }
+        if (o.enablePan) { pointer(midX, midY); panBy(o, m[PX], m[PY], height()); }
       }
       done();
     },
     up: (_e, held) => {
       if (held.count === 1) { // back to one finger, which turns from where it is
         mode = ROTATE;
-        grab(held.xs[0] - left, held.ys[0] - top);
+        grab(held.xs[0], held.ys[0]);
       } else mode = NONE;
     },
     wheel: e => {

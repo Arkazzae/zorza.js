@@ -16,6 +16,7 @@ import type { Scene } from '../engine.ts';
 import type { LineSet } from '../render/line-pass.ts';
 import type { LinesDesc } from '../render/lines.ts';
 import { checkView, readView, type EditingCanvas } from './editing-view.ts';
+import { at, locate, type PlacedElement } from './pointer-place.ts';
 import {
   CENTRE, handleShapes, HIGHLIGHT, type GizmoHandle, type GizmoMode, type HandleShape,
 } from './gizmo-handles.ts';
@@ -57,10 +58,9 @@ export interface GizmoChange {
 }
 
 /** The canvas a gizmo listens on. */
-export interface GizmoCanvas extends EditingCanvas {
+export interface GizmoCanvas extends EditingCanvas, PlacedElement {
   addEventListener(type: string, listener: (event: Event) => void): void;
   removeEventListener(type: string, listener: (event: Event) => void): void;
-  getBoundingClientRect(): { readonly left: number; readonly top: number };
   setPointerCapture?(pointerId: number): void;
   releasePointerCapture?(pointerId: number): void;
   hasPointerCapture?(pointerId: number): boolean;
@@ -570,9 +570,9 @@ export function createGizmo(scene: Scene, options: GizmoOptions): Gizmo {
 
   const local = new Float64Array(2);
   function localPoint(e: PointerEvent): void {
-    const r = canvas.getBoundingClientRect();
-    local[0] = e.clientX - r.left;
-    local[1] = e.clientY - r.top;
+    locate(e, canvas);
+    local[0] = at[0];
+    local[1] = at[1];
   }
 
   // The press is judged once, whether claimPointer or the gizmo's own listener sees the event first.
