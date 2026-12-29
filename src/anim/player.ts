@@ -213,10 +213,13 @@ function graphFor(model: AnimModel, desc: GraphDesc): CompiledGraph {
   }
   const events = desc.events ?? [];
   checkEvents(model.name, events);
-  const [first, ...rest] = desc.layers;
+  const [first, ...rest]: readonly LayerDesc[] = desc.layers;
   if (REST in first.states) fail(`setGraph: model '${model.name}': a state name may not start with a NUL`);
   const firstState = Object.keys(first.states)[0];
-  const layer0: LayerDesc = { ...first, states: { ...first.states, [REST]: REST }, initial: first.initial ?? firstState };
+  // '*' stands for the graph's own states: taken from the rest state too, a condition that holds would undo stop().
+  const own = Object.keys(first.states);
+  const transitions = first.transitions?.map((t) => ((Array.isArray(t.from) ? t.from.includes('*') : t.from === '*') ? { ...t, from: own } : t));
+  const layer0: LayerDesc = { ...first, states: { ...first.states, [REST]: REST }, initial: first.initial ?? firstState, transitions };
   c = compiled(compileGraph({ ...desc, layers: [layer0, ...rest], events: [...model.events, ...events] }, model.skeleton, model._clipSet));
   model._graphs.set(desc, c);
   return c;

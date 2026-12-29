@@ -428,3 +428,25 @@ test('the world swaps a graph in place: id, joints and procedural layers stay', 
   const other = createSkeleton(skeletonData(humanoid40()));
   assert.throws(() => world.setGraph(inst, compileGraph({ layers: [{ states: { b: 'run' } }] }, other, [createClip(other, humanoidClip(spec, 'run', 1, 30, 0))])), /another skeleton/);
 });
+
+test("stop() holds under a graph whose '*' transitions would fire again, and a waiting trigger fires after play()", () => {
+  const { players, heroes: [hero] } = setup();
+  const state = (): string => hero.instance.graph!.graph.layers[0].states[hero.instance.graph!.layers[0].state].name;
+  for (const from of ['*', ['*']]) {
+    hero.setGraph({ params: { speed: 'float', go: 'trigger' }, layers: [{ states: { idle: 'walk', moving: 'run' },
+      transitions: [{ from, to: 'moving', when: ['speed > 0'], duration: 0 }, { from, to: 'moving', trigger: 'go', duration: 0 }] }] });
+    hero.params.speed = 1;
+    players.update(0.1);
+    assert.equal(state(), 'moving');
+    hero.stop({ fade: 0 });
+    hero.trigger('go');
+    players.update(0.1);
+    players.update(0.1);
+    assert.equal(state(), '\0rest');
+    assert.equal(hero.playing, null);
+    hero.params.speed = 0;
+    hero.play('idle', { fade: 0 });
+    players.update(0.1);
+    assert.equal(state(), 'moving', 'the trigger waited');
+  }
+});
