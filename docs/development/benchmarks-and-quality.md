@@ -56,7 +56,7 @@ The existing material uniform grew by 16 bytes for the fade control. The tests s
 
 ### Candidate comparison on 30 December
 
-We repeated all 51 comparisons per backend using 0.8.2 (`c07ae3b50`, engine tree `cd72aea14ea08d7a`) and the 0.9.0 candidate (`3c893e7c1`, engine tree `c8b876ff72a921b1`). These runs used Chrome for Testing 156.0.8078.4 with ANGLE on GL on the RTX 4070 SUPER. The model revision, reference engine versions, resolution and image criteria were the same as above.
+We repeated all 51 comparisons per backend using 0.8.2 (`c07ae3b50`, engine tree `cd72aea14ea08d7a`) and the 0.9.0 candidate (`efe5e74ef`, engine tree `1375b688f6aec90f`). These runs used Chrome for Testing 156.0.8078.4 with ANGLE on GL on the RTX 4070 SUPER. The model revision, reference engine versions, resolution and image criteria were the same as above.
 
 All 102 overall verdicts and every per-reference verdict matched the baseline. The 204 reference RGB hashes matched between versions. The only changed Zorza image on each backend was `TextureTransformMultiTest`. Of the 8,425 changed pixels on WebGPU and 8,107 on WebGL 2, the counts above 2/255 and the peak changes matched the table above. That case still agreed with both references. The existing model differences and disagreements between references remained.
 
