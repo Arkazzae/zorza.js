@@ -86,3 +86,24 @@ At `33bc99f13`, the [curtain](../../examples/cloth-folds-check/main.ts) drew fou
 The [composition check](../../examples/compose-check/index.html) also passed the quick test on both backends. Run the three pages from a built checkout with `node tools/gpu-pass.ts --only cloth-check,cloth-folds-check,compose-check`.
 
 For a longer check, we sampled the page heap after garbage collection every 300 frames for 3,000 frames, then ran the usual 300-frame window in [the capture tool](../../tools/shot.ts). The JavaScript heap fluctuated after frame 1,500 on both backends. ArrayBuffer storage stayed flat from frame 300 to 3,000. The final window added 25,436 bytes on WebGPU and 3,256 bytes on WebGL 2, including 4,096 bytes of ArrayBuffer storage on each. These are page totals. The allocation probe above measures the solver separately.
+
+### Retained memory in skinned200
+
+On `6e9640631`, Chrome 158 and an RTX 4070 SUPER, we ran five consecutive windows of 300 frames in the same page. Each backend had three fresh launches, then three more with heap snapshots. The [heap check](../../tools/bench/heap-windows.ts) compares the totals after garbage collection at the end of windows one and five.
+
+| Backend | Median growth | Largest step in windows 3–5 | Median growth with snapshots | ArrayBuffer storage after each window |
+| --- | ---: | ---: | ---: | ---: |
+| WebGPU | 206.6 kB | 12.5 kB | 207.2 kB | 5,610,688 bytes |
+| WebGL 2 | 145.6 kB | 10.5 kB | 145.5 kB | 5,463,479 bytes |
+
+Both results called for inspection. WebGL 2 grew in every window. In all six snapshot pairs, V8 instruction streams accounted for the largest increase. The other leading retainers were code, deoptimisation data and lists of dependent code. ArrayBuffer storage stayed constant across the five windows in every launch. We found no growing collection of scene objects. No window reported a GPU error or lost device or context.
+
+Build the render benchmark with `node tools/bench.ts --build-only --suite render --engines zorza,zorza-webgl2`. Then run the following for each engine with the [browser flags for its backend](gpu-testing.md).
+
+```sh
+engine=zorza # Use zorza-webgl2 for WebGL 2.
+node tools/bench/heap-windows.ts run --root . --out ".shots/heap-$engine" \
+  --engines "$engine" --scenes skinned200 --launches 3 --windows 5 --frames 300
+```
+
+For the second set of launches, add `--snapshots` and give `--out` a new directory.
