@@ -161,8 +161,10 @@ for (const backend of BACKENDS) {
 test('nothing that times a benchmark opens the overlay or records a frame', () => {
   const root = fileURLToPath(new URL('../../', import.meta.url));
   const recorders = /devtools\/(ui|frame-|diag|replay|capture-)/;
-  const sources = ['bench', 'tools/bench'].flatMap(dir => readdirSync(join(root, dir), { recursive: true, encoding: 'utf8' })
-    .filter(p => p.endsWith('.ts') && !p.startsWith('.') && !p.includes('node_modules')).map(p => join(dir, p)));
+  const sources = ['bench', 'tools/bench'].flatMap(dir => readdirSync(join(root, dir), { recursive: true, withFileTypes: true })
+    .filter(entry => entry.isFile() && entry.name.endsWith('.ts'))
+    .map(entry => relative(root, join(entry.parentPath, entry.name)).replaceAll('\\', '/'))
+    .filter(p => !p.startsWith(dir + '/.') && !p.includes('node_modules')));
   assert.ok(sources.length > 50);
   // The audit page attaches its tools in the mode that only counts; the mode that times loads none.
   for (const path of sources.filter(p => p !== 'bench/pipelines/page.ts')) {
