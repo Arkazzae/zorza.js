@@ -4,12 +4,12 @@
   "brotli": "quality 9, chunk hashes and the version in the errors link zeroed",
   "starts": {
     "webgpu": {
-      "minified": 323989,
-      "brotli": 108630
+      "minified": 323196,
+      "brotli": 108406
     },
     "webgl2": {
-      "minified": 206181,
-      "brotli": 75064
+      "minified": 205066,
+      "brotli": 74747
     }
   },
   "starts2d": {
