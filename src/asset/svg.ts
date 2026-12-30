@@ -303,7 +303,11 @@ interface Tag {
 
 /** The document's tags in order; comments, CDATA, processing instructions, the doctype and text are passed over. */
 function* tags(svg: string): Generator<Tag> {
-  const name = /[^\s/>=]+/y, attribute = /\s*([^\s/>=]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/y, end = /\s*(\/?)>/y;
+  const name = /[^\s/>=]+/y;
+  const skipSpace = (at: number): number => {
+    while (at < svg.length && /\s/.test(svg[at])) at++;
+    return at;
+  };
   for (let pos = svg.indexOf('<'); pos >= 0; pos = svg.indexOf('<', pos)) {
     const past = (close: string): number => {
       const at = svg.indexOf(close, pos);
@@ -326,19 +330,27 @@ function* tags(svg: string): Generator<Tag> {
     const found = name.exec(svg);
     if (found === null) fail(`svg: malformed tag at character ${pos}`);
     const attributes = new Map<string, string>();
-    let at = name.lastIndex;
+    const malformed = (): never => fail(`svg: malformed <${found[0]}> at character ${pos}`);
+    let at = skipSpace(name.lastIndex);
     for (;;) {
-      attribute.lastIndex = at;
-      const a = attribute.exec(svg);
-      if (a === null) break;
-      attributes.set(a[1], decode(a[2] ?? a[3]));
-      at = attribute.lastIndex;
+      name.lastIndex = at;
+      const key = name.exec(svg);
+      if (key === null) break;
+      at = skipSpace(name.lastIndex);
+      if (svg[at] !== '=') malformed();
+      at = skipSpace(at + 1);
+      const quote = svg[at];
+      if (quote !== '"' && quote !== "'") malformed();
+      const close = svg.indexOf(quote, at + 1);
+      if (close < 0) malformed();
+      attributes.set(key[0], decode(svg.slice(at + 1, close)));
+      at = skipSpace(close + 1);
     }
-    end.lastIndex = at;
-    const tail = end.exec(svg);
-    if (tail === null) fail(`svg: malformed <${found[0]}> at character ${pos}`);
-    pos = end.lastIndex;
-    yield { name: found[0].replace(/^svg:/, ''), attributes, closing, empty: tail[1] === '/' };
+    const empty = svg[at] === '/';
+    if (empty) at++;
+    if (svg[at] !== '>') malformed();
+    pos = at + 1;
+    yield { name: found[0].replace(/^svg:/, ''), attributes, closing, empty };
   }
 }
 

@@ -311,7 +311,11 @@ export function exportObj(content: ExportContent, options: ObjExportOptions = {}
   const meshes = readMeshes(fn, content, spaceOf(fn, options.unit, options.up), losses);
   // What the importer reads back: a `usemtl` or `newmtl` name keeps everything but line ends and a trailing
   // backslash (a continuation); an `o` name also loses `#` (a comment) and runs of spaces.
-  const materialText = (s: string): string => s.replace(/[\r\n]+/g, ' ').replace(/[\\\s]+$/, '').trim() || 'unnamed';
+  const materialText = (s: string): string => {
+    let end = s.length;
+    while (end > 0 && /[\\\s]/.test(s[end - 1])) end--;
+    return s.slice(0, end).replace(/[\r\n]+/g, ' ').trimStart() || 'unnamed';
+  };
   const objectText = (s: string): string => s.replace(/[#\\\s]+/g, ' ').trim() || 'unnamed';
   const renamed = (element: string, from: string, to: string): string => {
     if (from !== to) losses.add(element, `written as '${to}'`);
