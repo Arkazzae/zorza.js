@@ -5,7 +5,7 @@ on:
       suite:
         description: Optional track collection on macOS 26 after the readback check
         type: choice
-        options: [smoke, mountains, depth, timed, lights, all]
+        options: [smoke, mountains, draws, depth, timed, lights, all]
         default: smoke
 permissions:
   contents: read
@@ -80,9 +80,13 @@ jobs:
             done
           done
           exit "$status"
+      - name: Isolate differences between direct and indirect drawing
+        if: inputs.suite == 'draws'
+        id: draws
+        run: node .github/check-metal.mjs
       # Shared virtual hosts can reveal compatibility issues. Keep their timings separate from physical Macs.
       - name: Collect and audit track results
-        if: inputs.suite != 'smoke' && inputs.suite != 'mountains'
+        if: inputs.suite != 'smoke' && inputs.suite != 'mountains' && inputs.suite != 'draws'
         id: tracks
         env:
           SUITE: ${{ inputs.suite }}
@@ -91,7 +95,7 @@ jobs:
           node bench/tracks/collect.ts --apple --suite "$SUITE" --out "$RUNNER_TEMP/tracks" --check
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: >-
-          !cancelled() && (steps.tracks.outcome == 'success' || steps.tracks.outcome == 'failure' ||
+          !cancelled() && (steps.draws.outcome == 'success' || steps.draws.outcome == 'failure' || steps.tracks.outcome == 'success' || steps.tracks.outcome == 'failure' ||
           steps.mountains.outcome == 'success' || steps.mountains.outcome == 'failure')
         with:
           name: apple-hosted-${{ matrix.os }}-${{ inputs.suite }}
