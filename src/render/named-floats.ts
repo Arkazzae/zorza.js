@@ -36,3 +36,23 @@ export function packNamedFloats(
   }
   return out;
 }
+
+/**
+ * Writes `value` (a number for an f32, `width` numbers otherwise) into the block at `block`; refuses a misfit.
+ * Allocation-free (a spawn that gives fields calls it).
+ */
+export function writeFieldValue(out: Float32Array, block: number, f: HookParam, value: unknown, where: string): void {
+  if (typeof value === 'number' && f.width === 1) {
+    if (!Number.isFinite(value)) fail(`${where}: ${f.name} has ${String(value)}, not a finite number`);
+    out[block + f.offset] = value;
+    return;
+  }
+  if (value === null || typeof value !== 'object' || (value as ArrayLike<number>).length !== f.width) {
+    fail(`${where}: ${f.name} is a ${f.type}, which takes ${f.width === 1 ? 'a number' : `${f.width} numbers`}`);
+  }
+  for (let k = 0; k < f.width; k++) {
+    const x = (value as ArrayLike<number>)[k];
+    if (typeof x !== 'number' || !Number.isFinite(x)) fail(`${where}: ${f.name} has ${String(x)}, not a finite number`);
+    out[block + f.offset + k] = x;
+  }
+}

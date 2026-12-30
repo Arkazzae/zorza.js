@@ -9,8 +9,7 @@ import type { Background, BackgroundDesc, BackgroundFit, BackgroundHookDesc, Bac
 import { checkEnvironmentSource, halfPixels } from './environment-source.ts';
 import type { EnvironmentImage } from './environments.ts';
 import type { HookParam } from './hook-core.ts';
-import { writeFieldValue } from './instance-fields.ts';
-import { packNamedFloats } from './named-floats.ts';
+import { packNamedFloats, writeFieldValue } from './named-floats.ts';
 
 export const MODE_IMAGE = 0, MODE_PANORAMA = 1, MODE_CUBE = 2;
 /** Background hooks an engine registers at most in its life: each keeps a pipeline or program for that life. */

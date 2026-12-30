@@ -632,7 +632,7 @@ export function createDynamicSetOn<S extends DynamicStores>(
     list: createDrawList(ic), glassStart: 0, blendedGlassVisible: false, opaqueEnd: 0,
     morph: null, features,
     st: stretch === null ? null : createDynamicStretch(transforms.buffer as ArrayBuffer, n, stretch), uvx: null,
-    fields: fields === null ? null : createDynamicFields(transforms.buffer as ArrayBuffer, n, fields),
+    fields: fields === null ? null : fields.create(transforms, n),
     groups: null, cutoff: null, visibleItems: 0, culled: 0, triangles: 0, transformsUploaded: 0, uploadBytes: 0, uploadWrites: 0,
     castShadow: new Uint8Array(n), trackMoves: false, shadowXf: new Float32Array(n * TRANSFORM_FLOATS), shadowFrom: new Float32Array(n * 4), shadowStep: 0,
     moved: new Uint8Array(n), movedList: new Int32Array(n), movedCount: 0, movedRangeFirst: 0, movedRangeEnd: 0,
@@ -654,35 +654,6 @@ function slotBytesOf(stretch: boolean, fields: InstanceFieldLayout | null): numb
   return fields !== null ? TRANSFORM_BYTES + fields.vec4s * 16 : stretch ? STRETCH_SLOT_BYTES : TRANSFORM_BYTES;
 }
 
-/** The field state of a set of `n` slots whose transforms are the first n × 32 B of `buffer`, every block at the defaults. */
-function createDynamicFields(buffer: ArrayBuffer, n: number, layout: InstanceFieldLayout): DynamicFields {
-  const values = layout.both ? new Float32Array(n * layout.floats) : new Float32Array(buffer, n * TRANSFORM_BYTES, n * layout.floats);
-  for (let h = 0; h < n; h++) values.set(layout.defaults, h * layout.floats);
-  return { values, layout, incoming: new Float32Array(layout.floats), dirty: new Uint8Array(n), dirtyList: new Int32Array(n), dirtyCount: 0, rangeFirst: 0, rangeEnd: 0 };
-}
-
-/** Reallocates the transforms and field blocks of a set with fields as one ArrayBuffer of the new capacity. */
-function growFields(set: DynamicSet, fl: DynamicFields, old: number, capacity: number): void {
-  const floats = fl.layout.floats;
-  const buffer = new ArrayBuffer(capacity * (TRANSFORM_BYTES + floats * 4));
-  const transforms = new Float32Array(buffer, 0, capacity * TRANSFORM_FLOATS);
-  transforms.set(set.transforms);
-  set.transforms = transforms;
-  const values = new Float32Array(buffer, capacity * TRANSFORM_BYTES, capacity * floats);
-  values.set(fl.values);
-  for (let h = old; h < capacity; h++) values.set(fl.layout.defaults, h * floats);
-  fl.values = values;
-  fl.dirty = grownU8(fl.dirty, capacity);
-  const dl = new Int32Array(capacity); dl.set(fl.dirtyList.subarray(0, fl.dirtyCount)); fl.dirtyList = dl;
-}
-
-/** Queues slot h's field block for upload (allocation-free). */
-function markFieldsDirty(fl: DynamicFields, h: number): void {
-  if (fl.dirty[h] !== 0) return;
-  fl.dirty[h] = 1;
-  fl.dirtyList[fl.dirtyCount++] = h;
-}
-
 /** setDynamicField's numbers (no boxed doubles across a call). */
 const fieldIn = new Float64Array(4);
 export { fieldIn as FIELD_IN };
@@ -702,19 +673,7 @@ export function setDynamicField(set: DynamicSet, h: number, name: string, x: num
 export function writeDynamicField(set: DynamicSet, h: number, name: string): void {
   const fl = set.fields, a = fieldIn;
   if (fl === null) fail(`setField: the scene declares no instance fields (SceneOptions.instanceFields)`);
-  const fields = fl.layout.fields;
-  let f = -1;
-  for (let k = 0; k < fields.length; k++) if (fields[k].name === name) { f = k; break; }
-  if (f < 0) fail(`setField: '${String(name)}' is not one of the scene's instance fields`);
-  const field = fields[f], width = field.width;
-  for (let k = 0; k < width; k++) if (!Number.isFinite(a[k])) fail(`setField: ${name} is a ${field.type}: ${width} finite numbers`);
-  const values = fl.values, at = h * fl.layout.floats + field.offset;
-  let changed = false;
-  for (let k = 0; k < width; k++) {
-    const v = Math.fround(a[k]);
-    if (values[at + k] !== v) { values[at + k] = v; changed = true; }
-  }
-  if (changed) markFieldsDirty(fl, h);
+  fl.layout.update(fl, h, name, a);
 }
 
 /** Marks the intersection with the slot range. Returns the clipped end, or 0 for an empty or invalid range. */
@@ -754,7 +713,7 @@ function growInstances(set: DynamicSet, capacity: number): void {
   capacity = Math.min(set.maxSlots, capacity);
   set.capacity = capacity;
   if (set.st !== null) growStretch(set, set.st, old, capacity);
-  if (set.fields !== null) growFields(set, set.fields, old, capacity);
+  if (set.fields !== null) set.fields.layout.grow(set, set.fields, old, capacity, TRANSFORM_FLOATS);
   else if (set.st === null) set.transforms = grownF32(set.transforms, capacity * TRANSFORM_FLOATS);
   identityTransforms(set.transforms, old, capacity);
   set.tint = grownF32(set.tint, capacity * 4); set.tint.fill(1, old * 4);
@@ -791,9 +750,6 @@ function growInstances(set: DynamicSet, capacity: number): void {
   // So did the field blocks: all of them go up, as the shader finds them through arrayLength too.
   if (set.fields !== null) {
     set.stores.write(STORE_TRANSFORMS, capacity * TRANSFORM_BYTES, set.transforms.buffer, capacity * TRANSFORM_BYTES, capacity * set.fields.layout.floats * 4);
-    const fl = set.fields;
-    for (let k = 0; k < fl.dirtyCount; k++) fl.dirty[fl.dirtyList[k]] = 0;
-    fl.dirtyCount = 0; fl.rangeFirst = 0; fl.rangeEnd = 0;
   }
   set.fields?.layout.both?.place(set);
   set.stores.rebind();
@@ -1049,12 +1005,8 @@ function initInstance(set: DynamicSet, slot: number, mesh: number, opts: SpawnOp
   if (user !== null) for (let k = 0; k < 3; k++) user[ui + k] = us !== undefined && k < us.length ? us[k] : 0;
   // A reused slot's block goes back to the defaults before the spawn's own fields.
   const fl = set.fields;
-  if (fl !== null) {
-    const at = slot * fl.layout.floats;
-    fl.values.set(packed ?? fl.layout.defaults, at);
-    if (!packed) fl.layout.write(fl.values, at, opts.fields, 'spawn');
-    markFieldsDirty(fl, slot);
-  } else if (opts.fields !== undefined) fail('spawn: fields given, but the scene declares no instance fields (SceneOptions.instanceFields)');
+  if (fl !== null) fl.layout.init(fl, slot, opts.fields, packed);
+  else if (opts.fields !== undefined) fail('spawn: fields given, but the scene declares no instance fields (SceneOptions.instanceFields)');
   const tr = set.transforms, to = slot * TRANSFORM_FLOATS;
   tr.fill(0, to, to + TRANSFORM_FLOATS); tr[to + 3] = 1; tr[to + 7] = 1;
   // Never equal to a transform, so shadow views see the new caster as moved.
@@ -1411,9 +1363,7 @@ export function spawnDynamic(set: DynamicSet, arena: MeshArena, materials: Mater
   let packed: Float32Array | undefined;
   if (opts.fields !== undefined) {
     const fl = set.fields ?? fail('spawn: fields given, but the scene declares no instance fields (SceneOptions.instanceFields)');
-    packed = fl.incoming;
-    packed.set(fl.layout.defaults);
-    fl.layout.write(packed, 0, opts.fields, 'spawn');
+    packed = fl.layout.prepare(fl, opts.fields);
   }
   if (opts.morphWeights !== undefined) {
     const mm = set.morph ?? fail(`spawn: morph weights given for mesh ${mesh}, which has no morph targets`);

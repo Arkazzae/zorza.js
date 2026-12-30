@@ -26,12 +26,11 @@
 // `display`, which runs on display colour after all of those.
 
 import { editText } from '../../shaders/edit-text.ts';
-import { packNamedFloats } from './named-floats.ts';
+import { packNamedFloats, writeFieldValue } from './named-floats.ts';
 import { fail } from '../core/assert.ts';
 import { glslReserves, RESERVED_WORDS } from '../gpu/hooks/glsl-reserved.ts';
 import { SCREEN_PARAMS_GROUP, type ForwardEffect, type HookParam, type ScreenHookDesc } from './hook-core.ts';
 import type { TexelDimension } from '../scene-contract/content-types.ts';
-import { writeFieldValue } from './instance-fields.ts';
 import { checkHook, sameType, typeName, type FnDecl, type HookModule, type WType } from '../gpu/hooks/wgsl-subset.ts';
 
 /** Floats a screen hook's parameters take at most: one uniform block of four vec4f. */

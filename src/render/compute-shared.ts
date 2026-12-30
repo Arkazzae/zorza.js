@@ -6,7 +6,7 @@ import { checkDispatch, encodeElements, type ComputePlan, type PlannedBuffer, ty
 import type { ComputeLayout, ComputeLinesOptions, ComputePass, Compute } from './compute-types.ts';
 import type { LinesDesc } from './lines.ts';
 import type { LineSetOptions } from './line-pass.ts';
-import { writeFieldValue } from './instance-fields.ts';
+import { writeFieldValue } from './named-floats.ts';
 
 /** A pass's values as the runtime uploads them. */
 export interface PassState {
