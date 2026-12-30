@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import * as forward from '../../shaders/forward.wgsl.ts';
 import { undoShadowStrength } from './shadow-strength-lines.ts';
+import { undoMorphWindow } from './morph-window-lines.ts';
 import { undoRatioStride } from './ratio-stride-lines.ts';
 import { undoViewClip } from './view-lines.ts';
 // The glass text loads as a scene with a glass material loads it (forward-pipelines.ts).
@@ -48,7 +49,7 @@ test('every coated forward text matches its reviewed composition', async () => {
   const digest = createHash('sha256');
   let variants = 0, refused = 0;
   coatedTexts((name, text) => {
-    digest.update(name).update('\0').update(undoShadowStrength(undoRatioStride(undoViewClip(text), name), name)).update('\0');
+    digest.update(name).update('\0').update(undoShadowStrength(undoRatioStride(undoViewClip(undoMorphWindow(text, name)), name), name)).update('\0');
     variants++;
     if (text.startsWith('refused: ')) refused++;
   });

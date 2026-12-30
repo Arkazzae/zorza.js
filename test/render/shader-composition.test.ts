@@ -14,6 +14,7 @@ import { optionsOf } from '../../src/render/gl/programs.ts';
 import { undoJitterSlot } from './jitter-slot-lines.ts';
 import { undoHalfVector } from './half-vector-lines.ts';
 import { undoShadowStrength } from './shadow-strength-lines.ts';
+import { undoMorphWindow } from './morph-window-lines.ts';
 import { undoRatioStride } from './ratio-stride-lines.ts';
 import {
   FEATURE_CLEARCOAT, FEATURE_COLORS, FEATURE_DISPLAY_COLOR, FEATURE_FOG, FEATURE_GLASS,
@@ -67,7 +68,7 @@ test('forward shader composition preserves every stock module family and its com
           for (const uv of [0, MODULE_SECONDARY_UV]) {
             const features = geometry | fog | material | placement | uv;
             const name = forward.forwardModuleName(features);
-            digest.update(name).update('\0').update(undoJitterSlot(undoHalfVector(undoShadowStrength(undoRatioStride(undoViewClip(forward.forwardModuleWgsl(features)), name), name), name), name)).update('\0');
+            digest.update(name).update('\0').update(undoJitterSlot(undoHalfVector(undoShadowStrength(undoRatioStride(undoViewClip(undoMorphWindow(forward.forwardModuleWgsl(features), name)), name), name), name), name)).update('\0');
             variants++;
           }
         }

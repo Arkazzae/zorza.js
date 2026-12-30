@@ -1467,7 +1467,11 @@ export function spawnDynamic(set: DynamicSet, arena: MeshArena, materials: Mater
         || (user !== null && (recs[u] !== user[ui] || recs[u + 1] !== user[ui + 1] || recs[u + 2] !== user[ui + 2]))
         || u32[o + I_JOINT_OFFSET] !== jointOffset || u32[o + I_LIGHT_MASK] !== lightMask || (u32[o + I_FLAGS] & INSTANCE_FLAG_LIGHTMAP) !== 0) {
         // A static with a baked lightmap had the slot (setDynamicLightmap).
-        if ((u32[o + I_FLAGS] & INSTANCE_FLAG_LIGHTMAP) !== 0) { u32[o + I_FLAGS] &= MORPH_WINDOW_MASK; recs[o + I_LIGHTMAP] = recs[o + I_LIGHTMAP + 1] = 1; recs[o + I_LIGHTMAP + 2] = recs[o + I_LIGHTMAP + 3] = 0; }
+        if ((u32[o + I_FLAGS] & INSTANCE_FLAG_LIGHTMAP) !== 0) {
+          u32[o + I_FLAGS] &= MORPH_WINDOW_MASK;
+          recs[o + I_LIGHTMAP] = recs[o + I_LIGHTMAP + 1] = 1;
+          recs[o + I_LIGHTMAP + 2] = recs[o + I_LIGHTMAP + 3] = 0;
+        }
         if (user !== null) { recs[u] = user[ui]; recs[u + 1] = user[ui + 1]; recs[u + 2] = user[ui + 2]; }
         recs[t] = tint[ti]; recs[t + 1] = tint[ti + 1]; recs[t + 2] = tint[ti + 2]; recs[t + 3] = tint[ti + 3];
         u32[o + I_JOINT_OFFSET] = jointOffset; u32[o + I_LIGHT_MASK] = lightMask;
