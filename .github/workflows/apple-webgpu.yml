@@ -32,12 +32,18 @@ jobs:
           sysctl -n machdep.cpu.brand_string
           swift -e 'import Metal
           print(MTLCreateSystemDefaultDevice()?.name ?? "unavailable")' | tee "$RUNNER_TEMP/metal.txt"
-      # A track run spans many separate launches. Keep one app bundle even if the host updates Chrome.
-      - name: Snapshot the runner's Chrome for the whole run
+      # The image's Chrome can update between track launches, even after copying the app.
+      - name: Install a single Chrome for Testing version for all samples
+        env:
+          VERSION: '159.0.8154.113'
+          SHA256: '0e0e58f94dc8e560097a479a38d4ca50371aef9f3b67e786c1184d1692ea31b8'
         run: |
-          ditto "/Applications/Google Chrome.app" "$RUNNER_TEMP/Google Chrome.app"
-          chrome="$RUNNER_TEMP/Google Chrome.app/Contents/MacOS/Google Chrome"
-          "$chrome" --version
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 "https://storage.googleapis.com/chrome-for-testing-public/$VERSION/mac-arm64/chrome-mac-arm64.zip" -o chrome.zip
+          echo "$SHA256  chrome.zip" | shasum -a 256 -c -
+          ditto -x -k chrome.zip .
+          chrome="$RUNNER_TEMP/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"
+          "$chrome" --version | grep -F "$VERSION"
           echo "CHROME=$chrome" >> "$GITHUB_ENV"
       - name: Build browser fixtures
         run: node tools/build.ts
