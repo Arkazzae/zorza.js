@@ -81,6 +81,7 @@ export const GPU_CASES: readonly GpuCase[] = [
   example('profiler-check', 'both'),
   // The checks only: the collection overhead the page can measure is a figure, not a pass condition.
   example('devtools-check', 'both', { params: 'overhead=0' }, 'profiler-check/devtools.html'),
+  example('shader-replay', 'both', {}, 'devtools-check'),
   example('profiler-no-timestamps', 'webgpu', { params: 'timers=0' }, 'profiler-check'),
   example('clock-check', 'both', { params: 'verify=1' }),
   example('hook-first-frame', 'auto'),
