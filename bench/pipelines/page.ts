@@ -53,22 +53,23 @@ interface Hooks {
   loaded(): void;
 }
 
-const VIEWER: Record<string, () => Promise<(engine: Engine) => Promise<DemoScene>>> = {
-  materials: async () => { const m = await import('../../examples/shared/scene-materials.ts'); return () => m.buildMaterialsScene(); },
-  sun: async () => { const m = await import('../../examples/shared/scene-sun.ts'); return () => m.buildSunScene(); },
-  shadows: async () => { const m = await import('../../examples/shared/scene-shadows.ts'); return () => m.buildShadowsScene(); },
-  glass: async () => { const m = await import('../../examples/shared/scene-glass.ts'); return () => m.buildGlassScene(); },
-  particles: async () => { const m = await import('../../examples/shared/scene-particles.ts'); return () => m.buildParticlesScene(); },
-  pack: async () => {
-    const m = await import('../../examples/shared/scene-pack.ts');
-    return engine => m.buildPackScene(new URL(params.get('file') ?? './sample.bin', location.href).href, { models: 0, meshes: 0, warnings: [] }, engine.caps);
-  },
-};
+async function viewerBuilder(name: string): Promise<(engine: Engine) => Promise<DemoScene>> {
+  switch (name) {
+    case 'materials': return (await import('../../examples/shared/scene-materials.ts')).buildMaterialsScene;
+    case 'sun': return (await import('../../examples/shared/scene-sun.ts')).buildSunScene;
+    case 'shadows': return (await import('../../examples/shared/scene-shadows.ts')).buildShadowsScene;
+    case 'glass': { const { buildGlassScene } = await import('../../examples/shared/scene-glass.ts'); return () => buildGlassScene(); }
+    case 'particles': { const { buildParticlesScene } = await import('../../examples/shared/scene-particles.ts'); return () => buildParticlesScene(); }
+    case 'pack': {
+      const { buildPackScene } = await import('../../examples/shared/scene-pack.ts');
+      return engine => buildPackScene(new URL(params.get('file') ?? './sample.bin', location.href).href, { models: 0, meshes: 0, warnings: [] }, engine.caps);
+    }
+    default: throw new Error(`unknown viewer scene ${name}`);
+  }
+}
 
 async function openViewer(hooks: Hooks): Promise<Loaded> {
-  const load = new Map(Object.entries(VIEWER)).get(sceneName);
-  if (!load) throw new Error(`unknown viewer scene ${sceneName}`);
-  const builder = await load();
+  const builder = await viewerBuilder(sceneName);
   const canvas = document.getElementById('view') as HTMLCanvasElement;
   canvas.width = WIDTH; canvas.height = HEIGHT;
   const engine = await createEngine(canvas, { tier: 'high', backend, fixedDt: 1 / 60, timestamps: !counting, onError: fail });
