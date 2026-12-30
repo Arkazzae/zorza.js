@@ -11,7 +11,7 @@
 
 import { fail } from '../core/assert.ts';
 import { RESERVED_WORDS } from '../gpu/hooks/glsl-reserved.ts';
-import { wgslCode } from '../gpu/hooks/wgsl-reserved.ts';
+import { wgslCode } from '../gpu/hooks/wgsl-comments.ts';
 import type { HookParam } from './hook-core.ts';
 import { packNamedFloats, writeFieldValue } from './named-floats.ts';
 import { storageTextures } from './storage-texture.ts';

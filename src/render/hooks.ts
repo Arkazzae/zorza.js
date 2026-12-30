@@ -26,7 +26,8 @@ import { fail } from '../core/assert.ts';
 import { glslReserves, RESERVED_WORDS } from '../gpu/hooks/glsl-reserved.ts';
 import { packNamedFloats, PARAM_NAME, PARAM_WIDTH } from './named-floats.ts';
 export { packNamedFloats } from './named-floats.ts';
-import { WGSL_RESERVED, wgslCode } from '../gpu/hooks/wgsl-reserved.ts';
+import { WGSL_RESERVED } from '../gpu/hooks/wgsl-reserved.ts';
+import { wgslCode } from '../gpu/hooks/wgsl-comments.ts';
 import { checkHook, checkVertexStage, reachableFunctions, sameType, typeName, type FnDecl, type WType } from '../gpu/hooks/wgsl-subset.ts';
 import {
   HOOK_PARAM_FLOATS, MAX_HOOK_ATTRIBUTES, HOOK_ATTRIBUTE_LOCATION, HOOK_ATTRIBUTE_VARYING, MAX_HOOK_VARYINGS, INSTANCE_FIELD_FLOATS, MAX_HOOK_TEXTURES, HOOK_TEXTURE_BINDING, HOOK_SAMPLER_BINDING, MAX_HOOKS,

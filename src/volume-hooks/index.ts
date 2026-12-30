@@ -3,7 +3,7 @@
 
 import { fail } from '../core/assert.ts';
 import { RESERVED_WORDS } from '../gpu/hooks/glsl-reserved.ts';
-import { wgslCode } from '../gpu/hooks/wgsl-reserved.ts';
+import { wgslCode } from '../gpu/hooks/wgsl-comments.ts';
 import { checkHook, sameType, typeName, type FnDecl, type HookModule, type WType } from '../gpu/hooks/wgsl-subset.ts';
 import type { HookParamType } from '../render/hook-core.ts';
 import { PARAM_NAME, packNamedFloats, writeFieldValue } from '../render/named-floats.ts';
