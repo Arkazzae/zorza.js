@@ -485,3 +485,21 @@ The [candidate rerun](https://github.com/Arkazzae/zorza.js/actions/runs/52815389
 | mountains | 0.6 / 1.7 | 50% | 2.2 / 74.6 | 140.9% | +200.0% |
 
 An asterisk marks an inconclusive pair to rerun. The forest and mountain changes cleared the threshold for this run alone. On mountains the native control itself varied by 140.9%. Neither result supports a default change. At 48 lights, the native and upscaled intervals were 16.4 and 11.4 ms in gallery, 16.2 and 11.6 ms in rotunda. CPU times and recovery frame counts matched the first run.
+
+## Candidate measurements on the RTX 4070 SUPER
+
+The [collector](../../bench/tracks/collect.ts) ran all 39 batches on Linux with Chrome 156.0.8078.4, WebGPU on an RTX 4070 SUPER and a Core i7-12700K. The checkout at `451a03901` has the same engine, shaders and examples as the [Apple candidate](#candidate-repeat-on-apple). The offline audit reproduced the full summary. All 1,555,200,000 depth samples matched, using the same ten 120-frame paths at 960 × 540 and MSAA 1× and 4×.
+
+Five alternating rounds of nine variants ran at 1920 × 1080 with 1× MSAA. The long protocol recorded at least three seconds per variant. Each time below is the median of the five per-run medians in milliseconds. Control and Hi-Z are GPU times. The control is the faster of flat and tree. The last column counts windows with P0 in at least 90% of the clock readings, sampled every 100 ms.
+
+| Track | Native CPU | Native interval | Native GPU | Control | Hi-Z | GPU change vs control | Native GPU noise | P0 windows |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| city100k | 0.2 | 0.6 | 0.339 | 0.338 | 0.282 | −18.0% | 2.6% | 15/45 |
+| interior | 0.1 | 0.5 | 0.378 | 0.377 | 0.417 | +10.6% | 2.6% | 21/45 |
+| openfield | 0.1 | 0.5 | 0.309 | 0.310 | 0.311 | +1.3%* | 4.2% | 16/45 |
+| forest1m | 0.1 | 0.5 | 0.831 | 0.835 | 0.854 | +2.3%* | 2.8% | 0/45 |
+| mountains | 0.3 | 0.8 | 0.287 | 0.289 | 0.285 | −1.0%* | 1.0% | 6/45 |
+
+An asterisk marks inconclusive paired changes. Clock readings ranged from 840 to 2,640 MHz. Only 58 of 225 windows met the clock criterion. Keep this series separate from the [earlier burst measurements](#timing-all-five-tracks). Rerun at stable clocks before drawing speed conclusions. Hi-Z remains opt-in.
+
+In the separate 48-light tests the collector recorded GPU savings at ⅔ scale of 37.45% in gallery and 37.17% in rotunda. The largest native repeat differences were 0.41% and 5.26%. Recovery took seven and six frames respectively. These scenes met the 15% reconstruction target. The five tracks above do not support enabling upscaling for every scene.

@@ -1,6 +1,6 @@
 # Release record 0.9.0
 
-The checks of commit `e2249c48`, written by [release-record.ts](../../tools/release-record.ts) from
+The checks of commit `35217949`, written by [release-record.ts](../../tools/release-record.ts) from
 the [ledger](status-0.9.0.md), a GPU page pass and the linked tests.
 
 ## How to read it
@@ -11,9 +11,9 @@ evidence is in the ledger and not in a test, a page or such a document.
 
 ## What the pages ran on
 
-- Revision of the pages: `33bc99f1`, `4cb24500`, `6e964063`.
-- Browser: Chrome/158.0.8127.88.
-- WebGPU adapter: nvidia lovelace. WebGL 2 reports none.
+- Revision of the pages: `c3303c20`, `efe5e74e`.
+- Browser: Chrome/156.0.8078.4, Chrome/158.0.8127.88, Chrome/159.0.8154.113.
+- WebGPU adapter: apple, nvidia lovelace. WebGL 2 reports none.
 - Backends: auto, webgl2, webgpu.
 - Page size in CSS pixels, with its device pixel ratio: 1920×1080 at 1, 384×288 at 1.
 - Page runs with GPU validation errors: none.
@@ -88,7 +88,7 @@ evidence is in the ledger and not in a test, a page or such a document.
 | 90-1 Combined door test, on both backends | A | pass | pass | pass | door-check |
 | 90-2 Two-room game example | B | pass | pass | pass | two-rooms-check |
 | 90-3 PlayCanvas checks together | B+ and B | pass | pass | pass | additions-check |
-| 90-4 Release checks for each version | A | evaluated | no fixture | no fixture | setup-and-testing.md |
+| 90-4 Release checks for each version | A | evaluated | no fixture | no fixture | setup-and-testing.md, measurement-tracks.md |
 | 90-5 Proposals to revisit: 3D panels, behaviour graphs, navmesh generation, crowds, … | none | deferred | no fixture | no fixture | – |
 | M0-1 Camera tracks, captures and a frozen control | A | pass | pass | pass | tracks |
 | M1-1 Per-view coordinate record | A | pass | pass | pass | view-record, view-unjitter |
@@ -156,7 +156,7 @@ evidence is in the ledger and not in a test, a page or such a document.
 | M2-8 Visibility cost | independent | evaluated | no fixture | no fixture | measurement-tracks.md |
 | M2-9 Reconstruction quality | A | pass | pass | pass | upscale-check |
 | M2-10 Reconstruction cost | A | evaluated | no fixture | no fixture | measurement-tracks.md |
-| M2-11 Measurement quality | A | deferred | no fixture | no fixture | – |
+| M2-11 Measurement quality | A | evaluated | no fixture | no fixture | measurement-tracks.md |
 | M2-12 Compatibility and published record | A | evaluated | no fixture | no fixture | benchmarks-and-quality.md |
 | X1 Four UV sets and per-texture samplers (0.8.4) | C | evaluated | no fixture | no fixture | four-uv-sets.md |
 | X2 CSS 3D elements (0.8.5) | C | pass | pass | pass | css3d-check, panels |
@@ -282,19 +282,15 @@ evidence is in the ledger and not in a test, a page or such a document.
 
 - **90-5** (deferred): Listed for after 0.9.0.
 - **V3-5** (deferred): Follow-ups if measurements justify them.
-- **M2-11** (partial): The paired runs cover the discrete GPU. The Mac collector can resume and audit batches. Apple Metal results are pending.
 - **G68** (deferred): The shadow tests the alpha of `colorTexture`, not a hook's, as the manual says. Workaround: give the material the picture too.
-- Apple Metal: M2-11, which names it, and the rail gate in flight history, which runs on Apple only
+- Physical Macs: Sustained GPU timings on a physical device. The hosted Mac exposed no timestamp queries.
 - Safari, on macOS or iOS: Every new feature's behaviour there
 - Phones: Sampler and memory limits, touch input in row 85-3 and frame cost on tile-based GPUs
 - WebGL 2 fails on a phone browser: It reported 13 `MAX_TEXTURE_IMAGE_UNITS`; the engine needed 16. It now starts from 6 and drops optional maps in order, checked in desktop Chrome at 13.: Fixed on `dev`; not yet run on the phone
 
 ## Failed check pages
 
-- `examples/compressed-check/index.html` on webgl2 (family=astc&backend=webgl2)
-- `examples/compressed-check/index.html` on webgl2 (family=etc2&backend=webgl2)
-- `examples/compressed-check/index.html` on webgpu (family=astc&backend=webgpu)
-- `examples/compressed-check/index.html` on webgpu (family=etc2&backend=webgpu)
+None.
 
 ## Startup bytes
 
@@ -303,30 +299,30 @@ the committed limit, which the package check holds the build at or under.
 
 | Page | Minified | Against 0.8.2 | Brotli | Against 0.8.2 | Figure |
 | --- | --- | --- | --- | --- | --- |
-| start, `createEngine`, webgpu | 324,752 | −40,144 | 108,640 | −13,290 | measured |
-| start, `createEngine`, webgl2 | 207,076 | −22,481 | 75,148 | −7,480 | measured |
-| start, `createEngine2D`, webgpu | 52,661 | −661 | 21,071 | −278 | measured |
-| start, `createEngine2D`, webgl2 | 50,566 | −671 | 19,706 | −66 | measured |
-| first frame, scene, webgpu | 378,974 | −17,658 | 127,781 | −6,160 | measured |
-| first frame, scene, webgl2 | 315,676 | −12,789 | 113,137 | −3,766 | measured |
-| first frame, png, webgpu | 381,636 | −17,532 | 129,055 | −6,080 | measured |
-| first frame, png, webgl2 | 318,872 | −12,711 | 114,635 | −3,711 | measured |
-| first frame, blocks, webgpu | 386,995 | −17,338 | 131,149 | −6,039 | measured |
-| first frame, blocks, webgl2 | 324,231 | −12,517 | 116,729 | −3,670 | measured |
-| first frame, taa, webgpu | 419,108 | −10,133 | 140,724 | −3,499 | measured |
-| first frame, taa, webgl2 | 348,906 | −5,896 | 124,538 | −1,340 | measured |
-| first frame, screen-depth, webgpu | 438,216 | −58,613 | 148,252 | −19,813 | measured |
-| first frame, screen-depth, webgl2 | 388,516 | −72,509 | 138,273 | −23,234 | measured |
-| first frame, gi, webgpu | 389,214 | −16,597 | 132,036 | −5,731 | measured |
-| first frame, gi, webgl2 | 327,232 | −11,785 | 118,019 | −3,346 | measured |
-| first frame, pack, webgpu | 416,756 | −13,158 | 139,675 | −4,197 | measured |
-| first frame, pack, webgl2 | 353,996 | −8,369 | 125,256 | −1,774 | measured |
-| first frame, pack-variants, webgpu | 421,970 | −12,964 | 141,695 | −4,151 | measured |
-| first frame, pack-variants, webgl2 | 359,210 | −8,175 | 127,276 | −1,728 | measured |
-| first frame, gi-bake, webgpu | 435,352 | −14,110 | 148,730 | −4,686 | measured |
-| first frame, gi-bake, webgl2 | 373,349 | −9,354 | 134,650 | −2,329 | measured |
-| first frame, sprite-2d, webgpu | 53,112 | −657 | 21,228 | −275 | measured |
-| first frame, sprite-2d, webgl2 | 51,009 | −671 | 19,853 | −75 | measured |
+| start, `createEngine`, webgpu | 323,196 | −41,700 | 108,406 | −13,524 | measured |
+| start, `createEngine`, webgl2 | 205,066 | −24,491 | 74,747 | −7,881 | measured |
+| start, `createEngine2D`, webgpu | 52,266 | −1,056 | 21,061 | −288 | measured |
+| start, `createEngine2D`, webgl2 | 50,171 | −1,066 | 19,696 | −76 | measured |
+| first frame, scene, webgpu | 377,400 | −19,232 | 127,613 | −6,328 | measured |
+| first frame, scene, webgl2 | 313,666 | −14,799 | 112,768 | −4,135 | measured |
+| first frame, png, webgpu | 380,062 | −19,106 | 128,892 | −6,243 | measured |
+| first frame, png, webgl2 | 316,862 | −14,721 | 114,274 | −4,072 | measured |
+| first frame, blocks, webgpu | 385,421 | −18,912 | 130,983 | −6,205 | measured |
+| first frame, blocks, webgl2 | 322,221 | −14,527 | 116,365 | −4,034 | measured |
+| first frame, taa, webgpu | 417,777 | −11,464 | 140,675 | −3,548 | measured |
+| first frame, taa, webgl2 | 347,056 | −7,746 | 124,192 | −1,686 | measured |
+| first frame, screen-depth, webgpu | 435,599 | −61,230 | 147,554 | −20,511 | measured |
+| first frame, screen-depth, webgl2 | 385,467 | −75,558 | 137,371 | −24,136 | measured |
+| first frame, gi, webgpu | 387,640 | −18,171 | 131,874 | −5,893 | measured |
+| first frame, gi, webgl2 | 325,222 | −13,795 | 117,657 | −3,708 | measured |
+| first frame, pack, webgpu | 415,332 | −14,582 | 139,515 | −4,357 | measured |
+| first frame, pack, webgl2 | 352,189 | −10,176 | 124,846 | −2,184 | measured |
+| first frame, pack-variants, webgpu | 420,546 | −14,388 | 141,531 | −4,315 | measured |
+| first frame, pack-variants, webgl2 | 357,403 | −9,982 | 126,862 | −2,142 | measured |
+| first frame, gi-bake, webgpu | 433,728 | −15,734 | 148,420 | −4,996 | measured |
+| first frame, gi-bake, webgl2 | 371,333 | −11,370 | 134,231 | −2,748 | measured |
+| first frame, sprite-2d, webgpu | 52,717 | −1,052 | 21,219 | −284 | measured |
+| first frame, sprite-2d, webgl2 | 50,614 | −1,066 | 19,844 | −84 | measured |
 
 ## API examples
 
@@ -397,7 +393,7 @@ the committed limit, which the package check holds the build at or under.
 ## Quiet-machine numbers
 
 <!-- quiet-machine begin -->
-The [measurement tracks](measurement-tracks.md#timing-all-five-tracks) compare nine variants over five rounds per scene on WebGPU. The RTX 4070 SUPER held P0 for at least 90% of clock samples in each of 225 accepted windows. These short runs cover bursts. The [Apple run](../../bench/tracks/apple.md) is pending.
+The [measurement tracks](measurement-tracks.md#timing-all-five-tracks) compare nine variants over five rounds per scene on WebGPU. The RTX 4070 SUPER held P0 for at least 90% of clock samples in each of 225 accepted windows. These short runs cover bursts. See the separate candidate measurements on [Apple Metal](measurement-tracks.md#candidate-repeat-on-apple) and the [RTX 4070 SUPER](measurement-tracks.md#candidate-measurements-on-the-rtx-4070-super).
 
 - [Depth](measurement-tracks.md#five-track-visibility-and-reconstruction-checks) matched with and without visibility culling on all five tracks at 1× and 4× MSAA, including the first frame after a reveal.
 - Hi-Z changed GPU time by −13.7% in the city, +8.4% indoors and +0.3% on open terrain. The last result is inconclusive. The city and interior missed the −30% target. Hi-Z stays opt-in.
@@ -407,37 +403,41 @@ The [measurement tracks](measurement-tracks.md#timing-all-five-tracks) compare n
 
 ### Scope of the checks
 
-These results cover a development checkout on Linux. The full pass began at `4cb245001`. The only engine changes through `33bc99f13` were in the cloth module. We reran all three fixtures importing it on both backends, including the [moving curtain](benchmarks-and-quality.md#moving-curtain). The [shader and replay page](../../examples/devtools-check/main.ts) joined the pass at `6e9640631` and passed ten checks per backend. The engine, shaders and examples were unchanged between those last two revisions.
+The [release check](setup-and-testing.md#write-the-release-record) compared the engine, shaders, examples and browser tools used for these pages with the candidate. The Linux pages ran at `efe5e74ef`. The [eight Apple cases](https://github.com/Arkazzae/zorza.js/actions/runs/52814160359) ran at `c3303c20e`. Chrome for Testing ran on an RTX 4070 SUPER under Linux and on an Apple M1 (Virtual) under macOS 26. The Apple adapter reported no fallback.
 
-The source and package checks at `33bc99f13` had 7,644 passing tests, 15 skips and 59 passing package checks. This includes the [disabled paths](benchmarks-and-quality.md#frames-with-both-options-off). The separate [heap windows](benchmarks-and-quality.md#retained-memory-in-skinned200) needed investigation on both backends. V8 code accounted for the largest increase in every snapshot pair. ArrayBuffer storage held steady.
+The package at `0ee4dfe00` passed 59 checks. Later changes affected checks, examples, benchmarks and documentation. The full Node test run with the pack fixture and garbage collection enabled passed 7,733 tests, skipped one WebGL 2 video case and failed none. The shader check validated 99 WGSL modules and compiled and linked 38 GLSL ES programs.
 
 ### GPU page coverage
 
-The [page list](../../tools/gpu-pass-cases.ts) had 392 distinct cases, counting each backend and query once. We used the last result for each case. All 388 passing cases ran for 300 frames with zero reported GPU errors. The last column counts pages with an explicit late compilation counter in their stats or checks. Every reported counter was zero.
+All 392 [planned cases](../../tools/gpu-pass-cases.ts) passed over 300 frames each, including both origins for the two pages that exercise origin policy. The report uses the last result for each case ID and backend. Across 117,600 measured frames, no page reported GPU validation errors. The last column counts cases that expose a late compilation counter. Every reported counter was zero.
 
-| Backend choice | Passed | Unsupported | Median heap change in bytes, passing cases | With late compilation counter |
-| --- | ---: | ---: | ---: | ---: |
-| WebGPU | 189 | 2 | −320 | 33 |
-| WebGL 2 | 185 | 2 | −460 | 34 |
-| Page chooses | 14 | 0 | −1,046 | 2 |
+| Backend choice | Passed | Median heap change in bytes | With late compilation counter |
+| --- | ---: | ---: | ---: |
+| WebGPU | 191 | −292 | 33 |
+| WebGL 2 | 187 | −424 | 34 |
+| Page chooses | 14 | −1,028 | 2 |
+
+The WebGPU flight quality page exceeded its 120-second startup limit during a concurrent run. In isolation it passed 19 of 19 checks within the same limit on the RTX. Both Apple backends also passed. The history page lost its WebGPU devices during an earlier run. The final Linux run passed all 28 checks.
+
+Median heap change across pages cannot establish that an individual scene allocates nothing. Of the 392 cases, 177 ended above their starting heap. The largest change was 591,002 bytes in the WebGPU weather map. See also the [retained memory measurements](benchmarks-and-quality.md#retained-memory-in-skinned200).
 
 ### First visible frame under load
 
-The [hooked flag scene](../../examples/hook-first-frame/main.ts) measures the first frame through synchronous canvas readback against a 16.67 ms limit. The group run with ANGLE on GL took 18.4 ms. We repeated it alone in the test queue. Another application still used the GPU. These figures describe a loaded machine.
+The [hooked flag scene](../../examples/hook-first-frame/main.ts) measures from the first `engine.frame` call through synchronous canvas readback. The 60 Hz limit is 16.67 ms. In the isolated candidate run, Chrome 158 with ANGLE on Vulkan took 15.0 ms including 4.1 ms of CPU work. The median warmed frame took 1.6 ms. The run used the performance cores of the Core i7-12700K. The first image matched a warmed repeat, the flags cast shadows and there were no late compiles.
 
-| Chrome ANGLE setting | First frame in five launches, ms | Within limit |
+Earlier launches at `3c893e7c1` on this shared machine show how much load matters. The first group run with ANGLE on GL took 108.6 ms while other applications also used the GPU. Each row below gives every launch in a separate series.
+
+| Chrome with ANGLE on Vulkan | First frame in five launches, ms | Within limit |
 | --- | --- | ---: |
-| GL | 19.5, 18.3, 26.2, 18.4, 15.9 | 1/5 |
-| Vulkan | 15.2, 16.1, 16.1, 14.5, 14.5 | 5/5 |
-| GL again | 22.8, 17.8, 17.0, 16.3, 19.8 | 1/5 |
+| 156 under load | 18.2, 24.0, 24.1, 26.1, 17.5 | 0/5 |
+| 158 under varying load | 21.8, 24.8, 14.8, 16.2, 21.7 | 2/5 |
+| 158 after three low GPU samples | 17.4, 15.2, 14.9, 23.1, 16.5 | 3/5 |
 
-The record uses the [documented Linux settings](gpu-testing.md) with ANGLE on Vulkan for this case. All three series passed the image, shadow and compilation checks. The time limit remains unreliable with ANGLE on GL under load. This browser setting is independent of the scene's choice of rendering backend.
+A single passing frame gives no guarantee under concurrent GPU load. See the [Linux browser settings](gpu-testing.md) to reproduce the case.
 
 ### Hardware limits
 
-The four failed pages above requested native sampling of ASTC or ETC2. Chrome on this RTX exposes neither format on either backend. The release checker exits with status 1. The separate ASTC encoder page used its software decoder on both backends. Native hardware checks, the Apple timing series and the Apple rail threshold remain open.
-
-The [compressed texture page](../../examples/compressed-check/index.html) with `fallback=1` passed all four combinations of ASTC and ETC2 on WebGPU and WebGL 2. Each ran for 300 frames with zero GPU errors. The test verifies the PNG fallback. It gives no evidence about native sampling of those formats.
+The RTX exposes neither native ASTC nor native ETC2 in these browsers. The [Apple runner](measurement-tracks.md#texture-formats-and-temporal-reconstruction) sampled both formats on both backends and passed the Apple rail checks at all three scales. The Linux [compressed texture page](../../examples/compressed-check/index.html) also checked the PNG fallback. No part of this run verifies Safari, mobile GPU limits or the speed of a physical Mac.
 
 ### Reproduce the fallback check
 
