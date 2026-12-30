@@ -438,6 +438,8 @@ A [standalone WebGPU page](https://github.com/Arkazzae/zorza.js/blob/fe0b8ee3d/.
 
 Of [seven variants](https://github.com/Arkazzae/zorza.js/actions/runs/52794262016), moving the large offset into the vertex buffer binding restored matching depth. The renderer binds each stream at a multiple of 65,536 vertices and keeps the remaining offset in the direct draw. Morph targets reconstruct the full vertex index from the instance record. Indirect occlusion draws already use a full base in their argument buffer. The [readback fixture](../../examples/readback-check/main.ts) checks displaced geometry in both a static and a dynamic draw beyond the boundary.
 
+[Repeating the control and comparison](https://github.com/Arkazzae/zorza.js/actions/runs/52801874624) on `f0f1db47e` with Chrome for Testing 159.0.8154.113 gave zero depth differences over all 311,040,000 samples at 1× and 4× MSAA combined. A separate [reference pass](../../bench/tracks/compare-occlusion.ts) counted 276 holes at 1× and 309 at 4×, identical with culling off and on. Both repeated controls matched in colour. With culling enabled, 141,987 pixels differed in RGB at 1× and 283 at 4× over 120 frames. The check establishes matching depth only.
+
 ### Texture formats and temporal reconstruction
 
 The [eight hardware checks](https://github.com/Arkazzae/zorza.js/actions/runs/52800768244) at `f0f1db47e` passed on the Apple adapter with Chrome for Testing 159.0.8154.113. Each case measured 300 frames with zero GPU errors. Both WebGPU and WebGL 2 sampled native ASTC and ETC2 textures. Each backend passed 30 temporal and 19 flight quality checks. The [Apple WebGPU rail test](../../examples/flight-check/history.ts) at 1920 pixels wide measured the following.
