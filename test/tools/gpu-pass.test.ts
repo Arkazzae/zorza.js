@@ -25,6 +25,12 @@ test('GPU case ids are unique and refer to existing pages and typed prepare scri
   assert.throws(() => planGpuPass(['viewer'], true), /No GPU cases/);
 });
 
+test('an exact GPU case id does not also select an unrelated page with the same name', () => {
+  const pages = (id: string) => planGpuPass([id]).map(run => run.page);
+  assert.deepEqual(pages('devtools-check'), Array(2).fill('examples/profiler-check/devtools.html'));
+  assert.deepEqual(pages('shader-replay'), Array(2).fill('examples/devtools-check/index.html'));
+});
+
 test('release coverage fixes backend choices and independently schedules exercised feature variants', () => {
   const plan = planGpuPass();
   const actual = (id: string) => plan.filter(run => run.id === id).map(run => [run.backend, run.params]);

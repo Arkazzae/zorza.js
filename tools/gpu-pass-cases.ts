@@ -250,11 +250,16 @@ export interface PlannedRun {
 }
 
 export function planGpuPass(only?: readonly string[], smoke = false): PlannedRun[] {
-  const matches = (entry: GpuCase, name: string) => entry.id === name || entry.page === `examples/${name}/index.html`;
+  // A case id takes precedence over a different page with that directory name. A page selected
+  // by its own name still includes all its variants, even when one variant has the same id.
+  const selectedPages = new Set<string>();
   for (const name of only ?? []) {
-    if (!GPU_CASES.some(entry => matches(entry, name))) throw new Error(`Unknown GPU case ${name}`);
+    const page = `examples/${name}/index.html`;
+    const exact = GPU_CASES.find(entry => entry.id === name);
+    if (!exact && !GPU_CASES.some(entry => entry.page === page)) throw new Error(`Unknown GPU case ${name}`);
+    if (!exact || exact.page === page) selectedPages.add(page);
   }
-  const plan = GPU_CASES.filter(entry => (!smoke || entry.smoke) && (!only || only.some(name => matches(entry, name))))
+  const plan = GPU_CASES.filter(entry => (!smoke || entry.smoke) && (!only || only.includes(entry.id) || selectedPages.has(entry.page)))
     .flatMap(({ id, page, backend, params, timeout = 180, prepare, gi, mode }) =>
       (backend === 'both' ? ['webgpu', 'webgl2'] as const : [backend]).map(backend => {
         const query = new URLSearchParams(params);
