@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
 import {
   backendResult, ceilingBytes, exampleLines, measuredBytes, openTables, parseLedger, readPasses, renderRecord, runFacts, startupLines, testResult,
   verdict, type PageOutcome,
@@ -72,6 +72,10 @@ test('every table line of the real ledger is a row of the record', () => {
   assert.ok(count > 200, `${count}`);
   assert.equal(rows.length, count);
   assert.equal(new Set(rows.map(r => r.id)).size, count, 'every id once');
+  const pages = new Set(planGpuPass().map(run => posix.dirname(run.page)));
+  for (const row of rows) {
+    if (row.state === 'done') for (const path of row.pages) assert.ok(pages.has(path), `${row.id} needs ${path} in the GPU pass`);
+  }
 });
 
 test('the run, the startup bytes and the API examples are read from what the passes and the package leave', () => {
