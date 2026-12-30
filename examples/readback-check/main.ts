@@ -145,7 +145,8 @@ async function run(): Promise<void> {
     // leaves a quad in the top half instead of moving it down by one unit.
     engine.post.directOutput = false;
     const red = quad('left', -1.5, 0, 0, 1, 0, 0), green = quad('right', 0, 0, 1.5, 1, 0, 1);
-    const count = 65536, padding = { ...red, name: 'padding', vertexCount: count, vertices: new Uint8Array(count * 24) };
+    // Leave four empty vertices at the start of the window so dropping its low bits also fails.
+    const count = 65536 + 4, padding = { ...red, name: 'padding', vertexCount: count, vertices: new Uint8Array(count * 24) };
     const lower = (mesh: typeof red) => {
       const shifts = new Int16Array(mesh.vertexCount * 4);
       for (let i = 0; i < mesh.vertexCount; i++) shifts[i * 4 + 1] = -32767;

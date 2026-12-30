@@ -9,7 +9,8 @@ import { createDrawList, DRAW_FIELDS, D_BIND_GROUP, D_FIRST_INSTANCE, D_GEOMETRY
 import { encodeDraws } from '../../src/render/draw-list-webgpu.ts';
 import { CUSTOM_VARIANT_FIRST } from '../../src/render/forward-variants.ts';
 import { FEATURE_SECONDARY_UV } from '../../src/render/materials.ts';
-import type { GeometryTable } from '../../src/render/meshes.ts';
+import { mesh } from './teardown-scene.ts';
+import { buildMeshArena, type GeometryTable } from '../../src/render/meshes.ts';
 
 /** A table holding one pipeline. */
 function oneTable(pipeline: number): PipelineTable {
@@ -98,4 +99,11 @@ test('a later page and its hook stream use the same vertex window with their own
     'vertex 0 static.p1 +1572864', 'vertex 1 hook.p1 +786432', 'index u16.p1 uint16', 'draw', 'draw 1',
     'vertex 0 static.p1', 'vertex 1 hook.p1', 'draw',
   ]);
+});
+
+test('an empty index range cannot bind a vertex offset beyond the buffer', () => {
+  const quad = mesh('quad', 'static', 0);
+  const empty = { firstIndex: 6, indexCount: 0, material: 0, baseVertex: 65536 };
+  const arena = buildMeshArena([{ ...quad, submeshes: [...quad.submeshes, empty] }], 1);
+  assert.deepEqual(encode(arena.tables.geometry, {}), ['vertex 0 static', 'index u16 uint16', 'draw', 'draw']);
 });

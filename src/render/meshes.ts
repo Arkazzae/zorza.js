@@ -243,7 +243,8 @@ export function buildMeshArena(meshes: readonly MeshDesc[], materialCount: numbe
       geometry.indexSlot[g] = fmt;
       geometry.firstIndex[g] = ibase + sm.firstIndex;
       geometry.indexCount[g] = sm.indexCount;
-      geometry.baseVertex[g] = vbase + (sm.baseVertex ?? 0);
+      // An empty range fetches no vertices, but even its vertex buffer offset must be in bounds.
+      geometry.baseVertex[g] = vbase + (sm.indexCount === 0 ? 0 : sm.baseVertex ?? 0);
       geometry.material[g] = sm.material;
       geometry.features[g] = geometryFeatures(m);
       geometry.morph[g] = m.morph ? 1 : 0;
