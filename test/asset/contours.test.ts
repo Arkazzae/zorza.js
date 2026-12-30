@@ -1,7 +1,7 @@
 // Nesting of many contours: the same shapes as the plain quadratic definition, in time that grows about linearly.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { nestContours, type FillRule, type Point } from '../../src/asset/contours.ts';
+import { NEST_STEPS, nestContours, type FillRule, type Point } from '../../src/asset/contours.ts';
 import { shape, type OutlineShape } from '../../src/asset/shape.ts';
 import { mulberry32 } from '../pack/fixtures.ts';
 
@@ -104,19 +104,25 @@ test('many rings side by side nest in time that grows about linearly', () => {
     const x = (i % 200) * 10, y = Math.floor(i / 200) * 10, r = 1 + (i % 97) / 50;
     return [[x, y], [x + r, y], [x + r, y + r], [x, y + r]];
   });
-  const time = (n: number): number => {
+  const measure = (n: number) => {
     const input = squares(n);
-    let best = Infinity;
+    let best = Infinity, steps = 0;
     for (let i = 0; i < 3; i++) {
-      const start = performance.now();
-      assert.equal(nestContours(input, 'nonzero').length, n);
-      best = Math.min(best, performance.now() - start);
+      const budget = { steps: NEST_STEPS };
+      // Other test processes can deschedule this thread for longer than the entire smaller run.
+      const start = process.threadCpuUsage();
+      const shapes = nestContours(input, 'nonzero', budget);
+      const elapsed = process.threadCpuUsage(start);
+      assert.equal(shapes.length, n);
+      best = Math.min(best, (elapsed.user + elapsed.system) / 1000);
+      steps = NEST_STEPS - budget.steps;
     }
-    return best;
+    return { ms: best, steps };
   };
   // Four times the rings: about 4.5 times the work with an index, 16 times with every ring against every other.
-  const small = time(5000), large = time(20000);
-  assert.ok(large < 10 * small, `${small.toFixed(0)} ms for 5000 rings, ${large.toFixed(0)} ms for 20000`);
+  const small = measure(5000), large = measure(20000);
+  assert.ok(large.steps < 10 * small.steps, `${small.steps} steps for 5000 rings, ${large.steps} for 20000`);
+  assert.ok(large.ms < 10 * small.ms, `${small.ms.toFixed(1)} ms for 5000 rings, ${large.ms.toFixed(1)} ms for 20000`);
 });
 
 test('the steps of nesting come from the budget, grow with the points and not with their square, and run out by name', () => {
