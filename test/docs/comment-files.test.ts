@@ -2,11 +2,13 @@
 // joined with another sends its reader nowhere.
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { basename, join, relative } from 'node:path';
 import { test } from 'node:test';
 
 const root = join(import.meta.dirname, '../..');
-const under = (folder: string): string[] => readdirSync(join(root, folder), { recursive: true, encoding: 'utf8' }).map((name) => `${folder}/${name.replaceAll('\\', '/')}`)
+const under = (folder: string): string[] => readdirSync(join(root, folder), { recursive: true, withFileTypes: true })
+  .filter(entry => entry.isFile())
+  .map(entry => relative(root, join(entry.parentPath, entry.name)).replaceAll('\\', '/'))
   .filter((name) => /\.(ts|md)$/.test(name) && !/(^|\/)(node_modules|\.vendor|\.models|\.runs)\//.test(name));
 const files = ['src', 'shaders', 'tools', 'test', 'examples', 'bench', 'docs'].flatMap(under).concat('README.md', 'ARCHITECTURE.md', 'CHANGELOG.md');
 const names = new Set(files.map((name) => basename(name)));
