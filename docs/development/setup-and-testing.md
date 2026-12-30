@@ -115,24 +115,30 @@ Check out the tag that matches the engine version your game installed, so the pa
 
 ## Write the release record
 
-`tools/release-record.ts` takes each row of the [0.9.0 ledger](status-0.9.0.md) as a feature. The row's fixtures are the tests and check pages that its proof links to. Run the pages on a GPU and the package check first, then the tool:
+Each row of the [0.9.0 ledger](status-0.9.0.md) names a feature and links to the tests, browser pages or measurements that establish its result. From a clean checkout, build the pages and package at the revision under review.
 
 ```sh
 node tools/build.ts
-node tools/gpu-pass.ts --out .shots/gpu-pass
+node tools/build-package.ts
+node tools/gpu-pass.ts --frames 300 --out .shots/gpu-pass
 node tools/check-package.ts > .shots/check-package.txt
-node tools/release-record.ts --gpu .shots/gpu-pass --package-log .shots/check-package.txt --tests
+node tools/release-record.ts --strict --gpu .shots/gpu-pass --package-log .shots/check-package.txt --tests
 ```
 
-It writes `docs/development/release-record-0.9.0.md`, or the file `--out` names:
+Use `--strict` to qualify a candidate. It reads the reports without overwriting the record. It requires a completed package check for this version, measurements under the byte and request limits, all priority A rows complete and the linked tests passing. Review the [rendering comparisons](benchmarks-and-quality.md#merge-gate-for-rendering-changes), heap growth and performance measurements separately.
 
-- the commit, and the result of each feature by backend;
-- the revision, browser, adapter, backends and page size of the passes, and the runs with GPU errors;
-- the deferrals, the failed pages and the points the ledger lists as open;
-- startup bytes against 0.8.2, from the `v0.8.2` tag. Without `--package-log` they are the committed ceilings;
-- the page of the docs with a code example of each package entry.
+Every [planned browser case](../../tools/gpu-pass-cases.ts) needs its summary and raw JSON from at least 300 measured frames. The check compares the browser inputs at each recorded commit with the checkout. Fetch those commits before checking reports from another machine. A software adapter, a failed check, a reported late compile or a GPU error fails qualification.
 
-A done row without a fixture that links a document under `docs/development` reads "evaluated". Quiet-machine timings go by hand between the two `quiet-machine` comments, and a later run keeps them. A test file needs at least one passing test and a successful file summary. A browser that failed to start leaves its page untested. When you give several `--gpu` folders, the last result for each page, backend and query replaces the earlier result and its report. `--check` writes nothing and exits 1 for a failed or untested required row or any unsuccessful page in the supplied passes.
+When a GPU lacks a texture format, repeat those cases on hardware that supports it. Keep the raw files with each summary. List the extra directory last so its results replace the earlier attempts for those case IDs and backends.
+
+```sh
+node tools/gpu-pass.ts --only compressed-astc,compressed-etc2 --frames 300 --out .shots/native
+node tools/release-record.ts --strict --gpu .shots/gpu-pass --gpu .shots/native --package-log .shots/check-package.txt --tests
+```
+
+For a historical report, omit `--strict` and `--check`. The tool writes [the release record](release-record-0.9.0.md) or the path given by `--out`. A successful write can include failures. The lighter `--check` checks the supplied results and leaves the record untouched.
+
+The report lists each feature by backend, the machines and revisions, deferrals, failures, open items and API examples. A completed study with a linked development document reads “evaluated”. The startup table compares the package with `v0.8.2` and uses committed limits when no package log is supplied. Update quiet-machine measurements by hand between the two `quiet-machine` comments. Later runs preserve that section.
 
 ## Build the standalone archive
 
