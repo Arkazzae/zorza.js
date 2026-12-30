@@ -33,6 +33,9 @@ jobs:
             # After a forced push the old tip is on no branch, so the clone lacks it; GitHub still serves it by SHA.
             git cat-file -e "$BASE^{commit}" 2>/dev/null || git fetch --no-tags --quiet origin "$BASE"
             range="$BASE..$HEAD"
+          elif [ "$GITHUB_EVENT_NAME" = push ] && [[ "$GITHUB_REF" == refs/heads/release/* ]]; then
+            # The first push of a release branch has no previous tip. Its new commits start at the fork from dev.
+            range="refs/remotes/origin/dev..$HEAD"
           elif [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/dev ]; then
             # Recreating dev after a release has no previous tip. Check every
             # commit it introduces, excluding history already on main.
@@ -41,7 +44,7 @@ jobs:
           git rev-list "$range" > "$msg.commits"
           while read -r commit; do
             git show -s --format='%B%n%an <%ae>%n%cn <%ce>' "$commit" > "$msg"
-            .githooks/commit-msg "$msg"
+            .githooks/commit-msg "$msg" || { echo "Invalid commit $commit"; exit 1; }
           done < "$msg.commits"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
