@@ -70,3 +70,19 @@ The [allocation probe](../../test/cloth/alloc-probe.ts) warms each case for 900 
 | No wall | Box | Patches | Simulation | Moving body and changing detail | Free sheet |
 | ---: | ---: | ---: | ---: | ---: | ---: |
 | 11.52 | 0.85 | 0.85 | 17.71 | 92.59 | 30.40 |
+
+### Moving curtain
+
+At `33bc99f13`, the [curtain](../../examples/cloth-folds-check/main.ts) drew four meshes with a half-strength shadow. Wind uncovered all 228 sampled points on the floor on each backend. Each transition between simulation detail levels changed zero pixels at the switch. Removing the sheet cleared its shadow and adding it again restored the initial image.
+
+| Chrome 158, RTX 4070 SUPER | WebGPU | WebGL 2 |
+| --- | ---: | ---: |
+| [Basic cloth checks](../../examples/cloth-check/main.ts) | 13/13 | 13/13 |
+| Curtain checks | 8/8 | 8/8 |
+| Pixels changed by wind | 50,897 | 51,215 |
+| GPU errors during the curtain checks | 0 | 0 |
+| Late compiles during the curtain checks | 0 | 0 |
+
+The [composition check](../../examples/compose-check/index.html) also passed the quick test on both backends. Run the three pages from a built checkout with `node tools/gpu-pass.ts --only cloth-check,cloth-folds-check,compose-check`.
+
+For a longer check, we sampled the page heap after garbage collection every 300 frames for 3,000 frames, then ran the usual 300-frame window in [the capture tool](../../tools/shot.ts). The JavaScript heap fluctuated after frame 1,500 on both backends. ArrayBuffer storage stayed flat from frame 300 to 3,000. The final window added 25,436 bytes on WebGPU and 3,256 bytes on WebGL 2, including 4,096 bytes of ArrayBuffer storage on each. These are page totals. The allocation probe above measures the solver separately.
