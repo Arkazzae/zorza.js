@@ -2,7 +2,7 @@
 
 This ledger lists every item of the [3D roadmap](plan-0.9.0-3d.md), the [rendering plan](plan-0.9.0.md) and the [performance tooling plan](plan-0.9.0-performance.md), with its state. The whole roadmap from 0.8.3 to 0.9.0 is in scope, by the decision of 21 December 2026.
 
-The [verification record](release-record-0.9.0.md) covers 255 items. Of 392 GPU cases, 388 passed and four require native texture support on other hardware. See the [limits under load](release-record-0.9.0.md#first-visible-frame-under-load) and [outstanding device checks](#cannot-be-checked-on-this-host).
+The [verification record](release-record-0.9.0.md) covers 255 items. All 392 GPU cases passed across Linux and macOS. See the [limits under load](release-record-0.9.0.md#first-visible-frame-under-load) and [outstanding device checks](#cannot-be-checked-on-this-host).
 
 States `absent` and `partial` without a branch come from reading the code at `4f869905`. A `done` row was merged later, with its tests and the source and package checks run on `dev`.
 
@@ -134,7 +134,7 @@ The seven extensions from the Three.js comparison are sheen, anisotropy, iridesc
 | 90-1 Combined door test, on both backends | A | done | [The page](../../examples/door-check/main.ts) saves and restores the level with the door on both backends: 21 checks on WebGPU, 18 on WebGL 2, 16 with the optional features left out. |
 | 90-2 Two-room game example | B | done | [The page](../../examples/two-rooms-check/main.ts) plays two rooms made from prefabs through a menu, a save and a reload: 12 checks on each backend. |
 | 90-3 PlayCanvas checks together | B+ and B | done | [The page](../../examples/additions-check/main.ts) checks tags, animation blending, menus and languages in one scene: 12 checks on each backend. |
-| 90-4 Release checks for each version | A | done | The [record tool](setup-and-testing.md#write-the-release-record) covers 255 features. The [GPU pass](../../tools/gpu-pass-cases.ts) covered 392 cases. Four native texture checks need other hardware. |
+| 90-4 Release checks for each version | A | done | The [record tool](setup-and-testing.md#write-the-release-record) covers 255 features. All 392 [GPU cases](../../tools/gpu-pass-cases.ts) passed, including [native textures on Apple](measurement-tracks.md#texture-formats-and-temporal-reconstruction). |
 | 90-5 Proposals to revisit: 3D panels, behaviour graphs, navmesh generation, crowds, retargeting, baked animation, OIT, OpenPBR, floating origin, 3D Tiles | none | deferred | [Listed for after 0.9.0](plan-0.9.0-3d.md#revisit-after-090). |
 
 ## M0 and M1
@@ -237,7 +237,7 @@ The seven extensions from the Three.js comparison are sheen, anisotropy, iridesc
 | M2-8 Visibility cost | independent | done | [Five paired rounds](measurement-tracks.md#timing-all-five-tracks) gave −13.7% in the city and +8.4% indoors. Neither met the −30% target. The +0.3% on open terrain was within noise. Hi-Z stays opt-in. |
 | M2-9 Reconstruction quality | A | done | Against the control at 50% and 75%: moving edges −28% and −18%, less change in stills, rail contrast 0.526 against 0.530 and 0.825 against 0.762 over 32 frames ([page](../../examples/upscale-check/main.ts)). |
 | M2-10 Reconstruction cost | A | done | At ⅔ scale [the gallery and rotunda](measurement-tracks.md#gallery-and-rotunda) saved 37.84% and 47.25% at 1080p, with recovery after seven and six frames. The unlit control cost 28.07% more. |
-| M2-11 Measurement quality | A | partial | The [paired runs](../../tools/bench/gate.ts) cover the discrete GPU. The [Mac collector](../../bench/tracks/apple.md) can resume and audit batches. Apple Metal results are pending. |
+| M2-11 Measurement quality | A | done | Five alternating rounds with native repeat controls on the [RTX 4070 SUPER](measurement-tracks.md#timing-all-five-tracks) and [Apple Metal](measurement-tracks.md#candidate-repeat-on-apple). The virtual Mac reported CPU times and frame intervals only. Inconclusive pairs need a rerun. |
 | M2-12 Compatibility and published record | A | done | [Disabled paths](benchmarks-and-quality.md#frames-with-both-options-off) kept pass and resource counts. All [51 verdicts](benchmarks-and-quality.md#090-image-comparison) held on both backends. [Heap snapshots](benchmarks-and-quality.md#retained-memory-in-skinned200) traced the largest increase to V8 code. |
 
 ## Experiments
@@ -377,7 +377,7 @@ These checks stay open. No row may count them as passed.
 
 | Check | What waits for it |
 | --- | --- |
-| Apple Metal | M2-11, which names it, and the rail gate in [flight history](../../examples/flight-check/history.ts), which runs on Apple only |
+| Physical Macs | Sustained GPU timings on a physical device. The [hosted Mac](measurement-tracks.md#candidate-repeat-on-apple) exposed no timestamp queries. |
 | Safari, on macOS or iOS | Every new feature's behaviour there |
 | Phones | Sampler and memory limits, touch input in row 85-3 and frame cost on tile-based GPUs |
 

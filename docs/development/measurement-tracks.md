@@ -471,3 +471,17 @@ At 1920 × 1080 and 1× MSAA, five rounds alternated the order of nine variants.
 All five Hi-Z interval comparisons against the faster flat or tree control are inconclusive. A change must exceed the control noise and keep its sign in every round. Rerun these comparisons on a physical Mac before using them to choose a default.
 
 With 48 lights, the native and ⅔-scale frame intervals were 16.4 and 11.6 ms in gallery, 16.3 and 11.6 ms in rotunda. The corresponding CPU times were 0.4 and 0.3 ms in each. After a cut, upscaling recovered in five and four frames respectively. These intervals include scheduling on a shared host.
+
+### Candidate repeat on Apple
+
+The [candidate rerun](https://github.com/Arkazzae/zorza.js/actions/runs/52815389628) at `c3303c20e` passed the same 39 batches on the same virtual hardware model, operating system and Chrome version. The offline audit matched the entire summary. All 1,555,200,000 depth samples matched again. GPU timings were unavailable. The table uses the same units, controls and five-round rule as above.
+
+| Track | Native CPU | CPU noise | Native frame interval | Interval noise | Hi-Z interval change |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| city100k | 0.4 / 1.0 | 25% | 3.3 / 75.5 | 82.6% | +15.0%* |
+| interior | 0.4 / 0.9 | 66.7% | 4.4 / 50.1 | 43.5% | +28.2%* |
+| openfield | 0.4 / 0.9 | 66.7% | 4.3 / 11.2 | 60.5% | +21.4%* |
+| forest1m | 0.4 / 0.9 | 20% | 8.8 / 10.7 | 6.0% | −10.2% |
+| mountains | 0.6 / 1.7 | 50% | 2.2 / 74.6 | 140.9% | +200.0% |
+
+An asterisk marks an inconclusive pair to rerun. The forest and mountain changes cleared the threshold for this run alone. On mountains the native control itself varied by 140.9%. Neither result supports a default change. At 48 lights, the native and upscaled intervals were 16.4 and 11.4 ms in gallery, 16.2 and 11.6 ms in rotunda. CPU times and recovery frame counts matched the first run.
