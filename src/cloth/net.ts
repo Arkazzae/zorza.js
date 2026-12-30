@@ -1,36 +1,10 @@
-// The net of a cloth as it was made: points in columns and rows, the constraints between them and the check of the
-// definition. Load-time code; the step is in world.ts.
+// Single-mesh skinning uses one byte per joint index. Larger nets use patches.ts.
 
 import { fail } from '../core/assert.ts';
+import type { ClothShape } from './rest.ts';
 
-/** Largest net: a vertex names its net points with 8-bit joint indices. */
+/** Maximum number of points for one mesh built by clothMesh or clothSkin. */
 export const MAX_CLOTH_POINTS = 256;
-
-/** The shape of a net: flat, hanging from its top edge, or points of your own. */
-export interface ClothShape {
-  /** Points across, 2 or more (3 or more when `wrap` is set). */
-  readonly columns: number;
-  /** Points down, 2 or more. `columns × rows` is at most 256. */
-  readonly rows: number;
-  /** Width of the flat sheet, m. Give it with `height`, or give `points`. */
-  readonly width?: number;
-  /** Height of the flat sheet, m. The sheet lies in the local XY plane: x from −width/2 to width/2, y from 0 down. */
-  readonly height?: number;
-  /** Your own rest points: x, y, z for each, row by row, `columns × rows × 3` numbers in the cloth's local space. */
-  readonly points?: ArrayLike<number>;
-  /** The last column joins the first: a tube, such as a skirt or a sleeve. @default false */
-  readonly wrap?: boolean;
-}
-
-/** Constraints of a net: pairs of points, their rest lengths and which compliance each takes. */
-export interface Links {
-  readonly a: Uint16Array;
-  readonly b: Uint16Array;
-  readonly rest: Float64Array;
-  readonly kind: Uint8Array;
-}
-
-export const LINK_STRETCH = 0, LINK_SHEAR = 1, LINK_BEND = 2;
 
 function count(value: unknown, what: string, least: number): number {
   if (!(Number.isInteger(value) && (value as number) >= least)) fail(`${what}: an integer of ${least} or more, got ${String(value)}`);
@@ -42,7 +16,7 @@ export function restPoints(shape: ClothShape, what: string): Float64Array {
   const wrap = shape.wrap === true;
   const columns = count(shape.columns, `${what}: columns`, wrap ? 3 : 2), rows = count(shape.rows, `${what}: rows`, 2);
   const n = columns * rows;
-  if (n > MAX_CLOTH_POINTS) fail(`${what}: ${columns} × ${rows} is ${n} points; a net holds at most ${MAX_CLOTH_POINTS}`);
+  if (n > MAX_CLOTH_POINTS) fail(`${what}: ${columns} × ${rows} is ${n} points; a single mesh holds at most ${MAX_CLOTH_POINTS}`);
   const out = new Float64Array(n * 3);
   if (shape.points !== undefined) {
     if (shape.width !== undefined || shape.height !== undefined) fail(`${what}: give points, or width and height, not both`);
@@ -66,43 +40,6 @@ export function restPoints(shape: ClothShape, what: string): Float64Array {
     }
   }
   return out;
-}
-
-/**
- * Edges, the two diagonals of each cell, and links across two cells, which resist bending. The order is fixed: the
- * solver is a Gauss-Seidel sweep, and its result depends on it.
- */
-export function netLinks(rest: Float64Array, columns: number, rows: number, wrap: boolean, what: string): Links {
-  const a: number[] = [], b: number[] = [], len: number[] = [], kind: number[] = [];
-  const link = (i: number, j: number, k: number): void => {
-    const dx = rest[j * 3] - rest[i * 3], dy = rest[j * 3 + 1] - rest[i * 3 + 1], dz = rest[j * 3 + 2] - rest[i * 3 + 2];
-    const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
-    if (k === LINK_STRETCH && !(d > 1e-6)) fail(`${what}: points ${i} and ${j} are neighbours at the same place`);
-    a.push(i); b.push(j); len.push(d); kind.push(k);
-  };
-  const at = (c: number, r: number): number => r * columns + c % columns;
-  const across = wrap ? columns : columns - 1;
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < columns; c++) {
-      if (c < across) link(at(c, r), at(c + 1, r), LINK_STRETCH);
-      if (r < rows - 1) link(at(c, r), at(c, r + 1), LINK_STRETCH);
-    }
-  }
-  for (let r = 0; r < rows - 1; r++) {
-    for (let c = 0; c < across; c++) {
-      link(at(c, r), at(c + 1, r + 1), LINK_SHEAR);
-      link(at(c + 1, r), at(c, r + 1), LINK_SHEAR);
-    }
-  }
-  // In a tube of 3 or 4 columns a link across two would repeat an edge or a link already made.
-  const twoAcross = wrap ? (columns > 4 ? columns : columns === 4 ? 2 : 0) : columns - 2;
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < columns; c++) {
-      if (c < twoAcross) link(at(c, r), at(c + 2, r), LINK_BEND);
-      if (r < rows - 2) link(at(c, r), at(c, r + 2), LINK_BEND);
-    }
-  }
-  return { a: Uint16Array.from(a), b: Uint16Array.from(b), rest: Float64Array.from(len), kind: Uint8Array.from(kind) };
 }
 
 /**

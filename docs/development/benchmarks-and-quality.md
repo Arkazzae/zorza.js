@@ -53,3 +53,20 @@ The [frame test](../../test/render/optional-frame.test.ts) uses instrumented dev
 | WebGL 2 | 4 | 13 | 7 | 19 |
 
 The existing material uniform grew by 16 bytes for the fade control. The tests saw no new GPU object, synchronous readback, late compilation or device error after startup. The [WebGPU allocation probe](../../test/render/upscale-alloc.test.ts) measured 0.32 bytes per frame on the plain path and 48.32 with native TAA. These tests complement the browser checks. They cannot detect a fault specific to a driver.
+
+## Cloth step cost
+
+The [small sheet comparison](../../test/cloth/compare.ts) on a Core i7-12700K used Node 26.15.0 on Linux. It placed 20 sheets of 12 × 16 points three metres apart in the same wind. Each solver warmed up for 120 ticks. The order alternated over eight rounds of 120 ticks at 60 Hz. The times cover the CPU simulation without drawing or joint uploads.
+
+| Solver | Ticks | Median, ms | p95, ms |
+| --- | ---: | ---: | ---: |
+| Original development version at `93fb925ec` | 960 | 0.753 | 0.845 |
+| Adaptive, cotton preset | 960 | 0.640 | 0.729 |
+
+To repeat, run `node test/cloth/compare.ts <checkout>` on an idle machine with a separate checkout of `93fb925ec`. These sheets swing freely. Contact between folds and collisions with bodies do more work. The [cloth guide](../guides/cloth.md#keep-folds-apart) explains the limits on separating layers.
+
+The [allocation probe](../../test/cloth/alloc-probe.ts) warms each case for 900 steps, then takes the lowest heap increase across six batches of 300 steps. Three runs gave the same readings. These are bytes per step after warmup. They exclude loading and transient costs while the JavaScript engine optimizes code.
+
+| No wall | Box | Patches | Simulation | Moving body and changing detail | Free sheet |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 11.52 | 0.85 | 0.85 | 17.71 | 92.59 | 30.40 |

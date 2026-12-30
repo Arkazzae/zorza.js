@@ -103,8 +103,8 @@ const PUBLIC: Readonly<Record<string, { values: readonly string[]; types: readon
     types: ['NavMesh', 'NavMeshData', 'Route', 'RouteFollowerOptions'],
   },
   './cloth': {
-    values: ['createClothWorld', 'ClothWorld', 'Cloth', 'ClothCapsule', 'clothMesh', 'clothSkin', 'MAX_CLOTH_POINTS'],
-    types: ['ClothWorldOptions', 'ClothDef', 'ClothShape', 'ClothGrid', 'ClothMeshInput', 'ClothScene', 'ClothInstanceOptions'],
+    values: ['createClothWorld', 'ClothWorld', 'Cloth', 'ClothCapsule', 'clothMesh', 'clothSkin', 'MAX_CLOTH_POINTS', 'Backdrop', 'fabrics', 'clothGridPatches', 'clothPatches'],
+    types: ['ClothWorldOptions', 'ClothDef', 'ClothShape', 'ClothGrid', 'ClothMeshInput', 'ClothScene', 'ClothInstanceOptions', 'Fabric', 'ClothView', 'ClothBudget', 'Detail', 'DrawPatch', 'ClothPatch', 'HungMesh', 'NetShape'],
   },
   './video': { values: ['createVideoTexture'], types: ['VideoTexture', 'VideoPicture'] },
   './readback': { values: ['createReadback'], types: ['Readback', 'ReadbackOptions', 'ReadbackResult'] },

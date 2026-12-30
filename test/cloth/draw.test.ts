@@ -38,7 +38,7 @@ test('a turned and moved cloth takes its mesh, offsets along the normal included
 
 test('a net blown past its bounds scales its object, so the sphere the engine culls with holds every vertex', () => {
   const mesh = clothMesh(shape, { name: 'flag' });
-  const scene = fakeScene(), world = createClothWorld(), cloth = world.add({ ...shape, pins: 'corners', maxStretch: 0 });
+  const scene = fakeScene(), world = createClothWorld(), cloth = world.add({ ...shape, pins: 'corners', maxStretch: 20 });
   cloth.draw(scene, 0);
   const radius = Math.hypot(...Array.from(mesh.boundsMax!));
   assert.equal(scene.object.scale, 1);
@@ -69,7 +69,7 @@ test('a resting or inactive cloth uploads nothing, and removal gives the joints 
   for (let i = 0; i < 10; i++) { world.step(1 / 60); world.write(); }
   assert.equal(scene.marks, marks);
   cloth.wake();
-  cloth.active = false;
+  cloth.running = false;
   world.step(1 / 60);
   world.write();
   assert.equal(scene.marks, marks);
@@ -84,19 +84,20 @@ test('bad meshes are refused', () => {
   assert.equal(clothMesh(shape, { name: 'named', material: 'linen' }).material, 'linen');
 });
 
-test('write shows the last step of fixedStep(), and between the two steps after step()', () => {
-  const scene = fakeScene(), world = createClothWorld(), cloth = world.add({ ...shape, pins: [] });
+test('write follows the drawn pose and interpolates between two full-rate steps', () => {
+  const scene = fakeScene(), world = createClothWorld({ alternate: false }), cloth = world.add({ ...shape, pins: [] });
   cloth.draw(scene, 0);
   const centre = (): number => cloth.positions.reduce((sum, v, i) => i % 3 === 1 ? sum + v : sum, 0) / cloth.count;
   world.fixedStep();
   world.fixedStep();
   world.write();
   assert.ok(Math.abs(scene.object.position.y - centre()) < 1e-6);
-  const before = centre();
+  const mid = (): number => cloth.fine.positions.reduce((sum, v, i) => i % 3 === 1 ? sum + v : sum, 0) / cloth.count;
+  const before = mid();
   // One step and a quarter of the next: a quarter of the way from the step before the last to the last.
   world.step(1.25 / 60);
   world.write();
-  assert.ok(Math.abs(scene.object.position.y - (before + 0.25 * (centre() - before))) < 1e-6);
+  assert.ok(Math.abs(scene.object.position.y - (before + 0.25 * (mid() - before))) < 1e-6);
 });
 
 test('a removed object leaves the other cloths written, and a step that is not finite is left out', () => {
@@ -157,4 +158,25 @@ test('a rail, a pin or a wind that moves every step does not ask the world about
     const count = asked(act);
     assert.ok(count < left * 2, `${count} queries, ${left} with nothing set`);
   }
+});
+
+test('one mesh cannot address a second palette and a rejected draw leaves the net available', () => {
+  const world = createClothWorld(), scene = fakeScene();
+  const cloth = world.add({ columns: 17, rows: 17, width: 1.6, height: 1.6 });
+  assert.throws(() => cloth.draw(scene, 0), /256 points, got 289/);
+  assert.equal(cloth.object, null);
+  assert.equal(scene.freed, 0);
+  assert.equal(scene.marks, 0);
+  world.fixedStep();
+  assert.ok(cloth.positions.every(Number.isFinite));
+});
+
+test('unknown detail is rejected before creating a sheet or changing its level', () => {
+  const world = createClothWorld(), detail = 'missing' as 'fine';
+  assert.throws(() => world.add({ ...shape, detail }), /detail.*missing/);
+  assert.equal(world.cloths.length, 0);
+  const cloth = world.add(shape);
+  assert.throws(() => cloth.setDetail(detail), /detail.*missing/);
+  assert.equal(cloth.detail, 'fine');
+  assert.equal(cloth.auto, true);
 });

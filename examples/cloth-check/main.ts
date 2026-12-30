@@ -6,7 +6,7 @@
 // node tools/build.ts && node tools/shot.ts --page examples/cloth-check/index.html --url-params "backend=webgl2"
 import { createEngine, lookAt, type Camera, type Engine, type Scene, type SceneOptions } from '../../src/index.ts';
 import { buildMesh } from '../../src/asset/geometry.ts';
-import { clothMesh, createClothWorld, type Cloth, type ClothWorld } from '../../src/cloth/index.ts';
+import { clothMesh, createClothWorld, fabrics, type Cloth, type ClothWorld } from '../../src/cloth/index.ts';
 import { motionBlur } from '../../src/screen-effects/index.ts';
 import { check, checks, diffImages, fail, finishChecks, harness, readCanvas } from '../lifecycle/harness.ts';
 
@@ -107,7 +107,7 @@ async function rest(engine: Engine): Promise<void> {
 async function blown(engine: Engine): Promise<void> {
   const scene = await stage(engine, [0.6, -1, 0]);
   const world = createClothWorld({ wind: [0, 0, 25], gust: 0 });
-  const cloth = world.add({ ...sheet, position: [0, 1.5, 0], drag: 8 });
+  const cloth = world.add({ ...sheet, position: [0, 1.5, 0], fabric: { ...fabrics.cotton, drag: 8 } });
   cloth.draw(scene, 'sheet');
   run(world, 5);
   const hem = point(cloth, 5, 9);
@@ -152,7 +152,7 @@ async function motion(engine: Engine): Promise<void> {
   engine.post.taa = true;
   const scene = await stage(engine, [0, -0.3, -1], { screen: [...motionBlur({ shutter: 1 })] });
   const world = createClothWorld({ gravity: [0, 0, 0] });
-  const cloth = world.add({ ...sheet, pins: [], position: [0, 0.75, 0], allowSleep: false, drag: 0 });
+  const cloth = world.add({ ...sheet, pins: [], position: [0, 0.75, 0], fabric: { ...fabrics.cotton, drag: 0 } });
   cloth.draw(scene, 'sheet');
   const camera = engine.createCamera({ near: 0.1, far: 40 });
   lookAt(camera, 0, 0, 4, 0, 0, 0);
@@ -215,7 +215,7 @@ async function push(engine: Engine): Promise<void> {
   const pushed = draw(engine, scene, camera);
   const changed = diffImages(before, pushed, width, 20).pixels;
   check('a capsule pushes it and no point ends inside', nearest >= 0.35 && changed > 500, { nearest, changed });
-  cloth.active = false;
+  cloth.running = false;
   const frozen = Array.from(cloth.positions);
   ball.teleport(0, 0.5, -3);
   const start = performance.now();
@@ -225,7 +225,7 @@ async function push(engine: Engine): Promise<void> {
   }
   const cost = (performance.now() - start) / 600;
   const inactive = diffImages(pushed, draw(engine, scene, camera), width, 2).pixels;
-  cloth.active = true;
+  cloth.running = true;
   world.write();
   const back = diffImages(pushed, draw(engine, scene, camera), width, 20).pixels;
   const same = frozen.every((v, i) => v === cloth.positions[i]);
@@ -260,7 +260,7 @@ async function room(engine: Engine): Promise<void> {
   const world = createClothWorld({ wind: [1.5, 0, 3], gust: 0.8 });
   const red = world.add({ ...sheet, position: [-1.3, 1.2, 0] });
   const blue = world.add({ ...sheet, position: [1.3, 1.2, 0], quaternion: [0, -0.13, 0, 0.99] });
-  const flag = world.add({ ...sheet, position: [0, 2.6, -3.5], pins: Array.from({ length: 12 }, (_, r) => r * 12), drag: 5 });
+  const flag = world.add({ ...sheet, position: [0, 2.6, -3.5], pins: Array.from({ length: 12 }, (_, r) => r * 12), fabric: { ...fabrics.cotton, drag: 5 } });
   red.draw(scene, 'sheet');
   blue.draw(scene, 'blue');
   flag.draw(scene, 'sheet');
