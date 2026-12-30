@@ -32,6 +32,13 @@ jobs:
           sysctl -n machdep.cpu.brand_string
           swift -e 'import Metal
           print(MTLCreateSystemDefaultDevice()?.name ?? "unavailable")' | tee "$RUNNER_TEMP/metal.txt"
+      # A track run spans many separate launches. Keep one app bundle even if the host updates Chrome.
+      - name: Snapshot the runner's Chrome for the whole run
+        run: |
+          ditto "/Applications/Google Chrome.app" "$RUNNER_TEMP/Google Chrome.app"
+          chrome="$RUNNER_TEMP/Google Chrome.app/Contents/MacOS/Google Chrome"
+          "$chrome" --version
+          echo "CHROME=$chrome" >> "$GITHUB_ENV"
       - name: Build browser fixtures
         run: node tools/build.ts
       - name: Check WebGPU readback and reject software adapters
