@@ -410,3 +410,17 @@ Long paced and unpaced trials dropped below P0 on light workloads. The separate 
 Hi-Z saved 13.7% in the city and cost 8.4% indoors. Neither reached the 30% savings target. In the open field the median overhead was 0.3%, below the 3% limit, but the paired changes ranged from −1.3% to +3.4%. Repeat that comparison and the mountain run before drawing conclusions.
 
 Only the forest ran faster than native with both options enabled. Upscaling alone saved 2.9% indoors and cost time on the other four tracks. The gains in the [gallery and rotunda](#gallery-and-rotunda) depend on the shading load. Both features remain opt-in.
+
+### CPU time and frame intervals
+
+The [timing loop](../../bench/tracks/page.ts) records wall time around `player.draw` and the interval between consecutive animation callbacks. Each time cell gives median / p95 in milliseconds, aggregated over the same five rounds as the GPU results. The interval includes browser scheduling. It cannot be used to estimate GPU work.
+
+| Track | CPU native | CPU upscaled | CPU both | Interval native | Interval upscaled | Interval both |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| city100k | 0.2 / 0.4 | 0.2 / 0.4 | 0.2 / 0.4 | 0.7 / 17.5 | 0.7 / 17.6 | 0.7 / 17.5 |
+| interior | 0.2 / 0.3 | 0.1 / 0.3 | 0.2 / 0.3 | 0.6 / 17.6 | 0.6 / 17.5 | 0.7 / 17.6 |
+| openfield | 0.2 / 0.3 | 0.2 / 0.3 | 0.2 / 0.3 | 0.6 / 17.5 | 0.6 / 17.6 | 0.6 / 17.6 |
+| forest1m | 0.1 / 0.3 | 0.1 / 0.3 | 0.2 / 0.3 | 0.6 / 17.6 | 0.6 / 17.5 | 0.6 / 17.5 |
+| mountains | 0.3 / 0.7 | 0.4 / 0.7 | 0.3 / 0.6 | 0.9 / 17.6 | 0.9 / 17.5 | 0.8 / 17.5 |
+
+The city with both features on had a GPU p95 of 1.533 ms against 0.368 ms at native resolution. Across the five rounds its GPU p95 ranged from 0.376 to 1.789 ms. Two rounds captured no timestamps for the cut frames, so the timings cannot establish whether the cuts caused the spikes. Recheck this case with more timestamps before relying on its median.
