@@ -57,6 +57,13 @@ test('refuses what the march cannot run, naming the hook', () => {
   assert.throws(() => hook.volume(pose).set({ thick: NaN }), /not a finite number/);
 });
 
+test('medium checks skip comments and still see calls across them', () => {
+  const wgsl = `/* /* nested */ discard\n textureSample(map, s, uv) **/\n${BODY} // dpdx(x)`;
+  assert.doesNotThrow(() => volumeHook({ ...good, wgsl }));
+  assert.throws(() => volumeHook({ ...good, wgsl: wgsl.replace('vec3f(0.5)', 'vec3f(dpdx/**/(c.uvw.x))') }), /dpdx is not for a march/);
+  assert.throws(() => volumeHook({ ...good, wgsl: BODY + ' /* open' }), /unterminated comment/);
+});
+
 test('equal shaders share an id, and a box is an ordinary volume with a full grid', () => {
   const first = volumeHook(good).volume(pose), again = volumeHook({ ...good, name: 'again' }).volume(pose);
   const other = volumeHook({ ...good, wgsl: BODY.replace('0.5', '0.25') }).volume(pose);

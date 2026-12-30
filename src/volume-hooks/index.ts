@@ -3,6 +3,7 @@
 
 import { fail } from '../core/assert.ts';
 import { RESERVED_WORDS } from '../gpu/hooks/glsl-reserved.ts';
+import { wgslCode } from '../gpu/hooks/wgsl-reserved.ts';
 import { checkHook, sameType, typeName, type FnDecl, type HookModule, type WType } from '../gpu/hooks/wgsl-subset.ts';
 import type { HookParamType } from '../render/hook-core.ts';
 import { PARAM_NAME, packNamedFloats, writeFieldValue } from '../render/named-floats.ts';
@@ -108,7 +109,7 @@ function checkMedium(name: string, wgsl: string, environment: string, textures: 
   for (const x of own) {
     if (MARCH_NAMES.has(x.name)) fail(`${where}: ${x.pos.line}:${x.pos.col}: '${x.name}' is a name of the march shader; rename it`);
   }
-  const code = wgsl.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, ' ');
+  const code = wgslCode(wgsl);
   const implicit = IMPLICIT.exec(code);
   if (implicit !== null) fail(`${where}: ${implicit[1] ?? 'discard'} is not for a march; sample with textureSampleLevel`);
   for (const [, texture, sampler] of code.matchAll(/textureSample(?:Level|Grad)\s*\(\s*(\w+)\s*,\s*(\w+)/g)) {

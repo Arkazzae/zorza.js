@@ -121,6 +121,15 @@ test('conflicting writers, cycles and bad passes are refused', () => {
   assert.throws(() => order([pass('x', { a: 'read' }, { compat: 'omit' as never })]), /compat must be 'refuse', 'skip' or a function/);
 });
 
+test('comments separate compute tokens for validation and stay in the module verbatim', () => {
+  const module = (wgsl: string) => plan([floats('a')], [pass('x', { a: 'read' }, { wgsl })]).passes.get('x')!;
+  const wgsl = '// @compute /*\r\nfn/* /* nested */ @binding(2)\n // **/compute(c: ComputeIn) {}';
+  const plain = module(BODY);
+  assert.equal(module(wgsl).code, plain.code.replace(BODY, wgsl));
+  assert.throws(() => module('/* fn compute(c: ComputeIn) {}'), /declares no fn compute/);
+  assert.throws(() => module(`/* @group */ @binding(2)\n${BODY}`), /declares @binding/);
+});
+
 test('a device with low limits refuses, naming the pass or buffer and the limit', () => {
   const abc = [floats('a'), floats('b'), floats('c')];
   const all = pass('x', { a: 'read', b: 'read', c: 'read' });
