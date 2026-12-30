@@ -32,7 +32,7 @@
 //
 // Writes one JSON object per line to stdout (and to --out when given). Run it on an idle machine: it measures time.
 
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { Session } from 'node:inspector/promises';
@@ -192,15 +192,14 @@ function ktxArgs(block: number, srgb: boolean, preset: string, input: string, ou
   return ['create', '--format', `ASTC_${block}x${block}_${srgb ? 'SRGB' : 'UNORM'}_BLOCK`, '--assign-tf', srgb ? 'srgb' : 'linear',
     '--astc-quality', preset, '--threads', '1', input, output];
 }
-function run(command: string, args: string[]): string {
-  const r = spawnSync(command, args, { encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' } });
-  if (r.error || r.status !== 0) throw new Error(`${command} ${args.slice(0, 2).join(' ')}: ${r.error ?? r.stderr}`);
-  return r.stdout;
-}
+const ktxEnv = { ...process.env, BASH_ENV: undefined, LC_ALL: 'C' };
 /** CPU seconds of `reps` runs of KTX with these arguments: the children's user + system time (bash `times`). */
 function ktxLoop(args: string[], reps: number): number {
   const script = 'n=$1; shift; i=0; while [ "$i" -lt "$n" ]; do "$@" >/dev/null || exit $?; i=$((i + 1)); done; times';
-  const out = run('bash', ['-c', script, 'ktx-loop', String(reps), ktx!, ...args]).trim().split('\n');
+  // Only the fixed timing loop is read as shell code. All paths stay in argv.
+  const out = execFileSync('bash', ['-s', '--', String(reps), ktx!, ...args], {
+    input: script, encoding: 'utf8', env: ktxEnv,
+  }).trim().split('\n');
   const m = /^(\d+)m([\d.]+)s\s+(\d+)m([\d.]+)s$/.exec(out[out.length - 1]);
   if (!m) throw new Error(`cannot read bash times: ${out.join(' | ')}`);
   return Number(m[1]) * 60 + Number(m[2]) + Number(m[3]) * 60 + Number(m[4]);
@@ -221,7 +220,7 @@ const levelBytes = (p: Profile): number => Math.ceil(p.asset.width / p.block) * 
 /** KTX's blocks at a preset, and the container it wrote them in. */
 function ktxEncode(p: Profile, preset: string): Uint8Array {
   const output = join(work, 'texture.ktx2');
-  run(ktx!, ktxArgs(p.block, p.options.srgb, preset, inputOf(p), output));
+  execFileSync(ktx!, ktxArgs(p.block, p.options.srgb, preset, inputOf(p), output), { env: ktxEnv });
   return readFileSync(output);
 }
 /** Our blocks decoded by KTX: put in KTX's own container for the same image, extracted to PNG. */
@@ -230,7 +229,7 @@ function ktxDecode(p: Profile, container: Uint8Array, blocks: Uint8Array): { db:
   file.set(blocks, at);
   writeFileSync(source, file);
   rmSync(png, { force: true });
-  run(ktx!, ['extract', source, png]);
+  execFileSync(ktx!, ['extract', source, png], { env: ktxEnv });
   const back = decodePngPixels(readFileSync(png), (bytes, maxOutputLength) => inflateSync(bytes, { maxOutputLength }));
   if (back.width !== p.asset.width || back.height !== p.asset.height) throw new Error('KTX extract size mismatch');
   // A 16-bit PNG (UNORM) comes back as bytes already: decodePngPixels keeps the high byte.
