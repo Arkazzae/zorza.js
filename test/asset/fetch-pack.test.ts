@@ -170,6 +170,25 @@ test('failures are fetchPackStream\'s', LIMIT, async () => {
   await assert.rejects(fetchPack('level.bin', { onProgress: () => { throw thrown; } }).then((p) => p.done), (e) => e === thrown);
 });
 
+test('release rejects a pending read before the worker delivers the section', LIMIT, async () => {
+  chunk = 64;
+  const resume = hold();
+  try {
+    const pack = await fetchPack('level.bin');
+    const last = pack.toc.sections.length - 1;
+    const pending = pack.section(last);
+    pack.release([last]);
+    await assert.rejects(pending, /was released/);
+    resume();
+    await pack.done;
+    await assert.rejects(pack.section(last), PackError);
+    assert.deepEqual(await pack.section(0), await (await openPack(bytes)).section(0));
+  } finally {
+    resume();
+    chunk = 4096;
+  }
+});
+
 test('a load given up stops in the worker and rejects with the reason', LIMIT, async () => {
   const early = new AbortController();
   early.abort();

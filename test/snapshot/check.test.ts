@@ -31,6 +31,8 @@ const CASES: [string, (s: Any) => void, RegExp][] = [
   ['a missing field', s => { delete s.nodes[1].position; }, /snapshot\.nodes\[1\]\.position: missing/],
   ['text for a number', s => { s.nodes[1].position[1] = 'x'; }, /snapshot\.nodes\[1\]\.position\[1\]: expected a finite float32 number, got "x"/],
   ['a number past float32', s => { s.nodes[0].scale = 1e39; }, /snapshot\.nodes\[0\]\.scale: /],
+  ['negative radius', s => { s.lights[0].radius = -1; }, /snapshot\.lights\[0\]\.radius: /],
+  ['directional radius', s => { s.lights[0].kind = 'directional'; s.lights[0].radius = 1; }, /snapshot\.lights\[0\]\.radius: /],
   ['NaN', s => { s.lights[0].intensity = Number.NaN; }, /snapshot\.lights\[0\]\.intensity: /],
   ['two components of three', s => { s.nodes[0].position = [0, 0]; }, /snapshot\.nodes\[0\]\.position: expected 3 entries, got 2/],
   ['an object for a list', s => { s.nodes = {}; }, /snapshot\.nodes: expected an array/],

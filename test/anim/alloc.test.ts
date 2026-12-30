@@ -1,5 +1,5 @@
 // The update allocates nothing per instance: run the probe in a child process
-// with --expose-gc (npm test does not pass it) and check the heap.
+// with --expose-gc and check the heap.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

@@ -3,12 +3,14 @@
 // created, so a scene that edits nothing loads none of the editor, the ledger, the description checks or the backends'
 // appliers (tools/check-architecture.ts LAZY).
 
+import { EngineError } from './core/assert.ts';
 import type { PreparedEdit, RenderBackend, SceneCore } from './render/backend.ts';
 import type { GlBackend } from './render/gl/renderer.ts';
 import type { WebGpuBackend } from './render/webgpu-backend.ts';
 import type { SceneContent } from './scene-contract/content-types.ts';
 import { forgetReleasedItems } from './render/edit-dynamic.ts';
 import { editDescChecks } from './render/edit-checks.ts';
+import { heldTextureConflict } from './render/view-edits.ts';
 import type { MaterialEntry, Material } from './scene/material-object.ts';
 import { indexByName, type NamedObjects } from './scene/instance-transform.ts';
 import { ledgerFromContent } from './scene/edit-ledger.ts';
@@ -41,11 +43,12 @@ export function createEditor(backend: RenderBackend, internal: SceneCore, conten
       // rows draw other vertices: no released instance slot keeps items drawn with them.
       if (plan.release.materials.length > 0 || plan.release.meshes.length > 0 || plan.replaceMeshes.length > 0) forgetReleasedItems(internal.dynamic);
     },
-    // The game may have spawned instances while the edit prepared.
-    noRoom: (prepared) => {
+    // The game may have spawned instances or bound a texture while the edit prepared.
+    conflict: (prepared, plan) => {
       const set = internal.dynamic, need = prepared.spawns ?? 0;
       return need > set.maxSlots - set.count + set.freeCount
-        ? `scene edit: no instance slot for ${need} statics drawn as instances; raise SceneOptions.maxInstances` : null;
+        ? new EngineError(`scene edit: no instance slot for ${need} statics drawn as instances; raise SceneOptions.maxInstances`)
+        : heldTextureConflict(plan, internal.textures);
     },
     discard: (prepared) => backend.discardEdit(prepared),
     uploadBytes: (prepared) => prepared.uploadBytes,

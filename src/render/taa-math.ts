@@ -505,6 +505,8 @@ export interface ViewRecordWriter extends ViewRecord {
   ): void;
   /** Makes the next frame of the view start both histories afresh, for `reason`; 'released' does so at once. */
   invalidate(reason: ViewInvalidation): void;
+  /** A shared record can outlive its last scene, even on a frame without a temporal resolve. */
+  releaseScene(scene: object): void;
   /** The resolve's jitter for the frame written, in raster pixels. */
   setJitter(x: number, y: number): void;
   /** The resolve starts afresh on a frame the record calls valid (its targets were remade). */
@@ -534,6 +536,7 @@ export function createViewRecord(): ViewRecordWriter {
     frame: 0, colorAge: 0, visibilityAge: 0, colorValid: false, visibilityValid: false, reason: 'none',
     pending: 'first', scene: null, camera: null, ortho: false, resolved: false,
     write, invalidate, setJitter, dropColor,
+    releaseScene(scene) { if (this.scene === scene) this.invalidate('released'); },
   };
   return record;
 }
@@ -542,6 +545,7 @@ function invalidate(this: ViewRecordState, reason: ViewInvalidation): void {
   // A first frame stays a first frame: there is nothing older to lose.
   if (this.pending !== 'first') this.pending = reason;
   if (reason === 'released') {
+    this.scene = this.camera = null;
     this.colorValid = this.visibilityValid = false;
     this.colorAge = this.visibilityAge = 0;
     this.reason = reason;

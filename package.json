@@ -96,7 +96,7 @@
     "check-architecture": "node tools/check-architecture.ts",
     "serve": "node tools/serve.ts",
     "shot": "node tools/shot.ts",
-    "test": "node --test \"test/**/*.test.ts\"",
+    "test": "node --expose-gc --test \"test/**/*.test.ts\"",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.node.json"
   },
   "devDependencies": {

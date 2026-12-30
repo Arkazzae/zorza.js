@@ -161,3 +161,17 @@ test('setup-only modules are not reachable from step()', () => {
   const files = stepClosure(join(PHYSICS, 'world.ts')).map(f => f.split('/').pop());
   for (const setupOnly of ['builders.ts', 'character.ts', 'debug-draw.ts', 'mesh-builder.ts']) assert.ok(!files.includes(setupOnly), `${setupOnly} is imported by the step path`);
 });
+
+test('a frame spanning three decimal ticks gives the same state as three frames', () => {
+  for (const h of [0.01, 0.02]) {
+    const one = new World({ timestep: h }), three = new World({ timestep: h });
+    for (const w of [one, three]) w.createBody({ shape: S.sphereShape(1) });
+    one.step(3 * h);
+    for (let i = 0; i < 3; i++) three.step(h);
+    assert.equal(one.stepCount, 3);
+    assert.equal(one.alpha, 0);
+    assert.equal(one.hash(), three.hash());
+    one.step(h * 0.999999);
+    assert.equal(one.stepCount, 3);
+  }
+});

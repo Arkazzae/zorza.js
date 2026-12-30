@@ -105,6 +105,35 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
     assert.equal(scene.tags(one.cameras.eye).has('view'), false);
   });
 
+  test(`${backend}: a failed copy rolls back shared material values and hook parameters`, async t => {
+    const a = await rig(backend);
+    t.after(a.close);
+    const scene = await a.engine.createScene(content(), { ...options(), maxLights: 3 });
+    const w = build(a.engine, scene);
+    const { stone, brass } = scene.materials;
+    stone.roughness = 0.25;
+    const saved = saveScene(scene, { root: w.room, cameras: { eye: w.eye } });
+    stone.roughness = 0.75;
+    brass.params.tint = [1, 0, 0];
+    const before = counts(scene);
+    assert.throws(() => addSubtree(a.engine, scene, saved, { materialValues: true }), /light/i);
+    assert.deepEqual(counts(scene), before);
+    assert.equal(stone.roughness, 0.75);
+    assert.deepEqual(brass.params.tint, [1, 0, 0]);
+
+    // A material setter can throw after earlier values of that very material have changed.
+    const broken = { ...saved, materials: [{ ...saved.materials[0], color: [0, 0, 0], alpha: 0.5 }] };
+    const previous = stone.color;
+    assert.throws(() => addSubtree(a.engine, scene, broken, { materialValues: true }), /opaque/);
+    assert.deepEqual(stone.color, previous);
+
+    w.lamp.remove();
+    const copy = addSubtree(a.engine, scene, saved, { materialValues: true });
+    copy.remove();
+    assert.equal(stone.roughness, 0.25);
+    assert.deepEqual(brass.params.tint, [1, 1, 1]);
+  });
+
   test(`${backend}: a subtree restores into a new scene`, async (t) => {
     const a = await rig(backend);
     const scene = await a.engine.createScene(content(), options());

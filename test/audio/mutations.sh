@@ -35,7 +35,7 @@ mutate 'A3 handle number instead of the serial' $S 'wrapped generation' \
 mutate 'A4 no state check: a stopped voice still answers' $S 'another writer' \
   "s/$OWN/return v !== null \&\& v.serial === this.#s ? v : null;/" $A
 mutate 'A5 onEnd gets the voice owner at dispatch time' $S 'listener after reuse' \
-  's/if \(fn\) \{ const o = this\.callbackSounds\[i\]!;/if (fn) { const o = (this.voices.find(v => v.owner) ?.owner ?? null) as Sound;/' $A
+  's/fn\(this\.callbackSounds\[i\]!,/fn(this.voices.find(v => v.owner)?.owner as Sound,/' $A
 mutate 'A6 dispose leaves the voices running' $S 'disposed engine' \
   's/    for \(const v of this\.voices\) if \(v\.state !== V_FREE\) this\.finish\(v, EV_STOPPED, now\);\n//' $A
 mutate 'A7 dispose does not refuse new plays' $S 'disposed engine' \

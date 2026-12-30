@@ -70,7 +70,7 @@ jobs:
           node-version: 26
       - run: npm ci --ignore-scripts
       - name: Test, shard ${{ matrix.shard }} of 4
-        run: node --test --test-shard=${{ matrix.shard }}/4 "test/**/*.test.ts"
+        run: node --expose-gc --test --test-shard=${{ matrix.shard }}/4 "test/**/*.test.ts"
   # The check that branch protection requires: green only when `checks` and every test shard succeeded. A skipped
   # required job counts as passed on GitHub, so cancelled and skipped results fail here.
   commits:

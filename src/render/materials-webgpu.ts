@@ -12,7 +12,7 @@ import type { FogSpace } from './fog.ts';
 import {
   CLAMP_SAMPLER_KEY, DEFAULT_SAMPLER_KEY, FEATURE_CLEARCOAT, FEATURE_GLASS, FEATURE_THICKNESS_MAP,
   FEATURE_TRANSMISSION_MAP, GROUP_ABSENT_SHIFT, NO_HOOK_TEXTURES, buildResolvedMaterialTables, featureSpecular, groupFeatures, materialFeatures2, optional,
-  materialGroupKeys, materialHookGroup, materialHookTextures, materialSamplerState, samplerKey,
+  maskTextures, materialGroupKeys, materialHookGroup, materialHookTextures, materialSamplerState, samplerKey,
   materialOptions, dirtyRun, nextDirtyRun, type MaterialHook, type MaterialSet, type MeshStreams, type SamplerState,
 } from './materials.ts';
 
@@ -243,6 +243,7 @@ export function createMaterialSet(
   device.queue.writeBuffer(params, 0, data);
   return {
     params, count: capacity, bindGroups, shadowBindGroups, keys, plainGroups: plain, featuresOf, features2Of, bindGroupOf, alphaOf, doubleSidedOf, uvFold, uv, uvBakeOf, names,
+    maskTextures: maskTextures(descs, alphaOf),
     data, dirtyFirst: 0, dirtyEnd: 0, version: 0, animatedOf, unseen, unseenIdentity, hookOf: tables.hookOf, noCastOf: tables.noCastOf,
     ...(tables.hookParamsOf ? { hookParamsOf: tables.hookParamsOf } : {}), shared: tables.shared,
     ...(tables.secondaryOf ? { secondaryOf: tables.secondaryOf } : {}),

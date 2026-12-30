@@ -6,7 +6,7 @@ import type { SceneHooks2D, SpriteHookBinding2D } from './sprite-hook-record.ts'
 import type { ColorMapSource2D } from './color-map.ts';
 import type { EffectBackend2D, EffectDefinition2D, RetainedEffect2D, SceneEffects2D, SpriteEffect2D } from './scene-effects.ts';
 import type { Pixels2D, TextureFormat2D } from './texture-formats.ts';
-import { finite32 } from './camera.ts';
+import { finite32, positive32, F32_LIMIT } from './camera.ts';
 import { blendCode, type BlendMode2D, type ShapeBatch, type ShapeBatch2D } from './shapes.ts';
 import type { PickIndex2D, PickSource2D } from './pick-index.ts';
 import type { SceneFeatures2D, SceneTables2D } from './scene-features.ts';
@@ -111,7 +111,6 @@ const READY: Promise<void> = Promise.resolve();
 const REGION = 6;
 const TINT = 10;
 const BLENDS: readonly BlendMode2D[] = ['alpha', 'add', 'multiply'];
-const F32_LIMIT = 2 ** 128 - 2 ** 103;
 /** Linear RGB of a tint while it is checked, before a slot is taken. */
 const TINT_SCRATCH = new Float32Array(4);
 
@@ -128,13 +127,18 @@ export function validColor(r: number, g: number, b: number, a: number): boolean 
   return r >= 0 && r <= 1 && g >= 0 && g <= 1 && b >= 0 && b <= 1 && a >= 0 && a <= 1;
 }
 
+/** Integral coordinates, dimensions and pool capacities. */
+export function validCount(value: number, min = 0, max = Infinity): boolean {
+  return Number.isInteger(value) && value >= min && value <= max;
+}
+
 function checkLayer(layer: number): void {
   if ((layer | 0) !== layer) fail('2D layer: expected a signed 32-bit integer');
 }
 
 function checkSprite(x: number, y: number, width: number, height: number, angle: number, pivotX: number, pivotY: number): void {
   // With positive dimensions each bound also checks both dimensions and the coordinate.
-  if (!Number.isFinite(angle) || !(Math.fround(width) > 0 && Math.fround(height) > 0) ||
+  if (!Number.isFinite(angle) || !positive32(width) || !positive32(height) ||
     !(pivotX >= 0 && pivotX <= 1 && pivotY >= 0 && pivotY <= 1) ||
     !finite32(Math.abs(x) + width + height) || !finite32(Math.abs(y) + width + height)) {
     fail('2D sprite: expected finite coordinates, positive size and a pivot in [0, 1]');
@@ -142,8 +146,8 @@ function checkSprite(x: number, y: number, width: number, height: number, angle:
 }
 
 export function validRegion(texture: Texture2D, x: number, y: number, width: number, height: number, min = 1): boolean {
-  return Number.isInteger(x) && Number.isInteger(y) && Number.isInteger(width) && Number.isInteger(height) &&
-    x >= 0 && y >= 0 && width >= min && height >= min && x + width <= texture.width && y + height <= texture.height;
+  return validCount(x) && validCount(y) && validCount(width, min) && validCount(height, min) &&
+    x + width <= texture.width && y + height <= texture.height;
 }
 
 function checkRegion(texture: Texture2D, x: number, y: number, width: number, height: number): void {
@@ -154,7 +158,7 @@ function checkRegion(texture: Texture2D, x: number, y: number, width: number, he
 function checkLine(e: Float64Array): void {
   const x0 = e[0], y0 = e[1], x1 = e[2], y1 = e[3], width = e[4], L = F32_LIMIT;
   const ax = Math.abs(x0) + Math.abs(x1) + width, ay = Math.abs(y0) + Math.abs(y1) + width;
-  if (!(Math.fround(width) > 0 && ax < L && ay < L)) {
+  if (!(positive32(width) && ax < L && ay < L)) {
     fail('2D line: expected finite endpoints and positive width');
   }
 }
@@ -172,6 +176,10 @@ export function culled(q: Float32Array, o: number, v: Float64Array): boolean {
  */
 export interface EngineLink2D {
   readonly engine: unknown;
+  /** @internal Last canvas draw. Only the first draw can take events queued before any scene was shown. */
+  shown?: Pick<DrawScene, 'labelHost' | 'unlisten'> | null;
+  /** @internal Camera for the active pointer subscription. */
+  camera?: import('./camera.ts').Camera2D;
   readonly base: import('./renderer.ts').Renderer2D['base'];
   readonly canvas: HTMLCanvasElement | OffscreenCanvas;
   readonly viewport: { readonly width: number; readonly height: number; readonly frame: number };
@@ -198,16 +206,15 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
   declare axes?: import('./ordinary-axes.ts').SpriteAxes | null;
   /** @internal Optional cached children. */
   declare layers?: { update(): void; removed(slot: number): void; release(): void };
-  camera?: import('./camera.ts').Camera2D;
-  unlisten?: () => void;
-  replay?: () => void;
+  declare unlisten?: () => void;
+  declare replay?: (first: boolean) => void;
   ready = READY;
   declare readonly buffer: B;
   /** One immutable RGBA sequence for WebGL clearBufferfv and WebGPU clearValue. */
   declare readonly clear: number[];
   declare upload: Float32Array<ArrayBuffer>;
   /** A dense sprite block can lend its records directly when no compaction is needed. */
-  direct?: () => boolean;
+  declare direct?: () => boolean;
   /** Active only when every draw uses the packed block layout. */
   declare packed?: import('./many.ts').PackedBlocks;
   declare readonly batchStart: Uint32Array;
@@ -229,8 +236,8 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
   /** What the scene declared beyond the stock items (scene-features.ts), once it has loaded; null in a stock scene. */
   features: SceneFeatures2D<R, B> | null = null;
   #destroyed = false;
-  #compiled = true;
-  #compileFailed = false;
+  /** True when ready, false while compiling, null on failure (including rejection with undefined). */
+  #compiled: boolean | null = true;
   #compileError: unknown;
   // 0 is clean, 1 changes only poses, 2 needs a complete gather.
   #dirty: 0 | 1 | 2 = 2;
@@ -316,7 +323,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     if (pending === null) return;
     this.#compiled = false;
     this.ready = pending.then(() => { this.#compiled = true; }, (error: unknown) => {
-      this.#compileFailed = true;
+      this.#compiled = null;
       this.#compileError = error;
       throw error;
     });
@@ -330,7 +337,7 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
   /** Before drawing: fails while the scene's pipelines compile, and rethrows their compile error. */
   checkCompiled(): void {
     if (this.#compiled) return;
-    if (this.#compileFailed) throw this.#compileError;
+    if (this.#compiled === null) throw this.#compileError;
     fail('2D scene: its pipelines are still compiling; await scene.ready before rendering it');
   }
 
@@ -447,22 +454,24 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     checkRenamed(options);
     // } development only
     const texture = this.#texture(options.texture);
-    const rx = options.region?.x ?? 0, ry = options.region?.y ?? 0;
-    const rw = options.region?.width ?? texture.width, rh = options.region?.height ?? texture.height;
+    const region = options.region;
+    const rx = region?.x ?? 0, ry = region?.y ?? 0;
+    const rw = region?.width ?? texture.width, rh = region?.height ?? texture.height;
     checkRegion(texture, rx, ry, rw, rh);
-    const x = options.x ?? 0, y = options.y ?? 0, width = options.width ?? rw, height = options.height ?? rh;
-    const angle = options.rotation ?? 0, scale = options.scale ?? 1, alpha = options.alpha ?? 1;
-    const px = options.anchorX ?? options.anchor ?? 0, py = options.anchorY ?? options.anchor ?? 0;
-    const layer = options.layer ?? 0;
+    const {
+      x = 0, y = 0, width = rw, height = rh, rotation: angle = 0, scale = 1, alpha = 1,
+      anchor = 0, anchorX: px = anchor, anchorY: py = anchor, layer = 0, visible = true,
+      colorMap, hook, flipX, flipY, emission = 0,
+    } = options;
     checkLayer(layer);
     checkSprite(x, y, width, height, angle, px, py);
-    if (!(scale > 0 && scale < F32_LIMIT) || !(alpha >= 0 && alpha <= 1) || (options.visible !== undefined && typeof options.visible !== 'boolean')) {
+    if (!(scale > 0 && scale < F32_LIMIT) || !(alpha >= 0 && alpha <= 1) || typeof visible !== 'boolean') {
       fail('2D sprite: expected a positive scale, an alpha in [0, 1] and a boolean visible');
     }
-    const blend = this.#checkBlend(options.blend ?? 'alpha'), emission = options.emission ?? 0;
+    const blend = this.#checkBlend(options.blend ?? 'alpha');
     this.#checkEmission(emission);
-    if (options.colorMap && options.hook) fail('2D sprite: a colour map and a hook cannot be combined');
-    const definition = options.colorMap ?? options.hook;
+    if (colorMap && hook) fail('2D sprite: a colour map and a hook cannot be combined');
+    const definition = colorMap ?? hook;
     if (!definition && (texture.format ?? 'rgba8') !== 'rgba8') fail('2D sprite: a data texture requires a colour map or hook');
     // A tint fails before anything is allocated.
     const tint = itemColor(options.tint, alpha);
@@ -486,13 +495,13 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     this.#writeRegion(slot, texture, rx, ry, rw, rh);
     this.#quads.set(tint, slot * QUAD_FLOATS + TINT);
     const sprite = new Sprite2D(objects, slot);
-    if (options.flipX) sprite.flipX = true;
-    if (options.flipY) sprite.flipY = true;
+    if (flipX) sprite.flipX = true;
+    if (flipY) sprite.flipY = true;
     if (parent !== null) {
       objects.parents[slot] = parent as Group2D;
       objects.changed(slot);
     }
-    if (options.visible === false) sprite.visible = false;
+    if (!visible) sprite.visible = false;
     else if (parent !== null && !(parent as Group2D).shown) sprite.showWith(false);
     return sprite;
   }
@@ -522,12 +531,11 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     s[o] = x0; s[o + 1] = y0; s[o + 2] = x1; s[o + 3] = y1;
     this.#spriteLayout[o + 2] = width;
     const dx = x1 - x0, dy = y1 - y0, length = Math.sqrt(dx * dx + dy * dy), q = this.#quads, at = slot * QUAD_FLOATS;
-    let xx = width, xy = 0, yx = 0, yy = width, x = x0 - width / 2, y = y0 - width / 2;
-    if (length !== 0) {
-      const nx = -dy / length * width, ny = dx / length * width;
-      xx = dx; xy = dy; yx = nx; yy = ny; x = x0 - nx / 2; y = y0 - ny / 2;
-    }
-    q[at] = x; q[at + 1] = y; q[at + 2] = xx; q[at + 3] = xy; q[at + 4] = yx; q[at + 5] = yy;
+    // A point draws a square centred on its endpoint.
+    const nx = length ? -dy / length * width : 0, ny = length ? dx / length * width : width;
+    q[at] = x0 - (length ? nx : width) / 2; q[at + 1] = y0 - ny / 2;
+    q[at + 2] = length ? dx : width; q[at + 3] = length ? dy : 0;
+    q[at + 4] = nx; q[at + 5] = ny;
     const parent = this.objects.parents[slot];
     if (parent) {
       this.objects.composeTo(parent, 0);
@@ -547,22 +555,22 @@ export class DrawScene<R extends TextureRecord = TextureRecord, B = unknown> imp
     // development only {
     checkRenamed(options);
     // } development only
-    const { x0, y0, x1, y1, width = 1, layer = 0, alpha = 1 } = options;
+    const { x0, y0, x1, y1, width = 1, layer = 0, alpha = 1, visible, emission = 0 } = options;
     checkLayer(layer);
+    if (!(alpha >= 0 && alpha <= 1)) fail('2D line: expected an alpha in [0, 1]');
+    const blend = this.#checkBlend(options.blend ?? 'alpha');
+    this.#checkEmission(emission);
+    const tint = itemColor(options.tint, alpha);
+    // Fill the shared scratch after all option getters have run and validate before reserving a slot.
     const e = this.objects.pose;
     e[0] = x0; e[1] = y0; e[2] = x1; e[3] = y1; e[4] = width;
     checkLine(e);
-    if (!(alpha >= 0 && alpha <= 1)) fail('2D line: expected an alpha in [0, 1]');
-    const tint = itemColor(options.tint, alpha);
-    const blend = this.#checkBlend(options.blend ?? 'alpha'), emission = options.emission ?? 0;
-    this.#checkEmission(emission);
     const slot = this.#allocate(this.#white, layer, blend, emission);
-    e[0] = x0; e[1] = y0; e[2] = x1; e[3] = y1; e[4] = width;
     this.writeLine(slot);
     this.#writeRegion(slot, this.#white, 0, 0, 1, 1);
     this.#quads.set(tint, slot * QUAD_FLOATS + TINT);
     const line = new Line2D(this.objects, slot);
-    if (options.visible === false) line.visible = false;
+    if (visible === false) line.visible = false;
     return line;
   }
 

@@ -282,3 +282,20 @@ test('a speed parameter that is no number for one update leaves the state where 
     assert.ok(Array.from(pose.r).every(Number.isFinite), `${bad}`);
   }
 });
+
+test('one long step crosses the same clip markers in order as many short steps, both ways', () => {
+  const events = [0, 0.25, 0.75, 1].map(time => ({ clip: 'A', time, name: String(time) }));
+  for (const speed of [1, -1]) {
+    const graph = compileGraph({ layers: [{ states: { a: { motion: 'A', speed } } }], events }, skel, clips);
+    const simulate = (steps: number[], capacity = 64) => {
+      const gi = createGraphInstance(graph, createPose(3)), q = createEventQueue(capacity);
+      for (const dt of steps) advanceGraph(gi, dt, q, 7);
+      return { names: Array.from(q.id.subarray(0, q.count), id => graph.eventNames[id]), dropped: q.dropped };
+    };
+    const short = simulate(new Array(19).fill(0.125));
+    assert.deepEqual(simulate([2.375]), short);
+    assert.deepEqual(simulate([0.25, 2.125]), short);
+    assert.deepEqual(simulate([2.375], 6), { names: short.names.slice(0, 6), dropped: short.names.length - 6 });
+    assert.deepEqual(simulate([1e9], 3), { names: short.names.slice(0, 3), dropped: 4e9 + 1 - 3 });
+  }
+});

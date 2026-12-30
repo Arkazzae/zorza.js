@@ -13,20 +13,21 @@ export interface SpritePointerEvent2D {
 export type PointerKind = 'pointerdown' | 'pointerup' | 'pointermove' | 'pointerover' | 'pointerout' | 'click';
 export type Listener = (event: SpritePointerEvent2D) => void;
 
-/** Queue input during the first dynamic import, including a complete press and release between frames. */
+/** Keep the first press and release during the import. Hover traffic must not fill the queue before a click. */
 export function bindPointers(scene: DrawScene): void {
-  const canvas = scene.link!.canvas as HTMLCanvasElement;
+  const link = scene.link!, canvas = link.canvas as HTMLCanvasElement;
   const queue: PointerEvent[] = [];
-  const save = (event: PointerEvent): void => { queue.push(event); };
-  const types = ['pointerdown', 'pointerup', 'pointermove', 'pointercancel', 'pointerleave'] as const;
+  const save = (event: PointerEvent): void => {
+    if ((link.shown === undefined || link.shown === scene) && queue.length < 64) queue.push(event);
+  };
+  const types = ['pointerdown', 'pointerup', 'pointercancel'] as const;
   const detach = (): void => { for (const type of types) canvas.removeEventListener(type, save); };
   for (const type of types) canvas.addEventListener(type, save);
   scene.unlisten = detach;
-  scene.ready = Promise.all([scene.ready, import('./pointer-events.ts')]).then(([, module]) => {
-    if (!scene.destroyed) module.connect(scene, canvas, queue);
-  }, error => {
+  scene.replay = first => { if (!first) queue.length = 0; };
+  scene.ready = Promise.all([scene.ready, import('./pointer-events.ts')]).then(([, module]) => module.connect(scene, queue), error => {
     detach();
-    scene.unlisten = undefined;
+    scene.unlisten = scene.replay = undefined;
     throw error;
   });
 }

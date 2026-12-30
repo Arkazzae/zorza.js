@@ -239,7 +239,7 @@ A `ClipData` names what its texture-transform channels move in `targets`, a `Cli
 
 ### Releasing sections
 
-A stream keeps every decoded section until you release it. Call `pack.release()` once the scene holds what you loaded, so the bytes can be garbage-collected. A later `section(i)` of a released index rejects with `PackError` (`pack: section '<name>' was released`). On a pack from `openPack`, `release` does nothing.
+A stream keeps every decoded section until you release it. Call `pack.release()` once the scene holds what you loaded, so the bytes can be garbage-collected. Both pending and future `section(i)` reads of a released index reject with `PackError` (`pack: section '<name>' was released`). Other sections continue loading. On a pack from `openPack`, `release` does nothing.
 
 ## Content
 

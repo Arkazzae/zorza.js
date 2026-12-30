@@ -1,7 +1,7 @@
 // The drawing of a menu (menu.ts): a column of rows, each a background sprite with its text, and a fill that shows a
 // slider's value. It lays out again only when a text, a hidden item or the viewport changes.
 
-import { createLayout, layoutColumn, layoutRow, textNode, type LayoutBox, type LayoutNode } from './layout.ts';
+import { createLayout, layoutColumn, layoutRow, textNode, type Layout, type LayoutBox, type LayoutNode } from './layout.ts';
 import type { Sprite2D, Tint2D } from '../2d/sprite-objects.ts';
 import type { Texture2D } from '../2d/scene.ts';
 import type { Font2D, Text2D, TextScene2D } from '../2d/text-types.ts';
@@ -79,34 +79,40 @@ export function createMenuView(options: MenuViewOptions, items: readonly MenuVie
     if (length > 0) bar.width = length;
   }
 
-  for (let i = 0; i < items.length; i++) {
-    const background = group.addSprite({ texture, width: 1, height: 1, tint: item, layer });
-    backgrounds.push(background);
-    fills.push(items[i].item.kind === 'slider' ? group.addSprite({ texture, width: 1, height: 3, tint: fill, layer: layer + 1 }) : null);
-    const label = group.addText({ font, text: items[i].text, size, layer: layer + 2, ...(colors.text === undefined ? {} : { tint: colors.text }) });
-    labels.push(label);
-    const text = textNode(label);
-    texts.push(text);
-    rows.push(layoutRow({
-      padding, justify: 'center', align: 'center', minWidth: itemWidth,
-      place(box, origin, visible) {
-        background.visible = visible;
-        const bar = fills[i];
-        if (bar) bar.visible = visible;
-        if (!visible) return;
-        Object.assign(items[i].box, box);
-        background.x = box.x - origin.x;
-        background.y = box.y - origin.y;
-        background.width = box.width;
-        background.height = box.height;
-        setFill(i);
-      },
-    }, [text]));
+  let layout: Layout;
+  try {
+    for (let i = 0; i < items.length; i++) {
+      const background = group.addSprite({ texture, width: 1, height: 1, tint: item, layer });
+      backgrounds.push(background);
+      fills.push(items[i].item.kind === 'slider' ? group.addSprite({ texture, width: 1, height: 3, tint: fill, layer: layer + 1 }) : null);
+      const label = group.addText({ font, text: items[i].text, size, layer: layer + 2, ...(colors.text === undefined ? {} : { tint: colors.text }) });
+      labels.push(label);
+      const text = textNode(label);
+      texts.push(text);
+      rows.push(layoutRow({
+        padding, justify: 'center', align: 'center', minWidth: itemWidth,
+        place(box, origin, visible) {
+          background.visible = visible;
+          const bar = fills[i];
+          if (bar) bar.visible = visible;
+          if (!visible) return;
+          Object.assign(items[i].box, box);
+          background.x = box.x - origin.x;
+          background.y = box.y - origin.y;
+          background.width = box.width;
+          background.height = box.height;
+          setFill(i);
+        },
+      }, [text]));
+    }
+    const root = layoutColumn({ gap, align: 'stretch', group }, rows);
+    layout = createLayout(root, { width: options.width, height: options.height, alignX: 'center', alignY: 'center' });
+    layout.update();
+    group.visible = false;
+  } catch (error) {
+    group.remove();
+    throw error;
   }
-  const root = layoutColumn({ gap, align: 'stretch', group }, rows);
-  const layout = createLayout(root, { width: options.width, height: options.height, alignX: 'center', alignY: 'center' });
-  layout.update();
-  group.visible = false;
 
   const view: MenuView = {
     set(index, textChanged) {
@@ -116,7 +122,7 @@ export function createMenuView(options: MenuViewOptions, items: readonly MenuVie
     paint(focused) {
       for (let i = 0; i < backgrounds.length; i++) backgrounds[i].tint = i === focused ? focus : item;
     },
-    hide(index, hidden) { layout.setHidden(root.children![index], hidden); },
+    hide(index, hidden) { layout.setHidden(rows[index], hidden); },
     show(visible) {
       shown = visible;
       // A game may destroy the scene before the menu.

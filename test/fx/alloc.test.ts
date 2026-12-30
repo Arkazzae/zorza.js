@@ -1,5 +1,5 @@
 // The particle frame allocates nothing per particle (ARCHITECTURE §1, §18): run the probe in a child process with
-// --expose-gc (npm test does not pass it) and check the heap. The same frame with 8 times the spawns (every shape, the
+// --expose-gc and check the heap. The same frame with 8 times the spawns (every shape, the
 // cone, bursts, an emitter following an instance) and with 4 times the particles of a sorted kind placed and sorted on
 // the CPU allocates no more per frame: what is left, under two boxed numbers a frame, does not grow with the particles
 // (0.5–7 B/frame measured on Node 26 once settled, at a load average of 20).

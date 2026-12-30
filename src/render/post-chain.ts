@@ -304,6 +304,8 @@ export function executePost(chain: PostChain, encoder: GPUCommandEncoder, t: Ren
       mask |= 1 << PASS_DEPTH;
     }
     t.sceneDepthValid = depth !== null || t.sampleCount === 1;
+    t.sceneDepthWidth = t.renderWidth;
+    t.sceneDepthHeight = t.renderHeight;
   }
   if (chain.screenPass !== null) chain.screenPass.encode(encoder, t);
   if (chain.passes !== null) chain.passes.encode(encoder, t, false);

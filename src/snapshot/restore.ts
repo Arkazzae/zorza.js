@@ -100,6 +100,8 @@ interface Target {
   readonly cameras?: Readonly<Record<string, Camera>>;
   readonly variants?: SnapshotVariants;
   readonly materialValues: boolean;
+  /** Shared writes to undo on failure only. A successful copy can later be removed independently. */
+  readonly rollback?: (() => void)[];
 }
 
 /** Runs `fn`, with `path` of the snapshot in front of what it refuses. */
@@ -180,18 +182,20 @@ export function addSubtree(engine: Engine, scene: Scene, input: SceneSnapshot | 
   if (snapshot.placements.length > 0 && !options.pack) fail('addSubtree: the snapshot has placements; give options.pack, the content to place them from');
   checkHeld(scene, snapshot);
   if (options.parent !== undefined && scene.findById(options.parent.id) !== options.parent) fail('addSubtree: options.parent is not a node of this scene');
-  const made: (() => unknown)[] = [];
+  const made: (() => unknown)[] = [], rollback: (() => void)[] = [];
   const remove = (): void => { while (made.length > 0) made.pop()!(); };
   try {
     const out = apply(engine, scene, snapshot, {
       live: true, parent: options.parent, pack: options.pack, cameras: options.cameras, variants: options.variants,
-      materialValues: options.materialValues === true,
+      materialValues: options.materialValues === true, rollback,
     }, made);
+    rollback.length = 0;
     return {
       root: out.root!, instances: out.instances, nodes: out.nodes, lights: out.lights, cameras: out.cameras,
       placements: out.placements, missing: out.missing, remove,
     };
   } catch (error) {
+    while (rollback.length) rollback.pop()!();
     remove();
     throw error;
   }
@@ -279,6 +283,16 @@ function lightFields(saved: SnapshotLight): Record<string, unknown> {
   return fields;
 }
 
+/** Material and parameter accessors copy vector values on read. A setter can reject partway through a patch. */
+function patch<T extends object>(live: T, values: Partial<T>, rollback?: (() => void)[]): void {
+  if (!rollback) { Object.assign(live, values); return; }
+  for (const key of Object.keys(values) as (keyof T)[]) {
+    const before = live[key];
+    live[key] = values[key]!;
+    rollback.push(() => { live[key] = before; });
+  }
+}
+
 type Applied = RestoredScene & { readonly lights: readonly Light[] };
 
 /** Writes `s` into `scene`; every object it makes pushes its removal to `made`. */
@@ -328,8 +342,8 @@ function apply(engine: Engine, scene: Scene, s: SceneSnapshot, target: Target, m
     if (saved.variantOnly && !names.includes(saved.material as string)) return;
     const live = scene.materials[materialIndex(saved.material)];
     const { material: _material, variantOnly: _only, params, ...values } = saved;
-    Object.assign(live, values);
-    if (params) Object.assign(live.params, params);
+    patch(live, values, target.rollback);
+    if (params) patch(live.params, params, target.rollback);
   }));
   const passes = screenPasses(state());
   s.screen.forEach(({ name, params, enabled }, i) => at(`snapshot.screen[${i}]`, () => {

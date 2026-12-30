@@ -34,7 +34,7 @@ import { clipFromRegion, groupVariants, parseSprite, startDuration, wholeClip, t
 import { createStats, type AudioStats } from './stats.ts';
 import type {
   Alternatives, AudioOptions, BusOptions, CompressorParams, DuckingRule, EnvelopeData, LoadProgress, MediaElementLike,
-  PlayOptions, ReverbParams, ResponseLike, SnapshotDef, SoundDef, SoundEndReason, SoundState, SourceSpec,
+  PlayOptions, ReverbParams, SnapshotDef, SoundDef, SoundEndReason, SoundState, SourceSpec,
 } from './types.ts';
 import { Rng, VariantPicker } from './variants.ts';
 import {
@@ -208,13 +208,17 @@ export class AudioEngine {
   private idleTime = 0;
   private duckDirty = false;
   private seenEvents = 0;
+  private seenDropped = 0;
+  private callbackCount = 0;
   private callbackCursor = 0;
   private readonly callbacks: (((sound: Sound, reason: SoundEndReason) => void) | null)[];
   private readonly callbackSounds: (Sound | null)[];
+  private readonly callbackKinds: number[];
   private readonly declick: number;
   private readonly virtualThreshold: number;
   private readonly maxStreams: number;
-  private readonly fetchFn: (url: string) => Promise<ResponseLike>;
+  private readyToLoad!: Promise<void>;
+  private cancelProbes: (() => void) | null = null;
   private readonly makeElement: (() => MediaElementLike) | null;
   /** @internal The version of the pose the context's AudioListener last got; -1 makes the next update() write it. */
   listenerApplied = -1;
@@ -232,16 +236,18 @@ export class AudioEngine {
     const virtualCap = Math.min(MAX_SLOTS, Math.max(1, options.maxVirtualVoices ?? 128));
     for (let i = 0; i < virtualCap; i++) this.voices.push(new Voice(i));
     this.events = new AudioEvents(256);
-    this.callbacks = new Array(this.events.capacity).fill(null);
-    this.callbackSounds = new Array(this.events.capacity).fill(null);
+    // One slot per voice can finish in update(). A burst of steals between
+    // updates can grow these arrays independently of the bounded raw log.
+    this.callbacks = new Array(this.voices.length).fill(null);
+    this.callbackSounds = new Array(this.voices.length).fill(null);
+    this.callbackKinds = new Array(this.voices.length).fill(0);
     this.rng = new Rng(options.seed ?? ((Math.random() * 2 ** 32) >>> 0));
     this.language = options.language ?? 'en';
     this.fallbackLanguages = options.fallbackLanguages ?? ['en'];
     this.declick = options.declick ?? 0.005;
     this.virtualThreshold = options.virtualThreshold ?? 0.001;
     this.maxStreams = options.maxStreams ?? 4;
-    const g = globalThis as { fetch?: (u: string) => Promise<ResponseLike>; document?: { createElement(t: string): unknown } };
-    this.fetchFn = options.fetch ?? ((url: string) => g.fetch!(url));
+    const g = globalThis as { document?: { createElement(t: string): unknown } };
     this.makeElement = options.createMediaElement ?? (g.document ? () => g.document!.createElement('audio') as MediaElementLike : null);
     this.lifecycle = new Lifecycle({
       context: options.context, createContext: options.createContext, document: options.document, suspendWhenHidden: options.suspendWhenHidden,
@@ -253,7 +259,7 @@ export class AudioEngine {
     this.cache = new BufferCache({
       context: () => this.lifecycle.ensure(),
       support: this.support,
-      fetch: url => this.fetchFn(url),
+      fetch: options.fetch ?? ((url, init) => fetch(url, init)),
       concurrency: options.loadConcurrency ?? 6,
       onDecodeError: () => { this.stats.decodeErrors++; },
       onLoadError: () => { this.stats.loadErrors++; },
@@ -275,10 +281,18 @@ export class AudioEngine {
   /** Context time now. */
   get now(): number { return this.lifecycle.ctx ? this.lifecycle.ctx.currentTime : 0; }
 
+  /** A closed decoder may never reply. Keep the cancellation closure off graph()'s hot path. */
+  private probe(ctx: BaseAudioContext): void {
+    this.readyToLoad = new Promise(resolve => {
+      this.cancelProbes = resolve;
+      void this.support.probeDecoding(ctx).then(resolve);
+    });
+  }
+
   private graph(): BaseAudioContext {
     const ctx = this.lifecycle.ensure();
     if (this.mixerRef) return ctx;
-    void this.support.probeDecoding(ctx);
+    this.probe(ctx);
     const mixer = new Mixer(ctx, ctx.destination, this.opts.limiter !== false);
     this.mixerRef = mixer;
     this.shaper = new Shaper(ctx);
@@ -318,6 +332,11 @@ export class AudioEngine {
 
   resumeContext(): void { this.lifecycle.resume(); this.resumeStreams(); }
 
+  private wakeForPlay(): void {
+    this.idleTime = 0;
+    this.lifecycle.resume('idle');
+  }
+
   setMasterVolume(v: number, time = 0.02): void { this.masterVolume = Math.max(0, v); this.applyMaster(time); }
   setMuted(muted: boolean, time = 0.02): void { this.masterMuted = muted; this.applyMaster(time); }
   get muted(): boolean { return this.masterMuted; }
@@ -350,6 +369,7 @@ export class AudioEngine {
   }
 
   private onState(s: string): void {
+    if (s === 'running') this.resumeStreams();
     this.stats.contextState = s;
     this.events.push(EV_STATE, 0, -1, this.now);
   }
@@ -366,7 +386,7 @@ export class AudioEngine {
         if (v.wait === 0) this.startVoice(v, now, now);
       }
     }
-    for (const p of this.players) if (p.voice && (p.blocked || p.el.paused) && p.voice.state === V_PLAYING) { p.blocked = false; this.playElement(p); }
+    for (const p of this.players) if (p.voice && (p.blocked || p.el.paused) && p.voice.state === V_PLAYING) { p.blocked = false; this.playElement(p, true); }
   }
 
   private onVisibility(hidden: boolean): void {
@@ -378,6 +398,7 @@ export class AudioEngine {
   }
 
   private resumeStreams(): void {
+    if (this.lifecycle.suspendedBy || !this.lifecycle.running || this.lifecycle.disposed) return;
     for (const p of this.players) if (p.pausedBySuspend && p.voice) { p.pausedBySuspend = false; this.playElement(p); }
   }
 
@@ -385,12 +406,22 @@ export class AudioEngine {
     if (this.lifecycle.disposed) return;
     const now = this.now;
     for (const v of this.voices) if (v.state !== V_FREE) this.finish(v, EV_STOPPED, now);
+    this.callbacks.fill(null);
+    this.callbackSounds.fill(null);
+    this.callbackCount = 0;
     for (const p of this.players) { p.el.pause(); p.el.removeAttribute('src'); p.node.disconnect(); }
     for (const c of this.channels) c.dispose();
     this.reverbRef?.dispose();
     this.mixerRef?.dispose();
-    this.cache.clear();
     this.lifecycle.dispose();
+    this.cancelProbes?.();
+    this.cancelProbes = null;
+    for (const rec of this.sounds) {
+      rec.loadRefs = 0;
+      for (let li = 0; li < rec.langs.length; li++) this.dropLanguage(rec, li);
+    }
+    this.cache.clear();
+    this.stats.buffers = this.stats.bufferBytes = this.stats.loading = 0;
     this.stats.contextState = 'closed';
     for (const end of this.ends) end();
   }
@@ -540,18 +571,19 @@ export class AudioEngine {
    * bytes arrive and files finish.
    */
   load(names: string | readonly string[], onProgress?: (p: LoadProgress) => void, languages?: readonly string[]): Promise<LoadProgress> {
-    const ctx = this.graph();
     const list = typeof names === 'string' ? [names] : names;
     const recs: SoundRecord[] = [];
     for (const n of list) {
       const rec = this.byName.get(n);
       if (!rec) throw new EngineError(`audio: load: unknown sound '${n}'`);
-      rec.loadRefs++;
       recs.push(rec);
     }
+    this.graph();
+    for (const rec of recs) rec.loadRefs++;
     // Sources are ranked by what decodeAudioData really accepts, so wait for
     // the probes (started with the context, a few ms) before choosing files.
-    return this.support.probeDecoding(ctx).then(() => {
+    return this.readyToLoad.then(() => {
+      if (this.lifecycle.disposed) return this.track([]);
       const entries = new Set<CacheEntry>();
       for (const rec of recs) {
         if (rec.loadRefs === 0) continue; // unloaded meanwhile
@@ -580,7 +612,7 @@ export class AudioEngine {
         bl += e.bytesLoaded; bt += e.bytesTotal;
       }
       p.done = done; p.failed = failed; p.bytesLoaded = bl; p.bytesTotal = bt;
-      onProgress?.(p);
+      if (!this.lifecycle.disposed) onProgress?.(p);
     };
     if (onProgress) for (const e of entries) e.listeners.add(report);
     return Promise.all(entries.map(e => e.promise ?? Promise.resolve(e))).then(() => {
@@ -592,6 +624,7 @@ export class AudioEngine {
 
   /** Bytes as one file, for sounds whose src is a byte source (asset packs). */
   isLoaded(name: string): boolean {
+    if (this.lifecycle.disposed) return false;
     const rec = this.byName.get(name);
     if (!rec) return false;
     if (rec.stream) return true;
@@ -621,7 +654,7 @@ export class AudioEngine {
     this.language = language;
     if (fallback) this.fallbackLanguages = fallback;
     if (!this.lifecycle.ctx) return Promise.resolve({ done: 0, total: 0, bytesLoaded: 0, bytesTotal: 0, failed: 0 });
-    return this.support.probeDecoding(this.lifecycle.ctx).then(() => this.switchLanguage(keep));
+    return this.readyToLoad.then(() => this.lifecycle.disposed ? this.track([]) : this.switchLanguage(keep));
   }
 
   private switchLanguage(keep: readonly string[]): Promise<LoadProgress> {
@@ -810,8 +843,7 @@ export class AudioEngine {
     rec.instances++;
     rec.lastPlay = this.clock;
     this.stats.plays++;
-    this.idleTime = 0;
-    if (this.lifecycle.suspendedBy === 'idle') this.lifecycle.resume('idle');
+    this.wakeForPlay();
 
     const out = new Sound(this, v, v.serial);
     v.owner = out;
@@ -854,6 +886,7 @@ export class AudioEngine {
   }
 
   private bindClip(v: Voice, rec: SoundRecord, vs: VariantSrc, entry: CacheEntry): void {
+    entry = entry.file ?? entry;
     v.buffer = entry.buffer;
     if (vs.region) {
       clipFromRegion(vs.region, v.clip);
@@ -1222,9 +1255,12 @@ export class AudioEngine {
   }
 
   private pushEvent(kind: number, v: Voice, now: number): void {
-    const i = this.events.length;
     this.events.push(kind, v.handle, v.sound, now);
-    if (i < this.events.capacity) { this.callbacks[i] = v.onEnd as ((sound: Sound, reason: SoundEndReason) => void) | null; this.callbackSounds[i] = v.onEnd ? v.owner as Sound : null; }
+    if (!v.onEnd) return;
+    const i = this.callbackCount++;
+    this.callbacks[i] = v.onEnd;
+    this.callbackSounds[i] = v.owner as Sound;
+    this.callbackKinds[i] = kind;
   }
 
   // ---------------------------------------------------------------- streams
@@ -1291,13 +1327,19 @@ export class AudioEngine {
     this.playElement(p);
   }
 
-  private playElement(p: MediaPlayer): void {
+  private playElement(p: MediaPlayer, gesture = false): void {
+    if (this.lifecycle.suspendedBy || (!gesture && this.lifecycle.unlocked && !this.lifecycle.running)) {
+      p.pausedBySuspend = true;
+      return;
+    }
+    p.pausedBySuspend = false;
     const r = p.el.play();
     if (r && typeof r.catch === 'function') r.catch(() => { p.blocked = true; });
   }
 
   private disconnectPlayer(v: Voice, _at: number): void {
     const p = v.media!;
+    p.pausedBySuspend = false;
     p.el.pause();
     p.node.disconnect();
   }
@@ -1387,6 +1429,7 @@ export class AudioEngine {
     const ch = deaf ? null : this.acquireChannel(v, now, false);
     if (ch) { v.startOffset = v.anchorPos; this.bindChannel(v, ch, at, now, true); }
     else if (!v.virtualize && !deaf) { v.state = V_PAUSED; return false; }
+    this.wakeForPlay();
     this.duckDirty = true;
     this.refreshDucking(now);
     return true;
@@ -1856,6 +1899,7 @@ export class AudioEngine {
     }
     s.eventsDropped += this.events.dropped;
     this.seenEvents = this.events.length;
+    this.seenDropped = this.events.dropped;
     if (t0) s.updateMs = performance.now() - t0;
   }
 
@@ -1868,26 +1912,40 @@ export class AudioEngine {
   /** Drops the events the game saw after the previous update; keeps ones raised since. */
   private dropSeenEvents(): void {
     const ev = this.events, n = this.seenEvents;
-    if (n === 0) return;
-    const rest = ev.length - n;
+    if (n === 0 && this.seenDropped === 0) return;
+    const rest = Math.max(0, ev.length - n);
     for (let i = 0; i < rest; i++) {
       ev.kind[i] = ev.kind[i + n]; ev.handle[i] = ev.handle[i + n]; ev.sound[i] = ev.sound[i + n]; ev.time[i] = ev.time[i + n];
-      this.callbacks[i] = this.callbacks[i + n]; this.callbackSounds[i] = this.callbackSounds[i + n];
     }
-    for (let i = rest; i < ev.length; i++) { this.callbacks[i] = null; this.callbackSounds[i] = null; }
     ev.length = rest;
-    ev.dropped = 0;
-    this.callbackCursor = Math.max(0, this.callbackCursor - n);
+    ev.dropped = Math.max(0, ev.dropped - this.seenDropped);
+    this.seenDropped = 0;
     this.seenEvents = 0;
   }
 
   private runCallbacks(): void {
-    const ev = this.events;
-    for (let i = this.callbackCursor; i < ev.length; i++) {
-      const fn = this.callbacks[i];
-      if (fn) { const o = this.callbackSounds[i]!; this.callbacks[i] = null; this.callbackSounds[i] = null; fn(o, EVENT_NAMES[ev.kind[i]] as SoundEndReason); }
+    if (!this.callbackCount || this.callbackCursor) return;
+    // A handler can play again and steal another voice. Save those ends
+    // for the next update, so one such handler cannot loop forever here.
+    const end = this.callbackCount;
+    try {
+      while (this.callbackCursor < end && this.callbackCount) {
+        const i = this.callbackCursor++;
+        const fn = this.callbacks[i]!;
+        fn(this.callbackSounds[i]!, EVENT_NAMES[this.callbackKinds[i]] as SoundEndReason);
+      }
+    } finally {
+      const read = this.callbackCursor, count = this.callbackCount;
+      const left = this.callbackCount = Math.max(0, count - read);
+      if (left) {
+        this.callbacks.copyWithin(0, read, count);
+        this.callbackSounds.copyWithin(0, read, count);
+        this.callbackKinds.copyWithin(0, read, count);
+      }
+      this.callbacks.fill(null, left, count);
+      this.callbackSounds.fill(null, left, count);
+      this.callbackCursor = 0;
     }
-    this.callbackCursor = ev.length;
   }
 }
 

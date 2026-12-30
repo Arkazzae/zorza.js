@@ -108,6 +108,32 @@ for (const backend of ['webgpu', 'webgl2'] as const) {
     }
   });
 
+  for (const op of ['release', 'replace']) test(`${backend}: video acquired after prepare prevents texture ${op} at publish`, async () => {
+    const r = await rig(backend, content, {});
+    try {
+      await r.frame(2);
+      const before = r.scene.internal.textures[0], edit = r.scene.edit();
+      if (op === 'release') edit.release({ textures: [0] });
+      else edit.replaceTexture(0, picture('spark', 90));
+      const failed = assert.rejects(edit.commit(), /texture 0 is held by a video texture/);
+      await until(() => edit.state === 'ready', settle);
+      const video = createVideoTexture(r.engine, r.scene, 0, 'frames');
+      video.push({ displayWidth: 4, displayHeight: 4, close() {} } as VideoFrame);
+      await r.frame();
+      await failed;
+      assert.equal(edit.state, 'failed');
+      assert.equal(r.scene.internal.textures[0] === before, true);
+      assert.equal(video.uploads, 1);
+      video.destroy();
+      const retry = edit.commit();
+      await until(() => edit.state === 'ready', settle);
+      await r.frame();
+      await retry;
+      assert.equal(r.scene.internal.textures[0] === before, false);
+      assert.deepEqual(r.misuse(), []);
+    } finally { r.close(); }
+  });
+
   test(`${backend}: an edit can neither replace nor release a storage texture, which compute passes share`, async () => {
     const volume = storageTexture({ width: 4, height: 4, depth: 4 });
     const r = await rig(backend, { ...content, textures: [volume] }, {});

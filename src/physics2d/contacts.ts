@@ -285,7 +285,27 @@ export class Contacts2D {
     return vx * nx + vy * ny;
   }
 
-  #append(store: Store2D, a: number, b: number, sensor: number): void {
+  /** Keep a sweep's impact in the same pair table as discrete contacts. The solver already ran, so there is
+   * no impulse to warm start. Next tick the pair either persists without another begin or gives one end. */
+  impact(store: Store2D, events: Events2D, circle: number, target: number, nx: number, ny: number, speed: number): void {
+    const a = Math.min(circle, target), b = Math.max(circle, target), frame = this.frame;
+    const ids = store.colliderSlots.handles;
+    if (frame.find(ids[a], ids[b]) >= 0) return;
+    const c = circle * COLLIDER_STRIDE, o = store.colliders[c + C.body] * BODY_STRIDE;
+    const radius = store.colliders[c + C.radius], m = this.#manifold;
+    m.count = 1;
+    // Cast normals point out of the target. Manifold normals point from the lower slot to the higher one.
+    m.nx = a === circle ? -nx : nx; m.ny = a === circle ? -ny : ny;
+    m.point[0] = store.bodies[o + B.x] - radius * nx;
+    m.point[1] = store.bodies[o + B.y] - radius * ny;
+    m.point[2] = 0;
+    m.feature[0] = 0;
+    const i = frame.count;
+    this.#append(store, a, b, 0, true);
+    if (frame.count > i) events.push(CONTACT_BEGIN_2D, frame.pairs, i * 4, speed);
+  }
+
+  #append(store: Store2D, a: number, b: number, sensor: number, swept = false): void {
     const frame = this.frame, old = this.#previous, result = this.#manifold, colliders = store.colliders;
     if (frame.count === frame.capacity) { this.dropped++; return; }
     const i = frame.count++, o = i * 4;
@@ -299,7 +319,7 @@ export class Contacts2D {
     frame.manifolds[o + SENSOR] = sensor; frame.manifolds[o + COUNT] = result.count;
     this.#friction[i] = Math.sqrt(colliders[ai + C.friction] * colliders[bi + C.friction]);
     frame.insert(i);
-    const prev = old.find(ca, cb) * 4;
+    const prev = swept ? -1 : old.find(ca, cb) * 4;
     const comparable = prev >= 0 && old.manifolds[prev + NX] * result.nx + old.manifolds[prev + NY] * result.ny > 0.98;
     const start = i * 2 * POINT_STRIDE;
     frame.points.fill(0, start, start + POINT_STRIDE * 2);

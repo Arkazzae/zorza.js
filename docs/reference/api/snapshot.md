@@ -88,7 +88,7 @@ const copy = addSubtree(engine, scene, room, { parent: annexGroup });
 copy.remove();
 ```
 
-A scene takes no new meshes or materials while it runs. So the scene must hold them already, or the call names what it lacks. It also refuses a light that casts shadows, because shadow views are made with the scene. On a refusal nothing of the copy stays.
+A scene takes no new meshes or materials while it runs. So the scene must hold them already, or the call names what it lacks. It also refuses a light that casts shadows, because shadow views are made with the scene. On a refusal nothing of the copy stays. Failed copies also restore shared material values and hook parameters. Removing a successful copy leaves those shared values in place.
 
 Each copy has ids of its own. A taken node id or light name gets a number, such as `room#2`. The maps of the result use the saved ids. Tags repeat, so `findByTag` finds each copy.
 
@@ -147,6 +147,8 @@ Groups and their tree, ids, names, `data` and tags. Mesh and model instances wit
 A snapshot made before passes could rest, or of a scene where none rests, restores with every pass awake.
 
 A packed node that a group has moved also saves that movement, `at`: translation, scale and rotation quaternion, from what the file baked. A restored node is then linked and moved as the saved one would be. Nodes no group has moved have no `at`, and neither does a node moved to scale 0.
+
+Point and spot lights keep their `radius`, including an explicit zero. For older snapshots that omit it, an existing light keeps the radius supplied by the asset.
 
 Numbers come back equal within float32.
 

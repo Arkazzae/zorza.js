@@ -365,6 +365,7 @@ Ducking of music and ambience under the `voice` bus comes with `createDialogue(a
 | `ZorzaAudio.addUpdater(fn)` | Internal to music and dialogue |
 | `ZorzaAudio`, `AudioEngine` | `AudioEngine`: `createAudio()` returns it. `ZorzaAudio` is gone, and the rows above apply to `AudioEngine` too |
 | `createAudio(options)`, `CreateAudioOptions` | `createAudio(options)` takes `AudioOptions`, without `music` and `dialogue`, and returns `AudioEngine` |
+| `AudioOptions.fetch` | In the current engine the loader passes `(url, { signal })`. Existing one-argument callbacks still work. Forward the signal to `fetch` to cancel unused downloads. |
 | `PlayOptions.rate`, `SoundDef.rate` | `pitch`: `audio.play('step', { pitch: 1.2 })`, `audio.define('step', { src, pitch: 0.9 })` |
 | `PlayOptions.onEnd(handle, code)` | `onEnd(sound, reason)`; `reason` is `'ended'`, `'stopped'`, `'stolen'`, `'expired'` or `'error'` |
 
@@ -555,6 +556,7 @@ A collider stays a number: there is no collider object.
 | 0.7.2 | 0.8.0 |
 | --- | --- |
 | `World.addCollider(body, shape, def)` | `body.addCollider({ shape, …def })`, which returns the collider id |
+| `World.shapes` | Keep the shape object you passed to the body. The current engine reuses empty slots unless a snapshot needs them. |
 | `World.removeCollider(collider)` | `body.removeCollider(id)` |
 | `World.isColliderValid(collider)` | `body.hasCollider(id)`, or `world.colliderBody(id) !== null` |
 | `World.getColliderBody(collider)` | `world.colliderBody(id)` gives the `Body` or null |

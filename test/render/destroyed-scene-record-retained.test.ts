@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type ViewList } from '../../src/engine.ts';
+import { createUpscaler } from '../../src/render/upscale.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu } from './fakes.ts';
 
@@ -13,6 +14,30 @@ async function settle(): Promise<void> {
     gc!();
   }
 }
+
+test('WebGPU: an attached upscaler releases destroyed scenes with a direct pass set aside', { skip: !gc && 'run with --expose-gc' }, async () => {
+  const fake = installFakeWebGpu({ width: 64, height: 48 });
+  const engine = await createEngine(fake.canvas, { tier: 'high', msaa: 1, fixedDt: 1 / 60 });
+  try {
+    const main = await engine.createScene({ meshes: [wall] });
+    const up = await createUpscaler(main);
+    const camera = engine.createCamera(), refs: WeakRef<object>[] = [];
+    let time = 0;
+    engine.post.directOutput = true;
+    for (let i = 0; i < 3; i++) {
+      const scene = await engine.createScene({ meshes: [wall] });
+      for (let j = 0; j < 4; j++) engine.frame(scene, camera, time += 16);
+      refs.push(new WeakRef(scene.internal));
+      scene.destroy();
+    }
+    engine.frame(main, camera, time += 16);
+    await settle();
+    assert.equal(refs.filter((r) => r.deref() !== undefined).length, 0);
+    up.remove();
+    engine.frame(main, camera, time += 16);
+    assert.deepEqual(fake.misuse, []);
+  } finally { engine.destroy(); fake.restore(); }
+});
 
 for (const backend of ['webgl2', 'webgpu'] as const) {
   for (const variant of ['taa', 'released views', 'scene-owned views'] as const) {

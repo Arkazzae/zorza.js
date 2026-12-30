@@ -43,8 +43,8 @@ export interface EditApplier<P = unknown> {
   prepare(plan: EditPlan): Promise<P>;
   /** Installs a prepared edit between frames. Synchronous; does not fail. */
   publish(prepared: P, plan: EditPlan): void;
-  /** At the publish point: why the scene has no room for a prepared edit any more, or null. */
-  noRoom?(prepared: P): string | null;
+  /** At the publish point: why the scene can no longer accept this prepared edit, or null. */
+  conflict?(prepared: P, plan: EditPlan): EngineError | null;
   /** Frees a prepared edit that will not be published; safe after the scene was released. */
   discard(prepared: P): void;
   /** The bytes a prepared edit wrote to the GPU (EditReport.uploadBytes); 0 when left out. */
@@ -277,15 +277,15 @@ export function publishEdits(q: EditQueue): void {
   disarm(q);
   const ed = r.editor, plan = r.plan!, prepared = r.prepared;
   q.head = null;
-  let taken: string | null;
+  let taken: EngineError | null;
   try {
-    taken = takenReleases(ed, r, plan) ?? ed.applier.noRoom?.(prepared) ?? null;
+    taken = takenReleases(ed, r, plan) ?? ed.applier.conflict?.(prepared, plan) ?? null;
   } catch (e) {
     dropPrepared(q, r, prepared, e);
     throw e;
   }
   if (taken !== null) {
-    dropPrepared(q, r, prepared, new EngineError(taken));
+    dropPrepared(q, r, prepared, taken);
     return;
   }
   try {
@@ -998,17 +998,17 @@ function countLive(ed: EditorState): LiveCounts | null {
 }
 
 /** Why the prepared edit can no longer publish: a mesh or material it releases was taken up by a dynamic instance. */
-function takenReleases(ed: EditorState, r: EditRecord, plan: EditPlan): string | null {
+function takenReleases(ed: EditorState, r: EditRecord, plan: EditPlan): EngineError | null {
   if (plan.release.meshes.length === 0 && plan.release.materials.length === 0) return null;
   const live = countLive(ed);
   if (live === null) return null;
   for (const i of plan.release.meshes) {
     const n = live.meshes[i];
-    if (n > 0) return `edit ${r.id}: mesh ${i} is drawn by ${n} dynamic instance${n === 1 ? '' : 's'} spawned while the edit was prepared; it was not published`;
+    if (n > 0) return new EngineError(`edit ${r.id}: mesh ${i} is drawn by ${n} dynamic instance${n === 1 ? '' : 's'} spawned while the edit was prepared; it was not published`);
   }
   for (const i of plan.release.materials) {
     const n = live.materials[i];
-    if (n > 0) return `edit ${r.id}: material ${i} is drawn by ${n} dynamic instance item${n === 1 ? '' : 's'} given it while the edit was prepared; it was not published`;
+    if (n > 0) return new EngineError(`edit ${r.id}: material ${i} is drawn by ${n} dynamic instance item${n === 1 ? '' : 's'} given it while the edit was prepared; it was not published`);
   }
   return null;
 }

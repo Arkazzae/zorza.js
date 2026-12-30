@@ -52,7 +52,7 @@ import {
   P_TWIST, P_TYPE, P_WIDTH, P_X, P_Y, PAYLOAD, POINTER_FIELDS, clearScratch, createQueue, push, type EventQueue,
 } from './queue.ts';
 import {
-  TAG_PRELUDE, beginBlock, createReplayer, endBlock, peekTag, readBlock, rewindReplayer, writeEvent, writePad,
+  TAG_PRELUDE, actionHistory, beginBlock, createReplayer, endBlock, historyFields, peekTag, readBlock, rewindReplayer, writeEvent, writeHistory, writePad,
   type Recorder, type Replayer,
 } from './recorder.ts';
 import { createInputStats, type InputStats } from './stats.ts';
@@ -271,7 +271,7 @@ export interface Input {
   /** Replays a recording: from the next beginFrame() on, live events are ignored. */
   replay(bytes: Uint8Array, options?: { loop?: boolean; onEnd?: () => void }): void;
   stopReplay(): void;
-  /** FNV-1a hash of the device state and the control snapshot. */
+  /** FNV-1a hash of devices, controls and the action values and transitions for the frame. */
   stateHash(): number;
   /** Sets the area without an element (queued, applied at the next frame). */
   setArea(width: number, height: number, dpr?: number): void;
@@ -863,19 +863,24 @@ export function createInput(options: InputOptions = {}): Input {
       s[P_TYPE] = ptr.type[p]; s[P_X] = ptr.x[p]; s[P_Y] = ptr.y[p]; s[P_BUTTONS] = ptr.buttons[p];
       s[P_PRESSURE] = ptr.pressure[p]; s[P_TILT_X] = ptr.tiltX[p]; s[P_TILT_Y] = ptr.tiltY[p]; s[P_TWIST] = ptr.twist[p];
       s[P_WIDTH] = ptr.width[p]; s[P_HEIGHT] = ptr.height[p]; s[P_PRIMARY] = ptr.primary[p];
-      // Sync records carry the owning helper in the button field.
-      s[P_BUTTON] = ptr.owner[p];
-      writeEvent(rec, EV_SYNC_POINTER, ptr.id[p], input.time, s, 0);
+      // Sync records reuse the button, modifiers and movement fields for the owner, slot and press origin.
+      s[P_BUTTON] = ptr.owner[p]; s[P_MODIFIERS] = p + 1;
+      s[P_MOVE_X] = ptr.downX[p]; s[P_MOVE_Y] = ptr.downY[p];
+      writeEvent(rec, EV_SYNC_POINTER, ptr.id[p], ptr.downTime[p], s, 0);
     }
     for (let i = 0; i < MAX_PADS; i++) writePad(rec, pads, i, true);
-    endBlock(rec, 0);
+    endBlock(rec, input.frame ? writeHistory(rec, historyFields(processors, fixedStep ? pendingEdges : undefined)) : 0);
   }
 
-  /** Pads are kept when a prelude's RESET runs: its pad records were read before its events apply. */
+  /** Keep restored pads and pending tick edges during the prelude's RESET event. */
   function resetDevices(withPads = true): void {
     resetKeyboard(kb);
     resetPointers(ptr);
-    if (withPads) resetPads(pads);
+    if (withPads) {
+      resetPads(pads);
+      pendingEdges.fill(0);
+      controlEdges.fill(0);
+    }
     input.focused = false; input.visible = true; input.textFocused = false; input.locked = false; input.lockError = '';
     setPointerArea(ptr, input.width, input.height, input.dpr);
   }
@@ -888,7 +893,7 @@ export function createInput(options: InputOptions = {}): Input {
       .map(a => new Uint8Array(a.buffer, a.byteOffset, a.byteLength)),
   ];
 
-  function stateHash(): number {
+  function stateHash(actions = true): number {
     const f = flagBytes;
     f[0] = input.focused ? 1 : 0; f[1] = input.visible ? 1 : 0; f[2] = input.textFocused ? 1 : 0; f[3] = input.locked ? 1 : 0;
     f[4] = input.width; f[5] = input.height; f[6] = LOCK_NAMES.indexOf(input.lockError); f[7] = kb.held;
@@ -896,6 +901,14 @@ export function createInput(options: InputOptions = {}): Input {
     for (let v = 0; v < hashViews.length; v++) {
       const b = hashViews[v];
       for (let i = 0; i < b.length; i++) h = Math.imul(h ^ b[i], FNV_PRIME);
+    }
+    if (actions) for (let p = 0; p < processors.length; p++) {
+      const views = actionHistory.get(processors[p])?.hashViews;
+      if (!views) continue;
+      for (let v = 0; v < views.length; v++) {
+        const b = views[v];
+        for (let i = 0; i < b.length; i++) h = Math.imul(h ^ b[i], FNV_PRIME);
+      }
     }
     // 30 bits: always a small integer, so returning it never allocates; 0 means "unchecked".
     return (h & 0x3fffffff) || 1;
@@ -921,7 +934,7 @@ export function createInput(options: InputOptions = {}): Input {
     replayHasTime = false;
     if (peekTag(rp) !== TAG_PRELUDE) return;
     q.count = 0;
-    readBlock(rp, q, pads);
+    readBlock(rp, q, pads, rp.version >= 2 ? historyFields(processors, fixedStep ? pendingEdges : undefined) : undefined);
     input.time = rp.now;
     // Older recordings did not use the reset code. A nonzero time still identifies a prior frame.
     replayHasTime = rp.now !== 0 || (q.count > 0 && q.kind[0] === EV_RESET && q.code[0] === 1);
@@ -992,7 +1005,8 @@ export function createInput(options: InputOptions = {}): Input {
       stats.recordBytes = recorder.length;
       stats.recordFull = recorder.full;
     }
-    if (input.replaying && replayer && replayer.hash !== 0 && stateHash() !== replayer.hash) stats.replayMismatches++;
+    // Version 1 hashes covered devices and controls only.
+    if (input.replaying && replayer && replayer.hash !== 0 && stateHash(replayer.version >= 2) !== replayer.hash) stats.replayMismatches++;
 
     stats.coalesced = ptr.coalesced;
     stats.coalescedTotal += ptr.coalesced;

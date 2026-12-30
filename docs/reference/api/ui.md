@@ -55,6 +55,8 @@ Node options are `direction`, `children`, `padding`, `gap`, `align` (`start`, `c
 
 Creates a closed menu. It throws an `EngineError` for a bad item, a repeated id or a `{ key }` label without a locale.
 
+If the scene runs out of sprite or text capacity, creation throws and releases the partially built view. You can retry with fewer items.
+
 | Option | Meaning |
 | --- | --- |
 | `actions` | Required action map. The menu adds an exclusive context. |
@@ -69,6 +71,8 @@ Creates a closed menu. It throws an `EngineError` for a bad item, a repeated id 
 
 A `button` has `onPress`. A `choice` has `options`, `value` (0) and `onChange(index)`. A `slider` has `min`, `max`, `step`, `value` (`min`), `format` and `onChange(value)`.
 
+To activate a button or choice, press and release over the same item. The menu converts both positions through `toUi`, even when both events reach it in one frame.
+
 | `Menu` member | Meaning |
 | --- | --- |
 | `isOpen` | Whether the menu owns input. |
@@ -76,7 +80,7 @@ A `button` has `onPress`. A `choice` has `options`, `value` (0) and `onChange(in
 | `open()` | Takes input. Throws if a menu of the same `name` is open. |
 | `close()` | Closes and keeps the values. |
 | `cancel()` | Restores the opening values and closes. |
-| `update()` | Call once a frame after `input.beginFrame()`. |
+| `update()` | Call once per frame after `input.beginFrame()`. With `fixedStep`, menu commands still follow the frame and leave pending tick input intact. |
 | `focus(id)` | Focuses a visible item. |
 | `value(id)` | A choice's index or a slider's value. |
 | `setValue(id, value)` | Sets a value without calling `onChange`. |

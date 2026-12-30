@@ -16,8 +16,8 @@ import type { HookParams2D, SpriteHookBinding2D } from './sprite-hook-record.ts'
 import type { DrawScene, Region2D, Texture2D } from './scene.ts';
 
 import { QUAD_FLOATS as Q } from './quad-layout.ts';
+import { F32_LIMIT as LIMIT, positive32 } from './camera.ts';
 const TINT = 10;
-const LIMIT = 2 ** 128 - 2 ** 103;
 const MAX_DEPTH = 32;
 
 /** '#rrggbb', 0xrrggbb (both sRGB) or linear [r, g, b]. */
@@ -183,7 +183,7 @@ function locked(): never { fail('2D pose: call follow(null) before writing a fol
 
 /** What a scene lends its objects: its own arrays, shared, plus the scalars and marks only objects use. */
 export class ObjectHost2D {
-  followers?: Set<Follower>;
+  declare followers?: Set<Follower>;
   #syncBodies(): void {
     for (const item of this.followers!) {
       if (item.alive && item.binding!.body.alive) sync(item, item.binding!);
@@ -454,7 +454,7 @@ export class Sprite2D extends Item2D {
   /** Internal: where this sprite's pose starts in p. */
   declare readonly o: number;
 
-  listeners?: Map<PointerKind, Set<Listener>>;
+  declare listeners?: Map<PointerKind, Set<Listener>>;
   /** Subscribe to world-space pointer events. Await scene.ready for the initial picking index. */
   on(type: PointerKind, fn: Listener): void {
     this.live();
@@ -535,7 +535,7 @@ export class Sprite2D extends Item2D {
   // Anchors (0, 1) lie in [0, 1]; sizes (2, 3) are positive and finite as float32.
   #layout(at: number, v: number): void {
     const slot = this.live();
-    if (!(at < 2 ? v >= 0 && v <= 1 : Math.fround(v) > 0 && Math.fround(v) < LIMIT)) fail('2D sprite: expected a positive finite size and an anchor in [0, 1]');
+    if (!(at < 2 ? v >= 0 && v <= 1 : positive32(v))) fail('2D sprite: expected a positive finite size and an anchor in [0, 1]');
     this.h.layout[slot * 4 + at] = v;
     this.moved();
   }
@@ -544,7 +544,7 @@ export class Sprite2D extends Item2D {
   get parent(): Group2D | null { return this.h.parents[this.live()]; }
 
   /** Internal: uncut UVs, allocated only for clipped members. */
-  uv?: Float32Array;
+  declare uv?: Float32Array;
   get flipX(): boolean { return this.#flipped(0); }
   set flipX(value: boolean) { this.#flip(0, value); }
   get flipY(): boolean { return this.#flipped(1); }
@@ -797,31 +797,24 @@ export class Group2D {
     return group;
   }
 
-  /** Internal: a member sprite removed itself. */
-  forget(sprite: Item2D): void {
-    const items: Item2D[] = sprite instanceof Sprite2D ? this.sprites : this.items;
-    const at = items.indexOf(sprite);
+  /** Internal: a member removed itself. */
+  forget(member: Item2D | Group2D): void {
+    const items: (Item2D | Group2D)[] = member instanceof Group2D ? this.groups : member instanceof Sprite2D ? this.sprites : this.items;
+    const at = items.indexOf(member);
     if (at >= 0) items.splice(at, 1);
   }
 
   /** Removes the group with every member. A second remove does nothing. */
   remove(): void {
     if (!this.#alive) return;
-    if (this.parent !== null && !this.parent.removing) {
-      const at = this.parent.groups.indexOf(this);
-      if (at >= 0) this.parent.groups.splice(at, 1);
-    }
-    this.#drop();
-  }
-
-  #drop(): void {
+    if (this.parent && !this.parent.removing) this.parent.forget(this);
     this.#h.followers?.delete(this);
     this.removing = true;
     this.#alive = false;
     if (!this.#h.scene.destroyed) {
       for (const item of this.items) item.remove();
       for (const sprite of this.sprites) sprite.remove();
-      for (const group of this.groups) group.#drop();
+      for (const group of this.groups) group.remove();
     }
     this.items.length = this.sprites.length = this.groups.length = 0;
   }

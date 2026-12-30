@@ -386,3 +386,29 @@ test('instance field values come back', async (t) => {
   wrong.nodes[0].params = { nope: 1 };
   await assert.rejects(restoreScene(b.engine, wrong as never, { resolve: source }), /snapshot\.nodes\[0\]: .*nope/);
 });
+
+for (const backend of ['webgl2', 'webgpu'] as const) {
+  test(`${backend}: local lights preserve a changed radius, an explicit zero and an older snapshot without a radius`, async t => {
+    const a = await rig(backend);
+    t.after(a.close);
+    const resolve = () => ({
+      content: { ...content(), lights: [
+        { name: 'lamp', kind: 'point' as const, position: [1, 1, 1], range: 3, radius: 0.125 },
+        { name: 'cone', kind: 'spot' as const, position: [0, 1, 2], direction: [0, -1, 0], range: 5, radius: 1, innerAngle: 0.2, outerAngle: 0.5 },
+      ] },
+      options: options(),
+    });
+    const scene = await a.engine.createScene(resolve().content, options());
+    scene.lights.lamp.set({ radius: 0.75 });
+    scene.lights.cone.set({ radius: 0 });
+    const saved = saveScene(scene);
+    const restored = await restoreScene(a.engine, snapshotToJson(saved), { resolve });
+    const radius = (s: Scene, name: string) => s.internal.lights.descs[s.lights[name].index]?.radius;
+    assert.equal(radius(restored.scene, 'lamp'), 0.75);
+    assert.equal(radius(restored.scene, 'cone'), 0);
+    const old = { ...saved, lights: saved.lights.map(({ radius: _unused, ...fields }) => fields) };
+    const fromOld = await restoreScene(a.engine, old, { resolve });
+    assert.equal(radius(fromOld.scene, 'lamp'), 0.125);
+    assert.equal(radius(fromOld.scene, 'cone'), 1);
+  });
+}

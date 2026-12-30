@@ -90,6 +90,66 @@ test('menu: keyboard navigation changes values while gameplay and the camera sta
   assert.equal(jump.pressed, true, 'gameplay input is back');
 });
 
+test('menu: frame commands are independent of zero, one or several fixed ticks', () => {
+  const r = rig({ fixedStep: true }), map = createActionMap(r.input);
+  const pressed: string[] = [];
+  const menu = createMenu({
+    actions: map,
+    items: ['a', 'b', 'c'].map(id => ({ id, kind: 'button', label: id, onPress: () => pressed.push(id) })),
+  });
+  menu.open();
+  const frame = () => { r.frame(); menu.update(); };
+  frame();
+  const confirm = map.get('ui-menu.confirm');
+  r.key('keydown', 'Enter');
+  frame();
+  assert.deepEqual(pressed, ['a']);
+  assert.equal(confirm.pressed, false);
+  r.key('keyup', 'Enter');
+  frame();
+  r.input.beginTick();
+  assert.equal(confirm.pressed && confirm.released, true, 'the tick still gets both edges');
+  frame();
+  frame();
+  assert.deepEqual(pressed, ['a'], 'the old tick cannot fire another frame command');
+  r.key('keydown', 'ArrowDown');
+  r.frame();
+  r.input.beginTick();
+  r.input.beginTick();
+  menu.update();
+  assert.equal(menu.focused, 'b');
+  r.key('keyup', 'ArrowDown');
+  frame();
+  r.key('keydown', 'Escape');
+  frame();
+  assert.equal(menu.isOpen, false);
+  menu.destroy();
+});
+
+test('menu: pressing outside a button and releasing over it never activates it, even in one frame', () => {
+  const r = rig(), pressed: string[] = [];
+  const menu = createMenu({
+    actions: createActionMap(r.input),
+    items: ['cancel', 'delete'].map(id => ({ id, kind: 'button', label: id, onPress: () => pressed.push(id) })),
+    toUi(x, y, out) { out.x = x / 2; out.y = y / 2; },
+  });
+  Object.assign(menu.box('cancel'), { x: 100, y: 100, width: 200, height: 30 });
+  Object.assign(menu.box('delete'), { x: 100, y: 130, width: 200, height: 30 });
+  menu.open();
+  const frame = () => { r.frame(); menu.update(); };
+  frame();
+  for (const split of [true, false]) {
+    for (const y of [129, 199, 131]) {
+      r.ptr('pointerdown', 1, 300, y * 2);
+      if (split) frame();
+      r.ptr('pointerup', 1, 300, 262);
+      frame();
+    }
+    assert.deepEqual(pressed.splice(0), ['delete']);
+  }
+  menu.destroy();
+});
+
 test('menu: close keeps values; a held direction repeats; hidden items are skipped', () => {
   const { r, menu, log, frame, key } = setup();
   menu.open();
@@ -302,6 +362,23 @@ test('menu: one menu of a name at a time, bad items are refused, destroy restore
 });
 
 for (const backend of ['webgpu', 'webgl2'] as const) {
+  test(`menu (${backend}): failed construction returns both sprites and text to the scene`, async t => {
+    const { engine, destroy } = await textEngine(backend);
+    t.after(destroy);
+    const font = engine.createFont({ family: 'serif', rasterizer: fakeRasterizer() });
+    const texture = engine.createTexture({ width: 1, height: 1 });
+    const actions = createActionMap(rig().input);
+    const items: MenuItem[] = ['a', 'b', 'c'].map(id => ({ id, label: id, kind: 'button' }));
+    for (const [spriteCapacity, textCapacity] of [[2, 4], [4, 2]]) {
+      const scene = engine.createScene({ spriteCapacity, textCapacity, glyphCapacity: 64 });
+      const view = { scene, font, texture, width: 640, height: 360 };
+      assert.throws(() => createMenu({ actions, view, items }), /capacity/i);
+      const menu = createMenu({ actions, view, items: items.slice(0, 2) });
+      menu.destroy();
+    }
+    engine.destroyTexture(texture);
+  });
+
   test(`menu (${backend}): switching language while open keeps the focused control and lays the rows out again`, async () => {
     const gfx = await textEngine(backend);
     const { engine } = gfx;

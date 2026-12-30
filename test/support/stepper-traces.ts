@@ -110,7 +110,9 @@ export function runStepperTraces(): ReturnType<typeof replayPhysics2D> {
   }
 
   const replay = replayPhysics2D();
-  check(replay.digest === 2616328434 && replay.resumed === replay.digest,
+  // The trace includes contact starts and ends from swept impacts, starting on the very first tick.
+  check(replay.ccdHits === 143 && replay.eventCount === 196, 'physics2d replay must retain its CCD hits and events');
+  check(replay.digest === 3555879886 && replay.resumed === replay.digest,
     'physics2d replay must keep its digest before and after snapshot restore');
   return replay;
 }

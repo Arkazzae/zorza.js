@@ -81,7 +81,7 @@ export class Camera2D {
   /** The view v[0], v[1] at zoom v[2], validated. */
   #place(v: Float64Array): void {
     const x = v[0], y = v[1], zoom = v[2];
-    if (!finite32(x) || !finite32(y) || !finite32(zoom) || Math.fround(zoom) <= 0 ||
+    if (!finite32(x) || !finite32(y) || !positive32(zoom) ||
       !finite32(x * zoom) || !finite32(y * zoom)) {
       fail('2D camera: expected a finite center and positive zoom');
     }
@@ -115,10 +115,14 @@ export function finite32(n: number): boolean {
   return n < F32_LIMIT && -n < F32_LIMIT;
 }
 
-export function checkBounds(bounds: CameraBounds2D): void {
-  if (!finite32(bounds.x) || !finite32(bounds.y) || !finite32(bounds.x + bounds.width) ||
-    !finite32(bounds.y + bounds.height) || !finite32(bounds.width) || !finite32(bounds.height) ||
-    !(bounds.width > 0) || !(bounds.height > 0)) {
+/** Positive and finite after rounding to float32. At 2^-150 the tie rounds to zero. */
+export function positive32(n: number): boolean {
+  return n > 2 ** -150 && n < F32_LIMIT;
+}
+
+export function checkBounds({ x, y, width, height }: CameraBounds2D): void {
+  if (!finite32(x) || !finite32(y) || !finite32(x + width) || !finite32(y + height) ||
+    !finite32(width) || !finite32(height) || !(width > 0) || !(height > 0)) {
     fail('2D camera: expected finite bounds and positive dimensions');
   }
 }

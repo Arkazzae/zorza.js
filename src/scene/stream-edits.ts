@@ -24,7 +24,7 @@ import { mapMaterialTextures } from './material-slots.ts';
 import type { EditIndices } from '../scene-contract/edit-plan.ts';
 import type { EditReport, SceneEdit, SceneEditor } from './edits.ts';
 import type { StreamTarget } from './streaming.ts';
-import { bakeScaledStatics, needsBake } from '../render/scaled-statics.ts';
+import { bakeScaledStatics, needsBake, scaledCopies } from '../render/scaled-statics.ts';
 
 /** One level of a region as scene records, with indices into its own lists. */
 export interface StreamLevelContent {
@@ -311,6 +311,7 @@ export function createEditStreamTarget(editor: SceneEditor, options: EditStreamT
       checkContent(content, 'stream: uploadBytes');
       let bytes = 0;
       for (const m of content.meshes) bytes += meshBytes(m);
+      for (const { mesh } of scaledCopies(content)) bytes += meshBytes(mesh);
       const keys = content.textureKeys ?? [], counted = new Set<string>();
       content.textures.forEach((t, k) => {
         const key = keys[k] ?? null;

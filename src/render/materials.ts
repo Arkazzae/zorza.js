@@ -589,6 +589,8 @@ export interface MaterialSet<P = unknown, G = unknown> {
   version: number;
   /** A change moved what masked casters cover, so the frame draws the cached shadow views again and clears this. */
   shadowsStale?: boolean;
+  /** Colour textures sampled by masked casters, by content index. Rebuilt when material slots change. */
+  maskTextures?: ReadonlySet<number>;
   /** Per material: ANIM_* bits of its animated slots (MaterialDesc.animatedUv). */
   readonly animatedOf: Uint8Array;
   readonly secondaryOf?: Uint16Array;
@@ -772,6 +774,17 @@ export function buildResolvedMaterialTables(
   }
   options?.pack(tables, descs, placements, hooks, textureCount, glassFallback);
   return tables;
+}
+
+/** Both scene edits and video uploads need to know whether a texture changes cached shadows. */
+export function maskTextures(materials: readonly (ResolvedMaterial | undefined)[], alphaOf: Uint8Array): ReadonlySet<number> | undefined {
+  let indices: Set<number> | undefined;
+  for (let i = 0; i < materials.length; i++) {
+    if (alphaOf[i] !== ALPHA_MASK) continue;
+    const index = materials[i]?.colorTexture;
+    if (index !== undefined) (indices ??= new Set()).add(index);
+  }
+  return indices;
 }
 
 export function materialDisplacement(set: MaterialSet, material: number): number {

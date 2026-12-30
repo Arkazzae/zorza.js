@@ -89,6 +89,8 @@ export interface SnapshotLight {
   readonly position?: readonly number[];
   readonly direction?: readonly number[];
   readonly range?: number;
+  /** Local light radius in metres. When absent, keep the radius of the resolved light. */
+  readonly radius?: number;
   readonly innerAngle?: number;
   readonly outerAngle?: number;
   readonly layer: number;

@@ -796,13 +796,18 @@ function buildGlTaa(
     },
 
     releaseScene(scene) {
+      taa.record.releaseScene(scene);
       if (taa.scene === scene) taa.scene = null;
-      if (moversScene === scene) moversScene = null;
+      if (moversScene === scene) {
+        moversScene = null;
+        born.set = held = null;
+      }
     },
 
     destroy(lost) {
       if (destroyed) return;
       destroyed = true;
+      taa.record.invalidate('released');
       taa.scene = moversScene = null;
       free(lost);
       if (!lost) {

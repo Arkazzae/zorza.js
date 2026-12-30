@@ -645,12 +645,15 @@ export function buildMesh(layout: VertexLayoutName, inputs: PartInput[], warn: (
     let mmin = bmin, mmax = bmax;
     if (morph) {
       const reach = sourceMorphExtents(w.streams, morph);
+      // Deltas move the decoded vertex. Rounding only the final box can miss a tip that rounded out at rest.
+      const base = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
       mmin = [Infinity, Infinity, Infinity];
       mmax = [-Infinity, -Infinity, -Infinity];
       for (let i = 0; i < w.indices.length; i++) {
         const v = w.indices[i];
         for (let c = 0; c < 3; c++) {
-          const x = p[v * 3 + c];
+          const code = base.getUint16(v * stride + c * 2, true);
+          const x = dequantizeUnorm16(code, ranges.positionOffset[c], ranges.positionScale[c]);
           if (x + reach[v * 6 + c] < mmin[c]) mmin[c] = x + reach[v * 6 + c];
           if (x + reach[v * 6 + 3 + c] > mmax[c]) mmax[c] = x + reach[v * 6 + 3 + c];
         }

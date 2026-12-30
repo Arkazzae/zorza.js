@@ -175,7 +175,7 @@ A filter takes `category`, `mask` and `includeSensors` (true).
 
 ## Events
 
-`world.events` is an `Events2D`: parallel typed arrays, `count` long. Each tick appends the pairs that ended, then the pairs that began, in a fixed order.
+`world.events` is an `Events2D`: parallel typed arrays, `count` long. Each tick appends the pairs that ended, then the pairs that began, in a fixed order. Hits from continuous collision detection follow in body and impact order. A pair begins at most once per tick, including a hit followed immediately by a bounce. Its end is reported at the next tick that finds the pair apart.
 
 | Field | What it holds |
 | --- | --- |

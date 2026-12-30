@@ -100,3 +100,20 @@ test('a CCD rod spinning parallel to a wall a few millimetres away turns as free
   const dot = Math.abs(free[0] * near[0] + free[1] * near[1] + free[2] * near[2] + free[3] * near[3]);
   assert.ok(dot > 1 - 1e-9, `rod turned differently next to the wall: |dot| = ${dot}`);
 });
+
+test('CCD refreshes speculative pairs after changing the velocity between steps', () => {
+  for (const change of ['component', 'velocity', 'impulse', 'enable', 'both', 'approaching', 'force'] as const) {
+    const w = new World({ gravity: [0, 0, 0], maxBodies: 4 });
+    const target = w.createBody({ shape: S.sphereShape(0.1), ccd: change === 'both' });
+    const ball = w.createBody({ shape: S.sphereShape(0.05), position: [change === 'approaching' ? -0.5 : -0.3, 0, 0], mass: 1, ccd: change !== 'enable' });
+    w.fixedStep();
+    if (change === 'component') ball.velocity.x = 60;
+    else if (change === 'impulse') ball.applyImpulse(60, 0, 0);
+    else if (change === 'force') ball.applyForce(7200, 0, 0);
+    else if (change === 'both' || change === 'approaching') { ball.velocity.x = 30; target.velocity.x = -30; }
+    else { ball.velocity.set(60, 0, 0); ball.ccd = true; }
+    w.fixedStep();
+    assert.ok(ball.position.x < target.position.x, change);
+    assert.ok(w.events.count > 0, change);
+  }
+});

@@ -232,7 +232,9 @@ In the [sphere test](../../development/plan-0.8.0.md#sphere-diagnostic), the 95t
 | `triangleMesh(vertices, indices)` | A mesh from flat positions and triangle indices. Static or kinematic bodies only. |
 | `heightfield(cols, rows, heights, cellX, cellZ)` | A grid of heights. Static or kinematic bodies only. |
 
-A shape is immutable and can be shared between bodies and worlds.
+A shape is immutable and can be shared between bodies and worlds. A world releases a shape when its last collider goes away unless a snapshot captured that shape. Snapshot bytes store only shape indices. To keep copies of those bytes restorable, the world holds every shape captured by a snapshot for the rest of its life. Share shape objects between repeated spawns when keeping snapshots.
+
+Restoring an older snapshot preserves the indices held by newer snapshots too. Internal indices assigned to new shapes can therefore depend on which branches you have saved. Body and collider handles and simulation results replay independently of those indices.
 
 ## Queries
 

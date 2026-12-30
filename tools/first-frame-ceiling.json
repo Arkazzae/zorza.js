@@ -5,121 +5,121 @@
   "kinds": {
     "scene": {
       "webgpu": {
-        "minified": 378974,
-        "brotli": 127781,
+        "minified": 378176,
+        "brotli": 127677,
         "rounds": 3
       },
       "webgl2": {
-        "minified": 315676,
-        "brotli": 113137,
+        "minified": 314773,
+        "brotli": 112982,
         "rounds": 3
       }
     },
     "png": {
       "webgpu": {
-        "minified": 381636,
-        "brotli": 129055,
+        "minified": 380838,
+        "brotli": 128958,
         "rounds": 3
       },
       "webgl2": {
-        "minified": 318872,
-        "brotli": 114635,
+        "minified": 317969,
+        "brotli": 114489,
         "rounds": 4
       }
     },
     "blocks": {
       "webgpu": {
-        "minified": 386995,
-        "brotli": 131149,
+        "minified": 386197,
+        "brotli": 131055,
         "rounds": 3
       },
       "webgl2": {
-        "minified": 324231,
-        "brotli": 116729,
+        "minified": 323328,
+        "brotli": 116586,
         "rounds": 4
       }
     },
     "taa": {
       "webgpu": {
-        "minified": 419108,
-        "brotli": 140724,
+        "minified": 418545,
+        "brotli": 140691,
         "rounds": 3
       },
       "webgl2": {
-        "minified": 348906,
-        "brotli": 124538,
+        "minified": 348162,
+        "brotli": 124423,
         "rounds": 3
       }
     },
     "screen-depth": {
       "webgpu": {
-        "minified": 438216,
-        "brotli": 148252,
+        "minified": 437418,
+        "brotli": 148146,
         "rounds": 5
       },
       "webgl2": {
-        "minified": 388516,
-        "brotli": 138273,
+        "minified": 387613,
+        "brotli": 138118,
         "rounds": 5
       }
     },
     "gi": {
       "webgpu": {
-        "minified": 389214,
-        "brotli": 132036,
+        "minified": 388416,
+        "brotli": 131938,
         "rounds": 3
       },
       "webgl2": {
-        "minified": 327232,
-        "brotli": 118019,
+        "minified": 326329,
+        "brotli": 117870,
         "rounds": 4
       }
     },
     "pack": {
       "webgpu": {
-        "minified": 416756,
-        "brotli": 139675,
+        "minified": 416139,
+        "brotli": 139559,
         "rounds": 3
       },
       "webgl2": {
-        "minified": 353996,
-        "brotli": 125256,
+        "minified": 353291,
+        "brotli": 125160,
         "rounds": 4
       }
     },
     "pack-variants": {
       "webgpu": {
-        "minified": 421970,
-        "brotli": 141695,
+        "minified": 421353,
+        "brotli": 141575,
         "rounds": 3
       },
       "webgl2": {
-        "minified": 359210,
-        "brotli": 127276,
+        "minified": 358505,
+        "brotli": 127176,
         "rounds": 4
       }
     },
     "gi-bake": {
       "webgpu": {
-        "minified": 435352,
-        "brotli": 148730,
+        "minified": 434520,
+        "brotli": 148631,
         "rounds": 3
       },
       "webgl2": {
-        "minified": 373349,
-        "brotli": 134650,
+        "minified": 372446,
+        "brotli": 134542,
         "rounds": 4
       }
     },
     "sprite-2d": {
       "webgpu": {
-        "minified": 53112,
-        "brotli": 21228,
+        "minified": 52717,
+        "brotli": 21219,
         "rounds": 3
       },
       "webgl2": {
-        "minified": 51009,
-        "brotli": 19853,
+        "minified": 50614,
+        "brotli": 19844,
         "rounds": 2
       }
     }

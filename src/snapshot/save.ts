@@ -244,7 +244,7 @@ export function saveScene(scene: Scene, options: SaveOptions = {}): SceneSnapsho
       slot: light.index,
       ...(light.name === null ? {} : { name: light.name }),
       kind, color: [light.color.x, light.color.y, light.color.z], intensity: light.intensity,
-      ...(kind === 'directional' ? {} : { range: light.range, ...(linked ? {} : { position: xyz(light.position) }) }),
+      ...(kind === 'directional' ? {} : { range: light.range, radius: list.descs[light.index]?.radius, ...(linked ? {} : { position: xyz(light.position) }) }),
       ...(kind === 'point' ? {} : aim ? { direction: numbers(aim, 0, 3) } : linked ? {} : { direction: xyz(light.direction) }),
       ...(kind === 'spot' ? { innerAngle: light.innerAngle, outerAngle: light.outerAngle } : {}),
       layer: list.u32[at + 1], channels: list.u32[at + 3],

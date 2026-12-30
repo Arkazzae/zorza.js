@@ -235,8 +235,7 @@ export class World {
   readonly waters: WaterStore | null = null;
   private readonly waterVelocity = new Float64Array(6);
   private readonly proxyBounds = new Float64Array(6);
-  readonly shapes: Shape[] = [];
-  private readonly shapeIds = new Map<Shape, number>();
+  readonly shapes: Shape[];
   private readonly scalars: Float64Array;
   private readonly moveBuf: Int32Array;
   private readonly moveMeta: Int32Array;
@@ -277,6 +276,7 @@ export class World {
     this.scalars = reg.f64(8);
     this.bodies = new BodyStore(reg, cfg.maxBodies, split);
     this.colliders = new ColliderStore(reg, cfg.maxColliders, split);
+    this.shapes = this.colliders.shapes;
     this.contacts = new ContactStore(reg, cfg.maxContacts, cfg.maxManifolds);
     this.staticTree = new AabbTree(reg, cfg.maxColliders * 2);
     this.movingTree = new AabbTree(reg, cfg.maxColliders * 2);
@@ -307,14 +307,6 @@ export class World {
     this.hashViews = [
       new Uint32Array(B.pos.buffer), new Uint32Array(B.rot.buffer), new Uint32Array(B.vel.buffer), new Uint32Array(this.scalars.buffer),
     ];
-  }
-
-  // ---- shapes -----------------------------------------------------------------
-
-  private shapeId(s: Shape): number {
-    let id = this.shapeIds.get(s);
-    if (id === undefined) { id = this.shapes.length; this.shapes.push(s); this.shapeIds.set(s, id); }
-    return id;
   }
 
   // ---- bodies -----------------------------------------------------------------
@@ -567,9 +559,8 @@ export class World {
 
   private addColliderInternal(b: number, shape: Shape, def: ColliderMaterial & { events?: ColliderDef['events'] }, position: ArrayLike<number> | undefined, rotation: ArrayLike<number> | undefined): number {
     const B = this.bodies, C = this.colliders;
-    const c = C.alloc();
+    const c = C.alloc(shape);
     C.body[c] = b;
-    C.shape[c] = this.shapeId(shape);
     C.next[c] = B.colliderHead[b];
     B.colliderHead[b] = c;
     const p = position ?? [0, 0, 0], q = rotation ?? [0, 0, 0, 1];
@@ -614,14 +605,16 @@ export class World {
   }
 
   /**
-   * @internal _removeCollider for every id of `ids` that is a live collider of the body in slot b, in their order, with
+   * @internal _removeCollider for every id of `ids` that is a live collider of the body, in their order, with
    * one mass update and one refresh of the boxes after the last. Returns how many it removed.
    */
-  _removeColliders(b: number, ids: Iterable<number>): number {
+  _removeColliders(body: Body, ids: Iterable<number>): number {
     // Read whole, then looked up: an iterable may change the body while it is read, and a slot it frees is taken anew.
     // One that throws leaves the body as it was, and an id given twice counts once.
-    const taken = new Set<number>();
-    for (const id of Array.from(ids)) {
+    const list = Array.from(ids);
+    if (!body.alive) return 0;
+    const b = body.slot, taken = new Set<number>();
+    for (const id of list) {
       const c = this.colliderSlotOf(id);
       if (c >= 0 && this.colliders.body[c] === b) taken.add(c);
     }
@@ -792,19 +785,26 @@ export class World {
     }
     B.extent[b] = extent;
     B.thickness[b] = thick;
-    if (B.type[b] !== BODY_STATIC) {
-      // Speculative distance: a quarter of the body's thickness (at most
-      // speculativeDistance) plus how far it can move in one step.
-      const cfg = this.config, o = 6 * b, v = B.vel;
-      const tq = cfg.speculativeScale * thick;
-      const sv = Math.sqrt(v[o] * v[o] + v[o + 1] * v[o + 1] + v[o + 2] * v[o + 2]);
-      const sw = Math.sqrt(v[o + 3] * v[o + 3] + v[o + 4] * v[o + 4] + v[o + 5] * v[o + 5]);
-      let spec = (tq < cfg.speculativeDistance ? tq : cfg.speculativeDistance) + (sv + sw * extent) * cfg.timestep;
-      if (!(B.flags[b] & BF_CCD) && spec > cfg.maxSpeculativeDistance) spec = cfg.maxSpeculativeDistance;
-      B.spec[b] = spec;
-    }
+    if (B.type[b] !== BODY_STATIC) this.updateSpec(b);
     // Keep the origin: COM = origin + R·localCom.
     this.setOrigin(b, ox, oy, oz);
+  }
+
+  /** Base speculative distance plus the displacement of the surface at the current velocity. */
+  private updateSpec(b: number, collisionInterval = false): void {
+    const cfg = this.config, B = this.bodies, o = 6 * b, v = B.vel;
+    const tq = cfg.speculativeScale * B.thickness[b];
+    const sv = Math.sqrt(v[o] * v[o] + v[o + 1] * v[o + 1] + v[o + 2] * v[o + 2]);
+    const sw = Math.sqrt(v[o + 3] * v[o + 3] + v[o + 4] * v[o + 4] + v[o + 5] * v[o + 5]);
+    const h = collisionInterval ? cfg.timestep / cfg.collisionSubsteps : cfg.timestep;
+    let spec = (tq < cfg.speculativeDistance ? tq : cfg.speculativeDistance) + (sv + sw * B.extent[b]) * h;
+    if (B.flags[b] & BF_CCD) {
+      // Applied forces enter the solver after collision detection. Include their maximum displacement
+      // over the coming collision interval, even when starting from rest.
+      const f = B.force, f2 = f[o] * f[o] + f[o + 1] * f[o + 1] + f[o + 2] * f[o + 2];
+      if (f2 > 0) spec += Math.sqrt(f2) * B.invMass[b] * h * h;
+    } else if (spec > cfg.maxSpeculativeDistance) spec = cfg.maxSpeculativeDistance;
+    B.spec[b] = spec;
   }
 
   /** Internal (slot b): the body origin (world) into out[0..3). */
@@ -1756,42 +1756,28 @@ export class World {
     if (this.queue.inListener) notInListener('step');
     this.events.clear();
     const cfg = this.config, s = this.scalars, h = cfg.timestep;
-    // Only an interrupted step leaves whole ticks in the accumulator. Recover their
-    // count from the saved fraction: subtracting 0.01 from 0.03 twice leaves less than 0.01.
-    let pending = 0;
-    if (s[S_ACC] >= h) {
-      pending = Math.round(s[S_ACC] / h - s[S_ALPHA]);
-      s[S_ACC] = s[S_ALPHA] * h;
-    }
-    s[S_ACC] += dt * cfg.timeScale;
-    const before = s[S_STEPS];
+    // Decide how many steps are due before subtracting them. At 100 Hz, 0.03 - 0.01 - 0.01 is
+    // slightly below 0.01. Keep the existing per-tick subtraction for interpolation and replay.
+    let remaining = s[S_ACC] + dt * cfg.timeScale;
+    const whole = Math.floor(remaining / h + 1e-12);
+    const due = Math.min(whole, cfg.maxStepsPerCall), before = s[S_STEPS];
     let n = 0;
     try {
-      while (pending > 0 && n < cfg.maxStepsPerCall) {
+      for (; n < due; n++) {
         this.fixedStep();
-        pending--;
-        n++;
-      }
-      while (s[S_ACC] >= h && n < cfg.maxStepsPerCall) {
-        this.fixedStep();
-        s[S_ACC] -= h;
-        n++;
+        remaining -= h;
       }
     } catch (error) {
-      // Only a completed tick reaches the listeners. Charge it even when a listener throws.
-      if (pending > 0 && s[S_STEPS] > before + n) { pending--; n++; }
-      else if (s[S_STEPS] > before + n) { s[S_ACC] -= h; n++; }
+      // A listener can throw after its tick has completed. Charge only completed ticks, keeping the
+      // unspent ones within the original cap for the next step (and for a snapshot taken in between).
+      const fraction = Math.max(0, remaining - (whole - n) * h);
+      n = s[S_STEPS] - before;
+      s[S_ACC] = (due - n) * h + fraction;
+      s[S_ALPHA] = fraction / h;
       this.lastSteps = n;
-      // Preserve unfinished ticks up to this call's limit and the interpolation fraction.
-      const whole = Math.floor(s[S_ACC] / h);
-      const remainder = s[S_ACC] - whole * h;
-      s[S_ALPHA] = remainder / h;
-      if (pending > 0 || whole > cfg.maxStepsPerCall - n) {
-        s[S_ACC] = Math.min(pending + whole, cfg.maxStepsPerCall - n) * h + remainder;
-      }
       throw error;
     }
-    if (s[S_ACC] >= h) s[S_ACC] -= Math.floor(s[S_ACC] / h) * h;
+    s[S_ACC] = Math.max(0, remaining - (whole - n) * h);
     s[S_ALPHA] = s[S_ACC] / h;
     this.lastSteps = n;
   }
@@ -1833,13 +1819,24 @@ export class World {
         if (B.live[b] && B.type[b] === BODY_DYNAMIC && (B.flags[b] & BF_AWAKE) === 0 && W.nearWaves(B, b)) this.wake(b);
       }
     }
+    let hasCcd = false;
     // Interpolation start pose (awake bodies only: a sleeping world costs nothing here).
     this.buildAwake();
     for (let i = 0; i < this.awakeCount; i++) {
       const b = this.awake[i];
+      if (B.flags[b] & BF_CCD) hasCcd = true;
       const p = 3 * b, q = 4 * b;
       B.prevPos[p] = B.pos[p]; B.prevPos[p + 1] = B.pos[p + 1]; B.prevPos[p + 2] = B.pos[p + 2];
       B.prevRot[q] = B.rot[q]; B.prevRot[q + 1] = B.rot[q + 1]; B.prevRot[q + 2] = B.rot[q + 2]; B.prevRot[q + 3] = B.rot[q + 3];
+    }
+    // CCD against dynamic bodies uses speculative pairs. An impulse or velocity write on either body
+    // since the last step can leave both its margin and its broad-phase box too small.
+    if (hasCcd) for (let i = 0; i < this.awakeCount; i++) {
+      const b = this.awake[i], previous = B.spec[b];
+      this.updateSpec(b, true);
+      if (B.spec[b] > previous) {
+        for (let c = B.colliderHead[b]; c >= 0; c = this.colliders.next[c]) this.updateProxy(c, b, false);
+      }
     }
     // Contacts are re-collided collisionSubsteps times per step, each time
     // followed by its share of the solver substeps: thin, fast-turning bodies
@@ -2241,6 +2238,9 @@ export class World {
     for (let i = 0; i < this.awakeCount; i++) {
       const b = this.awake[i];
       const o = 6 * b;
+      // Forces apply for the whole fixed step (all collision substeps).
+      if (this.lastInner) for (let k = 0; k < 6; k++) B.force[o + k] = 0;
+      this.updateSpec(b, true);
       const vx = vel[o], vy = vel[o + 1], vz = vel[o + 2], wx = vel[o + 3], wy = vel[o + 4], wz = vel[o + 5];
       const v2 = vx * vx + vy * vy + vz * vz;
       const w2 = wx * wx + wy * wy + wz * wz;
@@ -2285,15 +2285,6 @@ export class World {
           for (let j = 0; j < 6; j++) vel[o + j] *= k;
         }
       }
-      // Speculative distance for the coming step.
-      // Base distance scaled to the body (a quarter of its thickness, at most
-      // speculativeDistance), plus how far it can move this step.
-      const tq = cfg.speculativeScale * B.thickness[b];
-      let spec = (tq < cfg.speculativeDistance ? tq : cfg.speculativeDistance) + (Math.sqrt(v2) + Math.sqrt(w2) * ext) * h;
-      if (!(B.flags[b] & BF_CCD) && spec > cfg.maxSpeculativeDistance) spec = cfg.maxSpeculativeDistance;
-      B.spec[b] = spec;
-      // Forces apply for the whole fixed step (all collision substeps).
-      if (this.lastInner) for (let k = 0; k < 6; k++) B.force[o + k] = 0;
       this.syncBodyColliders(b, false);
     }
   }
@@ -2574,6 +2565,7 @@ export class World {
     // The blocks always in this order, whatever order the stores were made in: the base, the joints, the water.
     let o = SNAP_HEADER;
     this.state.snapshot(buf, o); o += this.state.byteLength;
+    this.colliders.keepShapes();
     if (J !== null) { J.registry.snapshot(buf, o); o += J.registry.byteLength; J.keep(buf); }
     if (W !== null) { W.registry.snapshot(buf, o); W.keep(buf); }
     // The same buffer taken again (a rollback ring) reuses its array: no allocation once the ring is full.
@@ -2619,6 +2611,7 @@ export class World {
     if (mcap !== K.manifoldCapacity) { K.resizeManifolds(mcap); this.solver.resize(mcap); if (this.manifoldList.length < mcap) this.manifoldList = new Int32Array(mcap); }
     let at = SNAP_HEADER;
     this.state.restore(buf, at); at += base;
+    this.colliders.restoreShapes();
     if (J !== null && (stores & SNAP_JOINTS) !== 0) { J.registry.restore(buf, at); at += J.registry.byteLength; } else J?.reset();
     if (W !== null && (stores & SNAP_WATER) !== 0) W.registry.restore(buf, at); else W?.reset();
     this.events.clear();
@@ -2957,7 +2950,7 @@ export class Body {
    * Removes several of this body's colliders as removeCollider would one after another, but updates the mass and the
    * boxes once. Ids that are not live colliders of this body are ignored. Returns how many it removed.
    */
-  removeColliders(ids: Iterable<number>): number { return this.alive ? this.world._removeColliders(this.slot, ids) : 0; }
+  removeColliders(ids: Iterable<number>): number { return this.alive ? this.world._removeColliders(this, ids) : 0; }
   /** True while `id` is a live collider of this body. */
   hasCollider(id: number): boolean {
     const w = this.world, c = w.colliderSlotOf(id);

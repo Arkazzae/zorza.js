@@ -320,6 +320,26 @@ function weightsAnimation(g: GltfBuilder, name: string, interpolation: string, v
   });
 }
 
+test('morph bounds enclose the deltas applied to rest positions rounded to the pack grid', async () => {
+  const g = new GltfBuilder();
+  const attributes = { POSITION: g.accessor([-1.6, 0, 0, 1.6, 0, 0, 0, 1, 0], 'VEC3', { minMax: true }) };
+  const targets = [{ POSITION: g.accessor([-0.15, 0, 0, 0.15, 0, 0, 0, 0, 0], 'VEC3', { minMax: true }) }];
+  const mesh = g.mesh({ primitives: [{ attributes, targets }] });
+  g.scene([g.node({ mesh })]);
+  weightsAnimation(g, 'wide', 'LINEAR', [-1, 0, 2]);
+  const built = buildPack([{ file: 'plate.glb', bytes: g.glb(), positionStep: 1 }], { codecs: nodeCodecs });
+  const desc = await (await openPack(built.bytes)).mesh(0);
+  const { vertices, delta } = decode(desc);
+  // At weight 2 the ends reach ±2.3 from ±2 on the grid, beyond the source's ±1.9.
+  assert.deepEqual(vertices.map((v) => v.p[0]).sort((a, b) => a - b), [-2, 0, 2]);
+  for (let v = 0; v < vertices.length; v++) {
+    for (const weight of [-1, 0, 1, 2]) {
+      const [x] = add(vertices[v].p, delta(v, 0).p, weight);
+      assert.ok(desc.boundsMin![0] <= x && desc.boundsMax![0] >= x, `vertex ${v} at weight ${weight} reaches ${x}`);
+    }
+  }
+});
+
 test('weights clips (linear, step, cubic spline) are clips of a skeleton made for them, read back with their weight counts', async () => {
   const linear = [0, 1, 0.5, 0.5, 1, 0];
   const step = [1, 0, 0, 1, 0.25, 0.75];

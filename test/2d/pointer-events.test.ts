@@ -1,8 +1,10 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { createEngine2D, type Sprite2D } from '../../src/2d/index.ts';
+import { createEngine2D, createLabels2D, type Sprite2D } from '../../src/2d/index.ts';
 import { listen, type SpritePointerEvent2D } from '../../src/2d/pointer-events.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
+import { installFakeWebGpu } from '../render/fakes.ts';
+import { FakeContainer, FakeElement } from '../ui/label-fakes.ts';
 
 /**
  * The events as [type, target, hit] with each sprite by name and a missing hit as 0, so that a failing comparison
@@ -17,9 +19,9 @@ function named(seen: readonly SpritePointerEvent2D[], sprites: Record<string, Sp
   return seen.map(e => hit ? [e.type, name(e.target), name(e.hit)] : [e.type, name(e.target)]);
 }
 
-async function fixture(t: TestContext) {
-  const { gl } = createFakeGl();
-  const { canvas } = new FakeCanvas(gl, 200, 100);
+async function fixture(t: TestContext, backend: 'webgl2' | 'webgpu' = 'webgl2', renderTargets = false) {
+  const gpu = backend === 'webgpu' ? installFakeWebGpu() : null;
+  const canvas = gpu?.canvas ?? new FakeCanvas(createFakeGl().gl, 200, 100).canvas;
   const target = new EventTarget(), captures = new Set<number>();
   Object.assign(canvas, {
     addEventListener: target.addEventListener.bind(target), removeEventListener: target.removeEventListener.bind(target),
@@ -27,8 +29,8 @@ async function fixture(t: TestContext) {
     setPointerCapture: (id: number) => captures.add(id), hasPointerCapture: (id: number) => captures.has(id),
     releasePointerCapture: (id: number) => captures.delete(id),
   });
-  const engine = await createEngine2D(canvas, { backend: 'webgl2' });
-  t.after(() => engine.destroy());
+  const engine = await createEngine2D(canvas, { backend, renderTargets });
+  t.after(() => { engine.destroy(); gpu?.restore(); });
   const viewport = { width: 200, height: 100 };
   engine.resize(viewport.width, viewport.height, 1.5);
   const camera = engine.createCamera({ x: 8, y: 5, zoom: 2, pixelSnap: true });
@@ -192,6 +194,7 @@ test('sprite.on queues the first press, checks the release target and supports o
     received.push('down');
   });
   sprite.on('click', clicked);
+  for (let i = 0; i < 100; i++) send('pointermove', 1, 200 + i);
   send('pointerdown', 1, 230);
   send('pointerup', 1, 230);
   await scene.ready;
@@ -203,6 +206,60 @@ test('sprite.on queues the first press, checks the release target and supports o
   send('pointerdown', 1, 230);
   send('pointerup', 1, 230);
   assert.deepEqual(received, ['down', 'click', 'down', 'down']);
+});
+
+for (const backend of ['webgl2', 'webgpu'] as const) {
+  test(`${backend}: the last canvas scene owns clicks, captures and labels, even when another scene draws offscreen`, async t => {
+    const { engine, scene, camera, texture, send, captures, a } = await fixture(t, backend, true);
+    const other = engine.createScene(), target = engine.createRenderTarget(64, 64);
+    const b = other.addSprite({ texture, x: 7, y: 4, width: 4, height: 4 });
+    const label = new FakeElement(), clicks: string[] = [];
+    createLabels2D(scene, { container: new FakeContainer() as unknown as HTMLElement })
+      .add(label as unknown as HTMLElement, { follow: a });
+    a.on('click', () => clicks.push('a'));
+    b.on('click', () => clicks.push('b'));
+    const click = () => { send('pointerdown', 1, 230); send('pointerup', 1, 230); };
+    click(); // Both scenes are preparing. Only the first one shown gets the press.
+    await Promise.all([scene.ready, other.ready]);
+    engine.render(scene, camera);
+    assert.deepEqual(clicks, ['a']);
+    engine.render(other, camera, target);
+    assert.equal(label.style.visibility, 'visible');
+    click();
+    send('pointerdown', 2, 230);
+    assert.equal(captures.has(2), true);
+    engine.render(other, camera);
+    assert.equal(label.style.visibility, 'hidden');
+    assert.equal(captures.size, 0);
+    assert.deepEqual(clicks, ['a', 'a'], 'no queued clicks on the scene that was offscreen');
+    click();
+    engine.render(scene, camera);
+    assert.equal(label.style.visibility, 'visible');
+    send('pointerup', 2, 230);
+    click();
+    assert.deepEqual(clicks, ['a', 'a', 'b', 'a']);
+  });
+}
+
+test('a queued click can switch scenes without bringing back the old labels or dispatching a second click', async t => {
+  const { engine, scene, camera, texture, send, a } = await fixture(t);
+  const other = engine.createScene(), label = new FakeElement(), clicks: string[] = [];
+  createLabels2D(scene, { container: new FakeContainer() as unknown as HTMLElement })
+    .add(label as unknown as HTMLElement, { follow: a });
+  a.on('click', () => {
+    clicks.push('first');
+    engine.render(other, camera);
+  });
+  const b = other.addSprite({ texture, x: 7, y: 4, width: 4, height: 4 });
+  b.on('click', () => clicks.push('next'));
+  const click = () => { send('pointerdown', 1, 230); send('pointerup', 1, 230); };
+  click();
+  await Promise.all([scene.ready, other.ready]);
+  engine.render(scene, camera);
+  assert.equal(label.style.visibility, 'hidden');
+  assert.deepEqual(clicks, ['first']);
+  click();
+  assert.deepEqual(clicks, ['first', 'next']);
 });
 
 test('pointer events count inside the canvas border, in its own pixels whatever scales it', async t => {

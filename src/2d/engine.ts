@@ -15,7 +15,7 @@ import type { Renderer2D } from './renderer.ts';
 import type { BloomMode2D, BloomOptions2D } from './bloom-options.ts';
 import { blendCode, type ShapeBatch } from './shapes.ts';
 import { colorMapSamples } from './color-map.ts';
-import { DrawScene, prepareProjection, QUAD_BYTES, type EngineLink2D, validColor, validRegion, type Pixels2D, type Scene2D, type SceneOptions2D, type Texture2D,
+import { DrawScene, prepareProjection, QUAD_BYTES, type EngineLink2D, validColor, validCount, validRegion, type Pixels2D, type Scene2D, type SceneOptions2D, type Texture2D,
   type Region2D, type TextureOptions2D, type TextureRecord } from './scene.ts';
 import type { TextEngine2D, TextSceneOptions2D } from './text-types.ts';
 
@@ -255,7 +255,10 @@ function engineOn<R extends TextureRecord & { readonly format: TextureFormat2D }
     fail('2D render targets and capture were not declared at engine creation');
   }
 
-  function onDestroy(scene: DrawScene<R, B>): void { scenes.delete(scene); }
+  function onDestroy(scene: DrawScene<R, B>): void {
+    scenes.delete(scene);
+    if (link.shown === scene) link.shown = null;
+  }
 
   function write(
     record: R, data: Pixels2D, x: number, y: number, width: number, height: number,
@@ -271,18 +274,20 @@ function engineOn<R extends TextureRecord & { readonly format: TextureFormat2D }
   }
 
   function owned(texture: Texture2D): R {
+    checkOpen();
     const record = textures.get(texture);
     if (!record) fail('2D texture is destroyed or belongs to another engine');
     return record;
   }
 
   function checkSize(width: number, height: number, maximum: number): void {
-    if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 || width > maximum || height > maximum) {
+    if (!validCount(width, 1, maximum) || !validCount(height, 1, maximum)) {
       fail('2D texture: dimensions lie outside the GPU limits');
     }
   }
 
   function ownedScene(scene: Scene2D): DrawScene<R, B> {
+    checkOpen();
     if (!scenes.has(scene as DrawScene<R, B>)) fail('2D scene is destroyed or belongs to another engine');
     return scene as DrawScene<R, B>;
   }
@@ -327,11 +332,10 @@ function engineOn<R extends TextureRecord & { readonly format: TextureFormat2D }
       if (typeof picking !== 'boolean') fail('2D scene: picking must be a boolean');
       if (!textSystem && (textCapacity ?? glyphCapacity) !== undefined) fail('2D text was not declared at engine creation');
       const glyphs = textSystem?.glyphs(textCapacity, glyphCapacity) ?? 0;
-      const maps = colorMapSamples(colorMaps);
-      const capacity = spriteCapacity + lineCapacity + glyphs;
-      if (!Number.isInteger(spriteCapacity) || !Number.isInteger(lineCapacity) || spriteCapacity < 0 ||
-        lineCapacity < 0 || (capacity < 1 && !shapes?.length) ||
-        capacity + (shapes?.length ?? 0) > MAX_HANDLE_SLOTS || capacity * QUAD_BYTES > renderer.maxBufferBytes) {
+      const maps = colorMapSamples(colorMaps), shapeCount = shapes?.length ?? 0;
+      const capacity = spriteCapacity + lineCapacity + glyphs, slots = capacity + shapeCount;
+      if (!validCount(spriteCapacity) || !validCount(lineCapacity) || slots < 1 ||
+        slots > MAX_HANDLE_SLOTS || capacity * QUAD_BYTES > renderer.maxBufferBytes) {
         fail('2D scene: invalid sprite or line capacity');
       }
       const [r, g, b, a = 1] = clearColor;
@@ -342,7 +346,7 @@ function engineOn<R extends TextureRecord & { readonly format: TextureFormat2D }
       const sceneMem = createMemory(mem);
       try {
         const first = shapes?.[0] as ShapeBatch | undefined;
-        if (shapes?.length && typeof first?.stream !== 'function') {
+        if (shapeCount && typeof first?.stream !== 'function') {
           fail('2D scene: shapes must be distinct batches from createShapes, each drawn by one scene');
         }
         const shapeStream = first?.stream(shapes!, renderer, sceneMem, textures) ?? null;
@@ -364,10 +368,10 @@ function engineOn<R extends TextureRecord & { readonly format: TextureFormat2D }
           });
         }
         if (picking) {
-          const index = import('./pick-index.ts').then(m => { if (!scene.destroyed) m.attachPicking(scene); });
+          const index = import('./pick-index.ts').then(m => m.attachPicking(scene));
           pending = pending ? Promise.all([pending, index]).then(() => {}) : index;
         }
-        if (pending) scene.compileWith(pending);
+        scene.compileWith(pending);
         scene.link = link;
         scene.labelHost.canvas = canvas;
         scenes.add(scene);
@@ -398,19 +402,16 @@ function engineOn<R extends TextureRecord & { readonly format: TextureFormat2D }
     createRenderTarget: missingTargets,
     resizeRenderTarget: missingTargets,
     writeTexture(texture, data) {
-      checkOpen();
       const record = owned(texture), { width, height, format } = record;
       checkTexturePixels(data, width, height, format);
       write(record, data, 0, 0, width, height);
     },
     writeTextureRegion(texture, { x, y, width, height }, data, layout) {
-      checkOpen();
       const record = owned(texture);
       if (!validRegion(record, x, y, width, height)) fail('2D texture: upload region lies outside the texture');
       write(record, data, x, y, width, height, layout, true);
     },
     destroyTexture(texture) {
-      checkOpen();
       const record = owned(texture);
       if (record.users > 0) fail('2D texture is still referenced by a scene item');
       textures.delete(texture);
@@ -446,7 +447,6 @@ function engineOn<R extends TextureRecord & { readonly format: TextureFormat2D }
     screenToWorld(camera, x, y, out) { return mapPoint(camera, x, y, out, true); },
     worldToScreen(camera, x, y, out) { return mapPoint(camera, x, y, out, false); },
     start(scene, camera, update) {
-      checkOpen();
       ownedScene(scene);
       engine.stop();
       let first = -1, previous = 0;
@@ -457,7 +457,7 @@ function engineOn<R extends TextureRecord & { readonly format: TextureFormat2D }
         previous = now;
         if (loop !== tick || scene.destroyed) return;
         engine.render(scene, camera);
-        frame = requestAnimationFrame(tick);
+        if (loop === tick) frame = requestAnimationFrame(tick);
       };
       loop = tick;
       frame = requestAnimationFrame(tick);
@@ -467,16 +467,10 @@ function engineOn<R extends TextureRecord & { readonly format: TextureFormat2D }
       loop = undefined;
     },
     render(scene, camera, target) {
-      checkOpen();
       const drawScene = ownedScene(scene);
       let destination: R | undefined;
       if (target) destination = outputs2D?.destination(drawScene, target) ?? missingTargets();
-      else {
-        drawScene.checkCompiled();
-        drawScene.camera = camera;
-        drawScene.replay?.();
-        if (scene.destroyed) return;
-      }
+      else drawScene.checkCompiled();
       const { width: pixelsX, height: pixelsY } = destination ?? canvas;
       if (pixelsX === 0 || pixelsY === 0) return;
       const started = performance.now();
@@ -487,8 +481,6 @@ function engineOn<R extends TextureRecord & { readonly format: TextureFormat2D }
       const upload = prepareProjection(drawScene, projection, origin, width, height, pixelsX, pixelsY);
       const pixelWorld = drawScene.shapeStream ? width / (pixelsX * zoom) : undefined;
       last.instanceUploadBytes = upload + renderer.draw(drawScene, projection, upload, last.frame + 1, destination, pixelWorld);
-      if (destination) destination.revision = (destination.revision ?? 0) + 1;
-      else drawScene.labelHost.labels?.frame(zoom, x, y, width, height);
       last.frame++;
       last.cpuMs = performance.now() - started;
       last.drawCalls = drawScene.quadBatches;
@@ -498,6 +490,20 @@ function engineOn<R extends TextureRecord & { readonly format: TextureFormat2D }
       drawScene.styles?.countShapes(last);
       last.textureUploadBytes = textureUploadBytes;
       textureUploadBytes = 0;
+      if (destination) {
+        destination.revision = (destination.revision ?? 0) + 1;
+        return;
+      }
+      const previous = link.shown;
+      link.camera = camera;
+      drawScene.labelHost.labels?.frame(zoom, x, y, width, height);
+      if (previous !== drawScene) {
+        previous?.labelHost.labels?.hide();
+        previous?.unlisten?.();
+        link.shown = drawScene;
+        // A queued click can draw the next scene or stop the loop.
+        drawScene.replay?.(previous === undefined);
+      }
     },
     async capture() { return missingTargets(); },
     destroy() {
@@ -519,7 +525,7 @@ function engineOn<R extends TextureRecord & { readonly format: TextureFormat2D }
   const link: EngineLink2D = {
     engine, limit, canvas, viewport: view, base: renderer.base,
     gone: () => destroyed || renderer.lost,
-    check(scene) { checkOpen(); ownedScene(scene as Scene2D); },
+    check: ownedScene,
   };
   viewports.set(engine, view);
   let frame = 0, loop: FrameRequestCallback | undefined, stopFollowing: (() => void) | undefined;

@@ -7,6 +7,7 @@ import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type Scene } from '../../src/engine.ts';
 import type { TextureDesc } from '../../src/scene-contract/content-types.ts';
 import { lookAt } from '../../src/scene-contract/camera.ts';
+import { createVideoTexture } from '../../src/video/index.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import { installFakeWebGpu } from './fakes.ts';
 
@@ -21,8 +22,8 @@ const holes = new Uint8Array(16 * 16 * 4);
 type SceneEdit = ReturnType<Scene['edit']>;
 
 
-/** Commits `change` while the camera looks at `from`, then looks at the card again; returns the views drawn since. */
-async function drawnAfter(backend: 'webgl2' | 'webgpu', change: (edit: SceneEdit) => void, from: 'card' | 'away'): Promise<number> {
+/** Changes the picture while the camera looks at `from`, then looks at the card again. Returns the views drawn since. */
+async function drawnAfter(backend: 'webgl2' | 'webgpu', change: ((edit: SceneEdit) => void) | { video: number }, from: 'card' | 'away'): Promise<number> {
   const gpu = backend === 'webgpu' ? installFakeWebGpu() : null;
   const canvas = gpu === null ? new FakeCanvas(createFakeGl({ extensions: ['EXT_color_buffer_float'] }).gl, 64, 64).canvas : gpu.canvas;
   const engine = await createEngine(canvas, { backend, tier: 'high', fixedDt: 1 / 60 });
@@ -33,7 +34,7 @@ async function drawnAfter(backend: 'webgl2' | 'webgpu', change: (edit: SceneEdit
       materials: [{ name: 'leaf', alphaMode: 'mask', alphaCutoff: 0.5, colorTexture: 0, doubleSided: true }, { name: 'crate', colorTexture: 1 }],
       statics: [{ mesh: 0, position: [-1.5, 1, 0], merge: false }],
       lights: [{ kind: 'spot', position: [0, 6, 0], direction: [0, -1, 0], range: 8, innerAngle: 0.6, outerAngle: 0.8, intensity: 30, castShadows: true }],
-    }, { maxInstances: 8, editable: true });
+    }, { maxInstances: 8, editable: typeof change === 'function' });
     scene.add(0, { position: [1.5, 1, 0] });
     const camera = engine.createCamera();
     let time = 0, views = 0;
@@ -45,16 +46,24 @@ async function drawnAfter(backend: 'webgl2' | 'webgpu', change: (edit: SceneEdit
     for (let i = 0; i < 5; i++) draw();
     if (from === 'away') lookAt(camera, 0, 5, 40, 0, 5, 80);
     for (let i = 0; i < 2; i++) draw();
-    const edit = scene.edit();
-    change(edit);
-    let done = false;
     views = 0;
-    const committed = edit.commit().then(() => { done = true; });
-    for (let i = 0; i < 400 && !done; i++) {
-      await new Promise((r) => setImmediate(r));
+    if (typeof change === 'function') {
+      const edit = scene.edit();
+      change(edit);
+      let done = false;
+      const committed = edit.commit().then(() => { done = true; });
+      for (let i = 0; i < 400 && !done; i++) {
+        await new Promise((r) => setImmediate(r));
+        draw();
+      }
+      await committed;
+    } else {
+      const video = createVideoTexture(engine, scene, change.video, 'frames');
+      video.push({ displayWidth: 16, displayHeight: 16, close() {} } as VideoFrame);
       draw();
+      assert.equal(video.uploads, 1);
+      video.destroy();
     }
-    await committed;
     draw();
     if (from === 'away') {
       assert.equal(views, 0, 'nothing is drawn for a lamp out of sight');
@@ -79,5 +88,9 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
   test(`${backend}: a lamp out of sight while its cut-out changed is drawn when it is seen`, async () => {
     assert.ok(await drawnAfter(backend, replace, 'away') > 0, 'replaceTexture');
     assert.ok(await drawnAfter(backend, write(0), 'away') > 0, 'writeTextureRegion');
+  });
+  test(`${backend}: video updates redraw cached shadows only for a mask texture`, async () => {
+    assert.ok(await drawnAfter(backend, { video: 0 }, 'card') > 0);
+    assert.equal(await drawnAfter(backend, { video: 1 }, 'card'), 0);
   });
 }

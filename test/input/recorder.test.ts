@@ -113,6 +113,123 @@ test('recording started mid-run restores held keys, pointers, focus and pads thr
   assert.deepEqual(got, expected);
 });
 
+test('a mid-run replay keeps held durations, hold thresholds, double taps and suppressed bindings across loops', () => {
+  function bind(input: Input) {
+    const map = createActionMap(input);
+    const held = map.action('held', { bindings: ['KeyW'] });
+    const charge = map.action('charge', { interaction: 'hold', holdTime: 0.06, bindings: ['KeyW'] });
+    const double = map.action('double', { interaction: 'doubleTap', bindings: ['KeyD'] });
+    const other = createActionMap(input);
+    const muted = other.context('muted', { enabled: false });
+    const suppressed = other.action('suppressed', { context: muted, bindings: ['KeyW'] });
+    return {
+      muted,
+      sample: () => [held.heldTime, held.held, edges(held), edges(charge), charge.held, edges(double), suppressed.held],
+    };
+  }
+  const r = rig(), live = bind(r.input);
+  r.frame();
+  r.key('keydown', 'KeyD');
+  r.key('keydown', 'KeyW');
+  r.frame();
+  r.key('keyup', 'KeyD');
+  r.frame();
+  const rec = createRecorder();
+  r.input.record(rec);
+  const expected = [];
+  live.muted.enabled = true;
+  for (let i = 0; i < 6; i++) {
+    if (i === 1) r.key('keydown', 'KeyD');
+    if (i === 4) r.key('keyup', 'KeyW');
+    r.frame();
+    expected.push(live.sample());
+  }
+  r.input.stopRecording();
+  assert.deepEqual(expected[0], [0.032, true, 0, 0, false, 0, false]);
+  assert.equal(expected[1][5], 9, 'double tap and press');
+  assert.equal(expected[2][4], true, 'charge reaches its threshold');
+  const input = headless(), playback = bind(input);
+  playback.muted.enabled = true;
+  input.replay(recordingBytes(rec), { loop: true });
+  for (const frame of [...expected, ...expected]) {
+    input.beginFrame();
+    assert.deepEqual(playback.sample(), frame);
+  }
+  assert.equal(input.stats.replayMismatches, 0);
+});
+
+test('the replay prelude preserves fixed-step presses waiting for their first tick', () => {
+  const r = rig({ fixedStep: true });
+  const bind = (i: Input) => createActionMap(i).action('go', { bindings: ['KeyW'] });
+  bind(r.input);
+  r.frame();
+  r.key('keydown', 'KeyW');
+  r.frame();
+  const rec = createRecorder();
+  r.input.record(rec);
+  r.frame();
+  r.input.stopRecording();
+  const input = headless({ fixedStep: true }), go = bind(input);
+  input.replay(recordingBytes(rec), { loop: true });
+  for (let run = 0; run < 2; run++) {
+    input.beginFrame();
+    assert.equal(go.pressedThisFrame, false);
+    input.beginTick();
+    assert.equal(go.pressed, true);
+    assert.equal(input.keyboard.pressed('KeyW'), true);
+    input.beginTick();
+    assert.equal(go.pressed, false);
+    assert.equal(input.keyboard.pressed('KeyW'), false);
+  }
+  assert.equal(input.stats.replayMismatches, 0);
+});
+
+test('a surviving touch stays in its original slot with its press time and position', () => {
+  const r = rig();
+  const touch = { pointerType: 'touch' };
+  r.frame();
+  r.ptr('pointerdown', 7, 100, 100, touch);
+  r.ptr('pointerdown', 8, 200, 300, { ...touch, isPrimary: false });
+  r.frame();
+  r.ptr('pointerup', 7, 100, 100, touch);
+  r.ptr('pointermove', 8, 260, 310, { ...touch, buttons: 1, isPrimary: false });
+  r.frame();
+  r.frame();
+  const rec = createRecorder();
+  r.input.record(rec);
+  r.frame();
+  r.ptr('pointerdown', 9, 400, 200, touch);
+  r.frame();
+  r.input.stopRecording();
+  const input = headless(), p = input.pointers;
+  input.replay(recordingBytes(rec));
+  input.beginFrame();
+  assert.equal(p.id.indexOf(8), 1);
+  assert.deepEqual([p.x[1], p.y[1], p.downX[1], p.downY[1], p.downTime[1]], [260, 310, 200, 300, r.input.pointers.downTime[1]]);
+  input.beginFrame();
+  assert.equal(p.id.indexOf(9), 0);
+  assert.equal(input.stats.replayMismatches, 0);
+});
+
+test('version 1 checks its device hash, version 2 detects divergent action output', () => {
+  const r = rig(), rec = createRecorder();
+  // Before the first frame there is no history or pointer slot data. Both versions use this layout.
+  r.input.record(rec);
+  r.key('keydown', 'KeyW');
+  r.frame();
+  r.input.stopRecording();
+  const bytes = recordingBytes(rec).slice();
+  for (const version of [1, 2]) {
+    new DataView(bytes.buffer).setUint32(4, version, true);
+    const input = headless();
+    const go = createActionMap(input).action('go', { bindings: ['KeyW'] });
+    input.replay(bytes);
+    input.beginFrame();
+    assert.equal(go.pressed, true);
+    assert.equal(input.stats.replayMismatches, version === 1 ? 0 : 1);
+  }
+});
+
 test('hand-written scripts replay; live events are ignored meanwhile; loop and end', () => {
   const s = new InputScript();
   s.frame(1000).focus().resize(800, 600).keyDown('KeyW');

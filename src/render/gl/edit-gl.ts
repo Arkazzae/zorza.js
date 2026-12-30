@@ -49,7 +49,7 @@ import { bindLiveHooks, checkHookedPlacement, checkHookTextureBudget, editHooksO
 import type { FogSpace } from '../fog.ts';
 import {
   buildResolvedMaterialTables, declaresOptional, declaresStates, EDITABLE_MATERIALS, FEATURE_GLASS, FEATURE_VOLUME_FADE, FEATURE_IMPOSTOR, materialFeatures, materialFeatures2,
-  type MaterialSet, type MaterialTables,
+  maskTextures, type MaterialSet, type MaterialTables,
 } from '../materials.ts';
 import { declaresLobes } from '../lobes.ts';
 import { markAllParams, withCapacity, withRegions } from '../material-options.ts';
@@ -803,7 +803,7 @@ export function publishGlEdit(scene: GlRenderScene, prepared: GlPreparedEdit, pl
   // Casters drawn from vertices, materials or textures that changed: every shadow view draws its casters again.
   if (plan.updateMeshes.length > 0 || (meshes !== null && meshes.replaced.length > 0)
     || prepared.textures.length > 0 || prepared.regroups.length > 0 || m !== null
-    || changesCuts(plan, edits.materials, scene.materials.alphaOf)) scene.shadows.staticValid.fill(0);
+    || changesCuts(plan, scene.materials)) scene.shadows.staticValid.fill(0);
   // Casters came, went or changed: each shadow view asks again whether its static cache pays (shadow-cache.ts).
   if (prepared.statics.length > 0 || plan.removeStatics.length > 0 || plan.updateMeshes.length > 0 || meshes !== null || m !== null) scene.shadows.cache?.decided.fill(-1);
   // The statics: removed ones despawned, added ones spawned, each a dynamic instance as the build's are.
@@ -854,7 +854,10 @@ export function publishGlEdit(scene: GlRenderScene, prepared: GlPreparedEdit, pl
     edits.freeGroups.push(g);
   }
   // The first caster a vertex hook moves, or the last one gone, changes how the shadow views draw.
-  if (m !== null || plan.release.materials.length > 0) bindLiveHooks(set, scene.shadows, edits.materials, edits.hooks, scene.fieldLayout?.vec4s ?? 0);
+  if (m !== null || plan.release.materials.length > 0) {
+    set.maskTextures = maskTextures(edits.materials, set.alphaOf);
+    bindLiveHooks(set, scene.shadows, edits.materials, edits.hooks, scene.fieldLayout?.vec4s ?? 0);
+  }
   for (const index of plan.release.meshes) {
     const a = edits.meshArena[index];
     if (a >= 0) {

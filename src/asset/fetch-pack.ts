@@ -6,6 +6,7 @@
 
 import { Pack, PackError, fetchPackStream, type StreamPackOptions } from './pack-reader.ts';
 import type { FetchPackMessage, FetchPackRequest } from './fetch-pack-worker.ts';
+import { deferred, streamSections } from './stream-sections.ts';
 import { readOptionalFields } from './pack-toc-optional.ts';
 
 /**
@@ -27,20 +28,6 @@ export type FetchPackOptions = StreamPackOptions & {
 export const FETCH_WORKER_IDLE_MS = 2000;
 /** How long a worker may take to answer its probe before it counts as refused. */
 export const FETCH_WORKER_PROBE_MS = 30_000;
-
-interface Deferred<T> {
-  readonly promise: Promise<T>;
-  readonly resolve: (value: T) => void;
-  readonly reject: (error: unknown) => void;
-}
-
-function deferred<T>(): Deferred<T> {
-  let resolve!: (value: T) => void, reject!: (error: unknown) => void;
-  const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej; });
-  // A failure nobody waits for is not an unhandled rejection: it reaches the caller through `done` or a section.
-  promise.catch(() => {});
-  return { promise, resolve, reject };
-}
 
 /** A worker and the packs it is reading. */
 interface Host {
@@ -159,10 +146,8 @@ function readOn(host: Host, url: string, options: FetchPackOptions): Promise<Pac
   const { signal, headers, ...rest } = init;
   const id = ++lastId;
   const opened = deferred<Pack>(), finished = deferred<void>();
-  let sections: Deferred<Uint8Array>[] = [];
-  const released = new Set<number>();
-  let names: readonly { readonly name: string }[] = [];
-  let ended = false, described = false;
+  let sections: ReturnType<typeof streamSections> | undefined;
+  let ended = false;
   // What onSection threw: it fails `done` and nothing else, as with fetchPackStream.
   let thrown: { error: unknown } | null = null;
 
@@ -177,9 +162,9 @@ function readOn(host: Host, url: string, options: FetchPackOptions): Promise<Pac
     if (ended) return;
     end();
     // Once the TOC is here the pack is handed out, and fails through `done` and its sections.
-    if (!described) opened.reject(error);
+    if (!sections) opened.reject(error);
     finished.reject(error);
-    for (const s of sections) s.reject(error);
+    sections?.fail(error);
   };
   const given = (): void => {
     host.worker.postMessage({ zorzaFetch: id, abort: true } satisfies FetchPackRequest);
@@ -189,7 +174,7 @@ function readOn(host: Host, url: string, options: FetchPackOptions): Promise<Pac
     if (message instanceof Error) return fail(message);
     try {
       if ('index' in message) {
-        if (!released.has(message.index)) sections[message.index].resolve(message.bytes);
+        sections!.resolve(message.index, message.bytes);
         try {
           onSection?.(message.index, message.bytes);
         } catch (error) {
@@ -199,16 +184,8 @@ function readOn(host: Host, url: string, options: FetchPackOptions): Promise<Pac
         onProgress?.(message.loaded, message.total);
       } else if ('toc' in message) {
         const { header, toc } = message;
-        names = toc.sections;
-        sections = toc.sections.map(() => deferred<Uint8Array>());
-        const load = (i: number): Promise<Uint8Array> =>
-          released.has(i) ? Promise.reject(new PackError(`pack: section '${names[i].name}' was released`)) : sections[i].promise;
-        const drop = (i: number): void => {
-          if (released.has(i)) return;
-          released.add(i);
-          sections[i] = deferred<Uint8Array>(); // drops the reference to the decoded bytes
-        };
-        described = true;
+        sections = streamSections(toc.sections);
+        const { load, drop } = sections;
         readOptionalFields(toc).then(() => opened.resolve(new Pack(header, toc, load, drop, finished.promise, verify)), (error: unknown) => {
           opened.reject(error);
           fail(error);

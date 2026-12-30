@@ -9,6 +9,7 @@
 // EXT_texture_avif.
 
 import { fail } from '../core/assert.ts';
+import { attributeElementBytes, readAttributeValue, type VertexAttributeFormat } from '../core/attribute-format.ts';
 import { hexToLinear } from '../core/math/color.ts';
 import * as quat from '../core/math/quat.ts';
 import * as uvAffine from '../core/math/uv-affine.ts';
@@ -336,11 +337,14 @@ function decodeMesh(ctx: Context, mesh: MeshDesc): DecodedMesh {
     if (color) color.set(mesh.vertices.subarray(o + VERTEX_OFFSET_COLOR, o + VERTEX_OFFSET_COLOR + 4), v * 4);
   }
 
-  const floats = (what: string, bytes: Uint8Array, size: number): Float32Array => {
-    if (bytes.length < count * size * 4) fail(`${where}: ${what} has ${bytes.length} bytes, not ${count * size * 4}`);
+  const floats = (what: string, bytes: Uint8Array, size: number, format?: VertexAttributeFormat): Float32Array => {
+    const stride = attributeElementBytes(size, format);
+    if (bytes.length < count * stride) fail(`${where}: ${what} has ${bytes.length} bytes, not ${count * stride}`);
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const out = new Float32Array(count * size);
-    for (let i = 0; i < out.length; i++) out[i] = view.getFloat32(i * 4, true);
+    for (let v = 0; v < count; v++) {
+      for (let c = 0; c < size; c++) out[v * size + c] = readAttributeValue(view, v * stride, format, c);
+    }
     return out;
   };
   const bin = ctx.bin;
@@ -354,7 +358,7 @@ function decodeMesh(ctx: Context, mesh: MeshDesc): DecodedMesh {
     uv1: mesh.secondaryUv ? bin.accessor(floats('secondaryUv', mesh.secondaryUv, 2), 'VEC2', count, ARRAY_BUFFER) : null,
     color: color ? bin.accessor(color, 'VEC4', count, ARRAY_BUFFER, { normalized: true }) : null,
     custom: (mesh.attributes ?? []).map((a) => [
-      `_${a.name}`, bin.accessor(floats(a.name, a.data, a.size), a.size === 1 ? 'SCALAR' : `VEC${a.size}`, count, ARRAY_BUFFER),
+      `_${a.name}`, bin.accessor(floats(a.name, a.data, a.size, a.format), a.size === 1 ? 'SCALAR' : `VEC${a.size}`, count, ARRAY_BUFFER),
     ]),
   };
 }

@@ -590,7 +590,11 @@ async function createInstance(shared: Shared, target: Target): Promise<{ front: 
     under: stock === null ? [up] : [up, stock],
     get record() { return (active() ?? up).record; },
     get scene() { return (active() ?? up).scene; },
-    set scene(value: RenderScene | null) { if (stock !== null) stock.scene = value; up.scene = value; },
+    releaseScene(scene: RenderScene) {
+      aside.delete(scene);
+      stock?.releaseScene(scene);
+      up.releaseScene(scene);
+    },
     get width() { return active()?.width ?? 0; },
     get frames() { return (active() ?? up).frames; },
     get reproject() { return (active() ?? up).reproject; },

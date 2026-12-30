@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { buildMesh } from '../../src/asset/mesh-builder.ts';
+import { attributeValues, compactAttributes } from '../../src/asset/vertex-attributes.ts';
 import { exportGltf, gltfInputFromContent, type GltfExportInput, type GltfNode } from '../../src/exchange/index.ts';
 import type { MaterialDesc, MeshDesc } from '../../src/scene-contract/content-types.ts';
 import { cube, fixture, pixels } from './gltf-fixture.ts';
@@ -93,6 +94,17 @@ test('vertex data decodes within the documented tolerance of the values the mesh
   near(readAccessor(a, p.attributes.COLOR_0).map((c) => c / 255), colors, 0.5 / 255 + 1e-9, 'colour');
   near(readAccessor(a, p.attributes._bend), bend, 1e-7, '_bend');
   assert.equal(p.attributes.TANGENT, undefined, 'no normal map, no tangents');
+});
+
+test('compact custom attributes export as their decoded components without stride padding', () => {
+  for (const [format, size] of [['unorm8x4', 1], ['unorm8x4', 3], ['float16x2', 2], ['float16x4', 3], ['float16x4', 4]] as const) {
+    const values = Array.from({ length: 3 * size }, (_, i) => format === 'unorm8x4' ? i / (3 * size) : i / 3 - 1);
+    const mesh = compactAttributes(buildMesh({
+      name: 'plate', positions: [0, 0, 0, 1, 0, 0, 0, 1, 0], indices: [0, 1, 2], attributes: [{ name: 'heat', size, values }],
+    }), { heat: format });
+    const a = asset({ nodes: [{ id: 0, mesh: 0 }], meshes: [mesh] });
+    assert.deepEqual(readAccessor(a, a.json.meshes[0].primitives[0].attributes._heat), [...attributeValues(mesh, 'heat')!], `${format}, size ${size}`);
+  }
 });
 
 test('tangents and their signs survive, including the one whose stored words are zero', () => {

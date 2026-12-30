@@ -137,6 +137,8 @@ export interface TaaFrame {
   /** Set on the canvas's by zorzajs/upscale: told a list of camera views before they draw (views-webgpu.ts). */
   readonly views?: (list: object) => void;
   readonly cut: () => void;
+  /** Drop only this scene's references in the history and in the movers' previous pose. */
+  readonly releaseScene: (scene: RenderScene) => void;
   /**
    * Makes the movers' pipelines of a new scene's kinds as load work (renderer.ts createRenderScene). An edit that adds a
    * reactive material says so in `marked`, for an upscaler's mark pass.
@@ -185,6 +187,14 @@ export async function createTaaFrame(
     depthCopy: { from: { texture: null! }, to: { texture: null! }, size: [0, 0] },
     snapshot: (scene, hold) => { if (tf.movers !== null) snapshotTaaPrevious(tf, tf.movers, scene, hold); },
     cut: () => { tf.reset = true; tf.record.invalidate('cut'); },
+    releaseScene(scene) {
+      tf.record.releaseScene(scene);
+      if (tf.scene === scene) tf.scene = null;
+      if (tf.movers?.born.set === scene.dynamic) {
+        tf.movers.born.set = null;
+        tf.movers.held = null;
+      }
+    },
     forScene: (scene) => moversForScene(tf, scene),
   };
   return tf;

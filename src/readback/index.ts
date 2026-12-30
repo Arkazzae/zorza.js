@@ -7,7 +7,9 @@
 import { EngineError, fail } from '../core/assert.ts';
 import type { Engine, Scene } from '../engine.ts';
 import { addFrameHook } from '../render/frame-hooks.ts';
+import type { SceneCore } from '../render/backend.ts';
 import type { Gl } from '../gpu/gl.ts';
+import type { GlBackend } from '../render/gl/renderer.ts';
 import type { Renderer } from '../render/renderer.ts';
 import { createGlCopier } from './gl.ts';
 import type { ReadbackCopier, ReadbackOptions, ReadbackRequest, ReadbackResult } from './types.ts';
@@ -51,7 +53,8 @@ interface Pending {
 export function createReadback(engine: Engine, scene: Scene): Readback {
   if (engine.destroyed) fail('createReadback: the engine was destroyed');
   if (scene.destroyed) fail('createReadback: the scene was destroyed');
-  const core = scene.internal, webgl = engine.backend === 'webgl2';
+  const core: SceneCore = scene.internal, webgl = engine.backend === 'webgl2';
+  const owner = webgl ? (core.host![0] as GlBackend).gl : null;
   /** Waiting for a frame. */
   const queued: Pending[] = [];
   /** Waiting for a frame or for the GPU. */
@@ -100,10 +103,16 @@ export function createReadback(engine: Engine, scene: Scene): Readback {
     return depth;
   }, () => {
     gone = true;
-    for (const p of [...live]) p.settle(new EngineError('readback: its reader, scene or engine was destroyed'));
+    owner?.canvas.removeEventListener('webglcontextlost', remove);
+    for (const p of [...live]) {
+      p.settle(owner?.lost ? new EngineError('readback: the WebGL 2 context was lost')
+        : new EngineError('readback: its reader, scene or engine was destroyed'));
+    }
     queued.length = 0;
     copier?.destroy();
   });
+  // A queued request may never get another frame after a loss. Release it and in-flight copies together.
+  owner?.canvas.addEventListener('webglcontextlost', remove);
 
   /** The options as a copier takes them, checked. */
   function check(o: ReadbackOptions): ReadbackRequest {
@@ -128,6 +137,7 @@ export function createReadback(engine: Engine, scene: Scene): Readback {
     async read(options = {}) {
       const { signal } = options;
       signal?.throwIfAborted();
+      if (owner?.lost) fail('readback: the WebGL 2 context was lost');
       if (gone) fail('readback: its reader, scene or engine was destroyed');
       const request = check(options);
       if (live.size >= MAX_READS) fail(`readback: ${MAX_READS} reads are waiting already; await one first`);

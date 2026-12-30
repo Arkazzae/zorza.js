@@ -153,6 +153,26 @@ test('stream mode hands out each section as soon as its bytes have arrived', asy
   await assert.rejects(pack.section(0), /was released/);
 });
 
+test('release rejects every pending read of the section while the stream keeps decoding', async () => {
+  const bytes = samplePack(), ref = await openPack(bytes);
+  const cut = ref.toc.sections[0].offset;
+  let controller!: ReadableStreamDefaultController<Uint8Array>;
+  const stream = new ReadableStream<Uint8Array>({ start: (c) => void (controller = c) });
+  const seen: number[] = [];
+  const opening = openPackStream(stream, { onSection: (i) => seen.push(i) });
+  controller.enqueue(bytes.subarray(0, cut));
+  const pack = await opening;
+  const waiting = [pack.section(0), pack.section(0)];
+  pack.release([0, 0]);
+  for (const read of waiting) await assert.rejects(read, { name: 'PackError', message: /was released/ });
+  controller.enqueue(bytes.subarray(cut));
+  controller.close();
+  await pack.done;
+  assert.deepEqual(seen, ref.toc.sections.map((_, i) => i));
+  await assert.rejects(pack.section(0), /was released/);
+  assert.deepEqual(await pack.section(1), await ref.section(1));
+});
+
 test('stream mode reports truncation, trailing data, corruption and stream errors', async () => {
   const bytes = samplePack();
   const toc = (await openPack(bytes)).toc;

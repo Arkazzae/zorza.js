@@ -6,7 +6,7 @@
 // (view-unjitter.ts unjitterAdded); and the statics it adds note their visibility bits as an instance does. Targets stay
 // the scene's: an edit cannot release or replace one. Both appliers run the check when they prepare an edit.
 
-import { fail } from '../core/assert.ts';
+import { EngineError, fail } from '../core/assert.ts';
 import { targetSlots } from './view-notes.ts';
 import type { EditPlan } from '../scene-contract/edit-plan.ts';
 import type { MaterialDesc, MeshDesc, TextureDesc } from '../scene-contract/content-types.ts';
@@ -31,17 +31,27 @@ export function checkViewTargetEdit(plan: EditPlan, targets: ReadonlySet<number>
  * all: its usage is 'data', which no replacement has.)
  */
 export function checkHeldTextureEdit(plan: EditPlan, textures: object, descs: readonly (TextureDesc | undefined)[]): void {
-  const held = (textures as HeldTextures).holders ?? [];
-  for (const { index } of plan.replaceTextures) {
-    const what = held.find((h) => h.texture === index && !h.follows)?.what;
-    if (what !== undefined) fail(`scene edit: texture ${index} is held by ${what}, so an edit cannot replace it`);
-  }
   for (const index of plan.release.textures) {
     // Compute and screen passes share a typed texture by its description, outlive their own removal and say nothing here.
     if (descs[index]?.texels?.make !== undefined) fail(`scene edit: texture ${index} is a typed texture (texelTexture, storageTexture), which an edit cannot release`);
-    const what = held.find((h) => h.texture === index)?.what;
-    if (what !== undefined) fail(`scene edit: texture ${index} is held by ${what}, so an edit cannot release it`);
   }
+  const conflict = heldTextureConflict(plan, textures);
+  if (conflict !== null) throw conflict;
+}
+
+/** Rechecked just before publication. A video can start while a ready edit waits for the next frame. */
+export function heldTextureConflict(plan: EditPlan, textures: object): EngineError | null {
+  const held = (textures as HeldTextures).holders;
+  if (!held?.length) return null;
+  for (const { index } of plan.replaceTextures) {
+    const what = held.find((h) => h.texture === index && !h.follows)?.what;
+    if (what !== undefined) return new EngineError(`scene edit: texture ${index} is held by ${what}, so an edit cannot replace it`);
+  }
+  for (const index of plan.release.textures) {
+    const what = held.find((h) => h.texture === index)?.what;
+    if (what !== undefined) return new EngineError(`scene edit: texture ${index} is held by ${what}, so an edit cannot release it`);
+  }
+  return null;
 }
 
 /** Bit t: `m` samples the scene's view target t in one of targetSlots (view-notes.ts noteViewTargets). */
