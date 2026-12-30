@@ -451,3 +451,23 @@ The [eight hardware checks](https://github.com/Arkazzae/zorza.js/actions/runs/52
 | 50% | 56.1936 | 36.6652 | 8.1987 | 15.7614 |
 
 These are compatibility checks. Use the [Mac collector](../../bench/tracks/apple.md) for paired timings. Keep results from virtual hosts separate from physical Mac results.
+
+## Paired measurements on Apple Metal
+
+The [39 batches on macOS 26](https://github.com/Arkazzae/zorza.js/actions/runs/52806258854) ran at `f0f1db47e` with headless Chrome 159.0.8154.113 and WebGPU. The runner reported Apple M1 (Virtual), Apple Paravirtual device and no fallback adapter. The [collector](../../bench/tracks/apple.md) reproduced the summary byte for byte from the saved batches. No batch recorded a power warning.
+
+Every frame of all five tracks matched the depth with culling disabled at 960 × 540 and both 1× and 4× MSAA. The 1,555,200,000 samples cover 120 frames per track and sample count. This check compares depth. See the [separate colour results](#indexed-draws-on-apple-virtual-hardware) for mountains.
+
+At 1920 × 1080 and 1× MSAA, five rounds alternated the order of nine variants. Each variant recorded at least 360 frames per round. Each native column gives the median of the five medians and the median of the five p95 values in milliseconds. Noise is the largest absolute change in a round's second native run. The browser exposed no GPU timestamps.
+
+| Track | Native CPU | CPU noise | Native frame interval | Interval noise | Hi-Z interval change |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| city100k | 0.5 / 1.2 | 40% | 4.8 / 31.1 | 51.2% | +38.7% |
+| interior | 0.5 / 1.0 | 40% | 4.8 / 20.6 | 50.0% | +50.0% |
+| openfield | 0.5 / 1.2 | 20% | 5.6 / 29.2 | 33.3% | +14.0% |
+| forest1m | 0.5 / 1.2 | 20% | 9.1 / 13.8 | 4.4% | −8.6% |
+| mountains | 0.8 / 1.9 | 25% | 7.0 / 57.9 | 205.0% | +29.6% |
+
+All five Hi-Z interval comparisons against the faster flat or tree control are inconclusive. A change must exceed the control noise and keep its sign in every round. Rerun these comparisons on a physical Mac before using them to choose a default.
+
+With 48 lights, the native and ⅔-scale frame intervals were 16.4 and 11.6 ms in gallery, 16.3 and 11.6 ms in rotunda. The corresponding CPU times were 0.4 and 0.3 ms in each. After a cut, upscaling recovered in five and four frames respectively. These intervals include scheduling on a shared host.
