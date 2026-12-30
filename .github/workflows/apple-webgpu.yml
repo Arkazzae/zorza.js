@@ -83,7 +83,12 @@ jobs:
       - name: Isolate differences between direct and indirect drawing
         if: inputs.suite == 'draws'
         id: draws
-        run: node .github/check-metal.mjs
+        run: |
+          mkdir -p "$RUNNER_TEMP/tracks" "$RUNNER_TEMP/site"
+          cp .github/metal-index.html "$RUNNER_TEMP/site/index.html"
+          node tools/shot.ts --root "$RUNNER_TEMP/site" --page index.html --mode plain --frames 3 --out "$RUNNER_TEMP/check.png" > "$RUNNER_TEMP/tracks/indexed.json"
+          node -e "const r=require(process.env.RUNNER_TEMP+'/tracks/indexed.json'); console.log('DIAG',r.ok,r.stats.count,r.stats.errors.length,r.stats.errors.slice(0,5))"
+          node .github/check-metal.mjs
       # Shared virtual hosts can reveal compatibility issues. Keep their timings separate from physical Macs.
       - name: Collect and audit track results
         if: inputs.suite != 'smoke' && inputs.suite != 'mountains' && inputs.suite != 'draws'
