@@ -12,6 +12,8 @@ import { editText } from '../../shaders/edit-text.ts';
 import { beginLoad, bindGroupLayout, endLoad, pipelineLayout, renderPipeline, shaderModule, type PipelineCache } from '../gpu/pipeline-cache.ts';
 import type { GpuMemory } from '../gpu/resources.ts';
 import { createBuffer } from '../gpu/resources-webgpu.ts';
+import { bindVertices } from './draw-list-webgpu.ts';
+import { vertexWindow } from './instance-layout.ts';
 import { D_BIND_GROUP, D_FIRST_INSTANCE, D_GEOMETRY, D_INSTANCE_COUNT, D_PIPELINE, DRAW_FIELDS } from './draw-list.ts';
 import { DEPTH_FORMAT, ensureMorphLayouts } from './forward-pipelines.ts';
 import { CUSTOM_VARIANT_FIRST, variantHook, variantWord, variantWord2 } from './forward-variants.ts';
@@ -126,12 +128,12 @@ export function createReactive(up: TaaFrame, mem: GpuMemory, cache: PipelineCach
         bound = kind;
         if (morphGroup !== (morph ? 1 : 0)) { p.setBindGroup(2, morph ? r.morphDrawBindGroup! : r.drawBindGroup); morphGroup = morph ? 1 : 0; }
       }
-      const vs = g.vertexSlot[geo];
-      if (vs !== vertexSlot) { p.setVertexBuffer(0, (vs < 2 ? r.vertexBuffers[vs] : r.vertexPages![vs])!); vertexSlot = vs; }
+      const vs = g.vertexSlot[geo], base = g.baseVertex[geo], window = vertexWindow(base);
+      if (vs + window !== vertexSlot) { bindVertices(p, r, vs, window); vertexSlot = vs + window; }
       const is = g.indexSlot[geo];
       if (is !== indexSlot) { p.setIndexBuffer((is < 2 ? r.indexBuffers[is] : r.indexPages![is])!, (is & 1) === 0 ? 'uint16' : 'uint32'); indexSlot = is; }
       const ranges = statics ? undefined : scene.dynamic.list.ranges;
-      p.drawIndexed(ranges?.[i * 2 + 1] ?? g.indexCount[geo], d[o + D_INSTANCE_COUNT], ranges?.[i * 2] ?? g.firstIndex[geo], g.baseVertex[geo], d[o + D_FIRST_INSTANCE]);
+      p.drawIndexed(ranges?.[i * 2 + 1] ?? g.indexCount[geo], d[o + D_INSTANCE_COUNT], ranges?.[i * 2] ?? g.firstIndex[geo], base - window, d[o + D_FIRST_INSTANCE]);
     }
   };
 

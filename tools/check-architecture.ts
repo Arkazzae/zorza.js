@@ -756,6 +756,8 @@ export const LAZY: readonly LazyModule[] = [
   { path: 'src/render/view-values.ts', why: "a camera view's own values (CameraView.exposure, hookShared, screenParams, post)" },
   { path: 'src/render/gl/environment-bake.ts', why: 'custom environments on WebGL 2 (Engine.createEnvironment): the bake' },
   { path: 'shaders/gl/environment.glsl.ts', why: 'custom environments on WebGL 2: the bake\'s GLSL' },
+  { path: 'src/render/instance-fields.ts', why: 'instance field layout and slot storage (SceneOptions.instanceFields)' },
+  { path: 'src/render/instance-fields-stretched.ts', why: 'combined fields and per-axis instance scale' },
   { path: 'src/render/morph.ts', why: 'morph targets (MeshDesc.morph)' },
   { path: 'src/render/environment-source.ts', why: 'custom environments (Engine.createEnvironment): the checks of a source and its options' },
   { path: 'src/render/environment-bake.ts', why: 'custom environments on WebGPU (Engine.createEnvironment): the bake' },

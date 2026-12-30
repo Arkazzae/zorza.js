@@ -140,6 +140,34 @@ async function run(): Promise<void> {
     check('a destroyed scene rejects what waits', /destroyed/.test(said) && engine.stats.gpuErrors === 0, { said, gpuErrors: engine.stats.gpuErrors });
   }
 
+  if (backend === 'webgpu') {
+    // Put both draws past vertex 65,535. A truncated base fetches zeros. A lost morph offset
+    // leaves a quad in the top half instead of moving it down by one unit.
+    engine.post.directOutput = false;
+    const red = quad('left', -1.5, 0, 0, 1, 0, 0), green = quad('right', 0, 0, 1.5, 1, 0, 1);
+    // Leave four empty vertices at the start of the window so dropping its low bits also fails.
+    const count = 65536 + 4, padding = { ...red, name: 'padding', vertexCount: count, vertices: new Uint8Array(count * 24) };
+    const lower = (mesh: typeof red) => {
+      const shifts = new Int16Array(mesh.vertexCount * 4);
+      for (let i = 0; i < mesh.vertexCount; i++) shifts[i * 4 + 1] = -32767;
+      return { ...mesh, boundsMin: [mesh.aabbMin[0], -1, 0], boundsMax: mesh.aabbMax,
+        morph: { attributes: 1 as const, targetCount: 1, deltas: new Uint8Array(shifts.buffer), scales: [1, 0, 0] } };
+    };
+    const wide = await engine.createScene({ meshes: [padding, lower(red), lower(green)], materials: content.materials,
+      statics: [{ mesh: 1, morphWeights: [1] }] });
+    wide.clearColor.set([0, 0, 0]);
+    wide.add(2, { morphWeights: [1] });
+    const read = createReadback(engine, wide).read();
+    engine.frame(wide, camera, now += 16);
+    const got = await read;
+    const corners = [at(got, 24, 18), at(got, 104, 18), at(got, 24, 55), at(got, 104, 55)];
+    check('static and dynamic morphs above vertex 65535 use the right vertices and deltas',
+      near(corners[0], [0, 0, 0, 255], 2) && near(corners[1], [0, 0, 0, 255], 2)
+      && near(corners[2], [255, 0, 0, 255], 2) && near(corners[3], [0, 255, 0, 255], 2),
+      { corners: corners.map((c) => c.join(' ')).join(', ') });
+    wide.destroy();
+  }
+
   // Kept on screen for the screenshot.
   const shown = await engine.createScene(content);
   shown.clearColor.set([0, 0, 0]);

@@ -45,6 +45,7 @@ import { undoOrthographic } from './view-lines.ts';
 import { undoJitterSlot } from './jitter-slot-lines.ts';
 import { undoHalfVector } from './half-vector-lines.ts';
 import { undoShadowStrength } from './shadow-strength-lines.ts';
+import { undoMorphWindow } from './morph-window-lines.ts';
 import { undoRatioStride } from './ratio-stride-lines.ts';
 import { translate } from './wgsl-scalar.ts';
 import '../support/material-options.ts';
@@ -179,7 +180,7 @@ test('module texts: each additive text is its text with fs_additive appended, th
   assert.equal(forwardModuleWgsl(0), forwardWgsl);
   assert.deepEqual([...texts.keys()].sort(), Object.keys(ADDITIVE_FIXTURE).sort());
   for (const [name, text] of texts) {
-    const before = undoJitterSlot(undoLocalLightWalk(undoShadowKernel(undoOrthographic(undoCustomEnvironment(undoHalfVector(undoShadowStrength(undoRatioStride(text, name), name), name), name), name), name), name), name);
+    const before = undoJitterSlot(undoLocalLightWalk(undoShadowKernel(undoOrthographic(undoCustomEnvironment(undoHalfVector(undoShadowStrength(undoRatioStride(undoMorphWindow(text, name), name), name), name), name), name), name), name), name);
     assert.equal(sha(before), ADDITIVE_FIXTURE[name][0], name);
     assert.equal(sha(undoAmbient(before, name)), ADDITIVE_FIXTURE[name][1], name);
   }

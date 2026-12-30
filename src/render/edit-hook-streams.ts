@@ -31,7 +31,7 @@ export function prepareHookStreams(live: HookDrawStreams | undefined): PreparedH
     if (copy === undefined) copies.set(slots!, copy = [...slots!]);
     return copy;
   });
-  return { draw: { customHook: live.customHook, byHook }, made: new Set(), bytes: 0 };
+  return { draw: { ...live, byHook }, made: new Set(), bytes: 0 };
 }
 
 /**

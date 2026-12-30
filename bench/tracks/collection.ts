@@ -126,8 +126,10 @@ export function collection(apple: boolean) {
         !/swiftshader|llvmpipe/i.test(adapter.description), 'expected Chrome and a hardware adapter');
       requireThat(!apple || adapter.vendor.toLowerCase() === 'apple', 'expected an Apple adapter');
       device ??= { browser, adapter };
-      requireThat(device.browser === browser && device.adapter.vendor === adapter.vendor && device.adapter.architecture === adapter.architecture &&
-        device.adapter.description === adapter.description, 'browser or adapter changed');
+      if (device.browser !== browser || device.adapter.vendor !== adapter.vendor || device.adapter.architecture !== adapter.architecture ||
+        device.adapter.description !== adapter.description) {
+        throw new Error(`browser or adapter changed at ${job.id}: ${JSON.stringify(device)} -> ${JSON.stringify({ browser, adapter })}`);
+      }
       requireThat(row.error === null, row.error ?? 'missing page status');
       if (job.kind === 'cost' || job.kind === 'recovery') { lights[job.id] = lighting(job, row); continue; }
       requireThat(row.backend === 'webgpu' && row.track === job.track && row.size === 1 && row.passed === true &&

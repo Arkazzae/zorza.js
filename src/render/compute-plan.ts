@@ -12,8 +12,7 @@
 import { fail } from '../core/assert.ts';
 import { RESERVED_WORDS } from '../gpu/hooks/glsl-reserved.ts';
 import type { HookParam } from './hook-core.ts';
-import { writeFieldValue } from './instance-fields.ts';
-import { packNamedFloats } from './named-floats.ts';
+import { packNamedFloats, writeFieldValue } from './named-floats.ts';
 import { storageTextures } from './storage-texture.ts';
 import type { TextureDesc } from '../scene-contract/content-types.ts';
 import type {

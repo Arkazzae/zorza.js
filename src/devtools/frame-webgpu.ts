@@ -7,6 +7,7 @@ import type { Gpu } from '../gpu/gpu.ts';
 import { release, type GpuMemory } from '../gpu/resources.ts';
 import { createBuffer } from '../gpu/resources-webgpu.ts';
 import type { CaptureMemory } from './capture-memory.ts';
+import { SKINNED_STRIDE, STATIC_STRIDE } from '../render/vertex-layout.ts';
 import { encodeDraws } from '../render/draw-list-webgpu.ts';
 import type { DrawList, DrawResources } from '../render/draw-list.ts';
 import type { RenderScene } from '../render/renderer.ts';
@@ -146,6 +147,7 @@ class PassSink {
   private readonly vertex: (GPUBuffer | null)[] = [];
   private index: GPUBuffer | null = null;
   private indexFormat = 0;
+  private vertexOffset = 0;
   private readonly frame: Frame;
   private readonly pass: RawPass;
   private readonly source: FrameDraw['source'];
@@ -158,7 +160,11 @@ class PassSink {
 
   setPipeline(pipeline: GPURenderPipeline | null): void { this.pipeline = pipeline; }
   setBindGroup(index: number, group: GPUBindGroup): void { this.groups[index] = group; if (group) this.frame.use(group); }
-  setVertexBuffer(slot: number, buffer: GPUBuffer): void { this.vertex[slot] = buffer; if (buffer) this.frame.session.used.add(buffer); }
+  setVertexBuffer(slot: number, buffer: GPUBuffer, offset = 0): void {
+    this.vertex[slot] = buffer;
+    if (slot === 0) this.vertexOffset = offset;
+    if (buffer) this.frame.session.used.add(buffer);
+  }
   setIndexBuffer(buffer: GPUBuffer, format: GPUIndexFormat): void {
     this.index = buffer; this.indexFormat = format === 'uint32' ? 1 : 0;
     this.frame.session.used.add(buffer);
@@ -168,6 +174,7 @@ class PassSink {
     this.pipeline = null;
     this.groups.fill(null);
     this.vertex.length = 0;
+    this.vertexOffset = 0;
     this.index = null;
   }
   draw(vertexCount: number, instanceCount = 1, _firstVertex = 0, firstInstance = 0): void {
@@ -196,7 +203,8 @@ class PassSink {
     if (scene !== null && group >= 0 && call.startsWith('drawIndexed') && this.index !== null) {
       // The mesh from the buffers and arguments, the material from the group.
       const layout = this.vertex[0] === null || this.vertex[0] === undefined ? -1 : scene.arena.vertexBuffers.indexOf(this.vertex[0]);
-      const geo = indexCount === null || layout < 0 ? -1 : geometryAt(scene, layout, this.indexFormat, firstIndex, baseVertex);
+      const base = baseVertex + this.vertexOffset / (layout === 0 ? STATIC_STRIDE : SKINNED_STRIDE);
+      const geo = indexCount === null || layout < 0 ? -1 : geometryAt(scene, layout, this.indexFormat, firstIndex, base);
       let materials = groupMaterials(scene, group);
       let slots: number[] | null = null, statics: boolean | null = this.chunk === null ? null : true;
       const bound = this.groups[2];
@@ -224,7 +232,7 @@ class PassSink {
       // One sink reads one execution of a bundle.
       view: pass.view, pass: 0, bundle: this.source === 'pass' ? null : this, pipeline, material, textures: material === null ? null : frame.textureKey(material),
       page: `${this.vertex.map(idOf).join()}/${call.startsWith('drawIndexed') ? idOf(this.index) : 0}`,
-      range: `${call}:${firstIndex}:${indexCount ?? vertexCount}:${baseVertex}`,
+      range: `${call}:${firstIndex}:${indexCount ?? vertexCount}:${baseVertex}:${this.vertexOffset}`,
       blended: label !== null && /\.blend\./.test(label), firstInstance, instanceCount,
     });
   }

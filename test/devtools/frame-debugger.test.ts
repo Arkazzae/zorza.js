@@ -84,6 +84,25 @@ function reason(a: FrameDraw, b: FrameDraw): string {
   return 'geometry';
 }
 
+test('WebGPU: equal index ranges in distinct vertex windows identify separate submeshes', async () => {
+  await rig('webgpu', async ({ engine }) => {
+    const debug = createFrameDebugger(engine);
+    const quad = mesh('pair', 'static', 0), vertexCount = 65536 + quad.vertexCount;
+    const scene = await engine.createScene({ ...content(), meshes: [{
+      ...quad, vertexCount, vertices: new Uint8Array(vertexCount * 24),
+      submeshes: [quad.submeshes[0], { ...quad.submeshes[0], baseVertex: 65536 }],
+    }] });
+    scene.add('pair');
+    const c = camera(engine);
+    engine.frame(scene, c, (clock += 16));
+    const draws = mainDraws(debug.capture(() => engine.frame(scene, c, (clock += 16))).recording);
+    assert.deepEqual(draws.map(d => d.object?.submesh), [0, 1]);
+    assert.equal(draws[1].batchBreak, 'geometry');
+    debug.detach();
+    scene.destroy();
+  });
+});
+
 for (const backend of ['webgpu', 'webgl2'] as const) {
   test(`${backend}: the planted draws and batch breaks are reported exactly, and the count is the engine's`, async () => {
     await rig(backend, async ({ engine }) => {

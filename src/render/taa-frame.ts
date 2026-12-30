@@ -40,6 +40,8 @@ import {
   findBornSlots,
   type TaaBornSlots,
 } from './taa-math.ts';
+import { bindVertices } from './draw-list-webgpu.ts';
+import { vertexWindow } from './instance-layout.ts';
 import { D_BIND_GROUP, D_FIRST_INSTANCE, D_GEOMETRY, D_INSTANCE_COUNT, D_PIPELINE, DRAW_FIELDS } from './draw-list.ts';
 import { DEPTH_FORMAT, ensureMorphLayouts, materialLayoutFor, type ForwardPipelines } from './forward-pipelines.ts';
 import { CUSTOM_VARIANT_FIRST, variantHook, variantWord, variantWord2, hookTools } from './forward-variants.ts';
@@ -572,18 +574,18 @@ export function drawMovers(
       }
       if (group1 !== -1) { p.setBindGroup(1, m.emptyGroup); group1 = -1; }
     }
-    const vs = g.vertexSlot[geo];
-    if (vs !== vertexSlot) {
-      p.setVertexBuffer(0, (vs < 2 ? r.vertexBuffers[vs] : r.vertexPages![vs])!);
+    const vs = g.vertexSlot[geo], base = g.baseVertex[geo], window = vertexWindow(base);
+    if (vs + window !== vertexSlot) {
+      bindVertices(p, r, vs, window);
       // A hook's stream beside that buffer (draw-list-webgpu.ts encodeDraws).
-      if (def !== null && def.vertex && def.attributes.length > 0) p.setVertexBuffer(1, streams!.byHook[def.id]![vs]!);
-      vertexSlot = vs;
+      if (def !== null && def.vertex && def.attributes.length > 0) p.setVertexBuffer(1, streams!.byHook[def.id]![vs]!, window * def.attributeStride);
+      vertexSlot = vs + window;
     }
     const is = g.indexSlot[geo];
     if (is !== indexSlot) { p.setIndexBuffer((is < 2 ? r.indexBuffers[is] : r.indexPages![is])!, (is & 1) === 0 ? 'uint16' : 'uint32'); indexSlot = is; }
     // The world's cluster cuts give its own list ranges. Another list (the first-person layer's) draws whole geometry.
     const ranges = d === scene.dynamic.list.data ? scene.dynamic.list.ranges : undefined;
-    p.drawIndexed(ranges?.[i * 2 + 1] ?? g.indexCount[geo], d[o + D_INSTANCE_COUNT], ranges?.[i * 2] ?? g.firstIndex[geo], g.baseVertex[geo], d[o + D_FIRST_INSTANCE]);
+    p.drawIndexed(ranges?.[i * 2 + 1] ?? g.indexCount[geo], d[o + D_INSTANCE_COUNT], ranges?.[i * 2] ?? g.firstIndex[geo], base - window, d[o + D_FIRST_INSTANCE]);
   }
 }
 

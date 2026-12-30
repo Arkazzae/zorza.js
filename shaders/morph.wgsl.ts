@@ -5,12 +5,13 @@
 // snorm16 pairs, position xyz, then normal xyz, then tangent xyz). Each instance of such a mesh owns a block
 // (src/render/morph.ts) whose first vec4 its record's posScale.w names (the vertex shaders read only posScale.xyz):
 //   header   x active targets, y the mesh's first delta word less its first arena vertex × words (mod 2^32, so
-//            that vertex_index, which counts from the arena's first vertex, indexes it directly), z words from
+//            vertex_index plus the instance's vertex window indexes it directly), z words from
 //            one target to the next (vertex count × words), w words per vertex and target (2, 3 or 5)
 //   entries  one per target whose weight is not 0: x the target, yzw its weight × the scale of its position,
 //            normal and tangent deltas (f32 bits)
 // The loop runs over the active targets only; a block whose weights are all 0 costs one load per vertex.
 
+import { MORPH_WINDOW_MASK, MORPH_WINDOW_SHIFT } from '../src/render/instance-layout.ts';
 import { MORPH_BINDINGS, bindingsWgsl } from '../src/render/bindings.ts';
 
 /** Group 2's two morph bindings. Needs the forward or shadow declarations of group 2 before it. */
@@ -23,7 +24,8 @@ export const MORPH_POSITION_WGSL: string = /* wgsl */ `
 fn morphPosition(f: Fetched, vi: u32, p: vec3f) -> vec3f {
   let b = bitcast<u32>(f.inst.posScale.w);
   let h = morphBlocks[b];
-  let at = h.y + vi * h.w;
+  let vertex = vi + ((f.inst.flags & ${MORPH_WINDOW_MASK}u) << ${MORPH_WINDOW_SHIFT}u);
+  let at = h.y + vertex * h.w;
   var q = p;
   for (var k = 0u; k < h.x; k++) {
     let e = morphBlocks[b + 1u + k];
@@ -48,7 +50,8 @@ struct Morphed {
 fn morphVertex(f: Fetched, vi: u32, p: vec3f, n: vec3f, t: vec3f) -> Morphed {
   let b = bitcast<u32>(f.inst.posScale.w);
   let h = morphBlocks[b];
-  let at = h.y + vi * h.w;
+  let vertex = vi + ((f.inst.flags & ${MORPH_WINDOW_MASK}u) << ${MORPH_WINDOW_SHIFT}u);
+  let at = h.y + vertex * h.w;
   var m: Morphed;
   m.position = p;
   m.normal = n;
