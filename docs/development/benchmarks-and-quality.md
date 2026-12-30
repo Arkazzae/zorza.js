@@ -113,3 +113,19 @@ node tools/bench/heap-windows.ts run --root . --out ".shots/heap-$engine" \
 ```
 
 For the second set of launches, add `--snapshots` and give `--out` a new directory.
+
+### Candidate heap traces
+
+At `efe5e74ef`, Chrome 156.0.8078.4 with ANGLE on GL on the RTX 4070 SUPER completed 16 render launches, including four retries. Every launch passed the image and browser checks. Eight recorded low GPU clocks or other load, so these runs supply no timing claims.
+
+The nine capped launches measured 900 frames each. The table shows retained bytes after forced collections, including every retry. The backing stores of ArrayBuffers stayed the same size in all nine windows. A positive change in one window warrants a longer trace to establish whether growth continues. These whole-page readings include browser and application work.
+
+| Scene | WebGPU, bytes | WebGL 2, bytes |
+| --- | ---: | ---: |
+| static10k | 89,936 | 22,176 and 27,016 |
+| instances100k | 24,412 and 30,056 | 19,780 and 19,092 |
+| skinned200 | 21,128 | 20,920 |
+
+```sh
+node tools/bench.ts --quick --suite render --scenes static10k,instances100k,skinned200 --engines zorza,zorza-webgl2 --no-load --out candidate-render
+```
