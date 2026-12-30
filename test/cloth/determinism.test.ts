@@ -19,7 +19,11 @@ function replay(seed: number): string {
     world.fixedStep();
   }
   const hash = createHash('sha256');
-  for (const cloth of [curtain, flag]) hash.update(new Uint8Array(cloth.positions.buffer));
+  // The drawing interpolates the last two solver states. Compare both the current step and the drawn pose.
+  for (const cloth of [curtain, flag]) {
+    hash.update(cloth.fine.positions);
+    hash.update(cloth.positions);
+  }
   return hash.digest('hex').slice(0, 16);
 }
 
@@ -28,7 +32,7 @@ test('the same calls give the same bits, on every machine', () => {
   assert.equal(replay(7), first);
   assert.notEqual(replay(8), first);
   // Retake only for a change of the solver that is meant to change motion.
-  assert.equal(first, '5dd5305ea04b6eb2');
+  assert.equal(first, '2f57ef28d5416d0a');
 });
 
 test('step() runs fixed steps: the frame rate does not change the motion', () => {

@@ -5,8 +5,8 @@
 import { fail } from '../core/assert.ts';
 import type { Scene } from '../engine.ts';
 import type { AddOptions, Instance } from '../scene/instance.ts';
-import { netFrames, netRadius } from './net.ts';
-import type { Cloth } from './world.ts';
+import { MAX_CLOTH_POINTS, netFrames, netRadius } from './net.ts';
+import type { Cloth } from './cloth.ts';
 
 /** What a cloth needs of a scene. */
 export type ClothScene = Pick<Scene, 'add' | 'allocateJoints' | 'freeJoints' | 'markJoints' | 'joints'>;
@@ -16,12 +16,10 @@ export type ClothInstanceOptions = Omit<AddOptions, 'position' | 'rotation' | 'q
 
 export class ClothDrawing {
   readonly object: Instance;
-  /** Set when the picture no longer shows the net, so a resting cloth is written once more. */
-  stale = true;
+  get alive(): boolean { return this.object.alive; }
   private readonly cloth: Cloth;
   private readonly scene: ClothScene;
   private readonly offset: number;
-  private readonly shown: Float64Array;
   private readonly frames: Float64Array;
   private readonly restFrames: Float64Array;
   private readonly radius: number;
@@ -30,12 +28,12 @@ export class ClothDrawing {
 
   constructor(cloth: Cloth, scene: ClothScene, mesh: string | number, options: ClothInstanceOptions | undefined) {
     const n = cloth.count;
+    if (n > MAX_CLOTH_POINTS) fail(`cloth: one mesh holds at most ${MAX_CLOTH_POINTS} points, got ${n}; use clothGridPatches or clothPatches`);
     this.cloth = cloth;
     this.scene = scene;
-    this.shown = new Float64Array(n * 3);
     this.frames = new Float64Array(n * 9);
     this.restFrames = new Float64Array(n * 9);
-    netFrames(cloth.rest, cloth.columns, cloth.rows, cloth.wrap, this.restFrames);
+    netFrames(cloth.fine.rest, cloth.columns, cloth.rows, cloth.wrap, this.restFrames);
     for (let i = 0; i < n; i++) {
       const o = i * 9;
       if (this.restFrames[o] === 0 && this.restFrames[o + 1] === 0 && this.restFrames[o + 2] === 0) {
@@ -43,7 +41,7 @@ export class ClothDrawing {
       }
     }
     this.frames.set(this.restFrames);
-    const bound = netRadius(cloth.rest, cloth.columns, cloth.rows, cloth.wrap);
+    const bound = netRadius(cloth.fine.rest, cloth.columns, cloth.rows, cloth.wrap);
     this.radius = bound.radius;
     this.cell = bound.cell;
     this.offset = scene.allocateJoints(n);
@@ -60,14 +58,6 @@ export class ClothDrawing {
     this.scene.freeJoints(this.offset, this.cloth.count);
   }
 
-  /** How far between the two steps to draw, set by ClothWorld.write: a fraction passed in a call would be boxed. */
-  readonly alpha = new Float64Array(1);
-
-  writeBetween(from: Float64Array, to: Float64Array): void {
-    const shown = this.shown, t = this.alpha[0];
-    for (let o = 0; o < shown.length; o++) shown[o] = from[o] + (to[o] - from[o]) * t;
-    this.write(shown);
-  }
 
   /**
    * One 3×4 matrix a point: the turn R from the rest frame to the current one, and the move that takes the rest
@@ -76,7 +66,7 @@ export class ClothDrawing {
    * scale, and matrices smaller by as much, which leaves every vertex where it was.
    */
   write(points: Float64Array): void {
-    const cloth = this.cloth, n = cloth.count, rest = cloth.rest, f = this.frames, g = this.restFrames;
+    const cloth = this.cloth, n = cloth.count, rest = cloth.fine.rest, f = this.frames, g = this.restFrames;
     netFrames(points, cloth.columns, cloth.rows, cloth.wrap, f);
     let cx = 0, cy = 0, cz = 0;
     for (let o = 0; o < n * 3; o += 3) { cx += points[o]; cy += points[o + 1]; cz += points[o + 2]; }
@@ -106,6 +96,5 @@ export class ClothDrawing {
     this.scene.markJoints(this.offset, n);
     this.object.position.set(cx, cy, cz);
     if (scale !== this.scale) this.object.scale = this.scale = scale;
-    this.stale = false;
   }
 }

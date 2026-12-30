@@ -1,6 +1,6 @@
 # Cloth
 
-`zorzajs/cloth` makes curtains, laundry, flags and coats that hang, swing in a draught and give way to the player. From 0.9.0, on WebGPU and WebGL 2. A net of points is solved on the CPU and drives a finer mesh. The engine never loads it.
+`zorzajs/cloth` makes curtains, laundry, flags and coats that hang, swing in a draught and give way to the player. From 0.9.0, on WebGPU and WebGL 2. A net of points is solved on the CPU and drives a finer mesh. Only pages that import the cloth entry load the solver.
 
 ```ts
 import { createEngine, lookAt } from 'zorzajs';
@@ -59,7 +59,7 @@ Pass a physics world, and the cloth stays out of its static and kinematic collid
 const cloths = createClothWorld({ world: physics });
 ```
 
-A collider added beside a resting cloth is met within half a second. After you change what a sleeping cloth lies on, call `wake()`.
+Step the physics world first. If you change a wall beside a sleeping sheet, call `cloths.wake()`.
 
 ## Make it give way
 
@@ -80,36 +80,58 @@ A tube, such as a skirt, takes your own `points` and `wrap: true`.
 
 ## A large curtain
 
-A net holds at most 256 points, for example 12 × 16 or 16 × 16. Hang a wide curtain as panels side by side, each a cloth of its own, as real curtains are hung. Cloths of one mesh draw together.
-
-## Stop what nobody sees
-
-Set `active = false` for a cloth out of sight. It keeps its shape and costs nothing until you set it `true`.
+For a sheet with more than 256 points, let `clothGridPatches` split the mesh into strips. The following curtain has 825 joints. Every strip draws from the same pose, including at the seams.
 
 ```ts
-curtain.active = distanceToCamera < 30;
+import { buildMesh, createEngine } from 'zorzajs';
+import { clothGridPatches, createClothWorld, fabrics } from 'zorzajs/cloth';
+
+const engine = await createEngine(document.querySelector('canvas')!);
+const shape = { columns: 25, rows: 33, width: 2.4, height: 2.56 };
+const patches = clothGridPatches(shape, { name: 'drape', material: 0, subdivide: 2 });
+const scene = await engine.createScene({
+  meshes: patches.map(p => buildMesh(p.mesh)),
+  materials: [{ name: 'linen', color: [0.8, 0.6, 0.4], doubleSided: true }],
+});
+const world = createClothWorld({ points: 1000, wind: [0, 0, 1] });
+const drape = world.add({ ...shape, fabric: fabrics.voile, position: [0, 2.7, 0] });
+drape.draw(scene, patches);
+const camera = engine.createCamera({ position: [0, 1.4, 4], target: [0, 1.4, 0] });
+engine.start(scene, camera, dt => {
+  world.look(camera);
+  world.step(dt);
+  world.write();
+});
 ```
 
-A cloth at rest also stops by itself, unless the wind is above 0.5 m/s. A sleeping or inactive cloth uploads nothing.
+The [curtain example](../../examples/cloth-folds-check/main.ts) adds a floor and a sun. Its blended material uses a surface hook with `shadowOpacity: 0.5`. The shadow follows the moving cloth while the folds remain lit. Remove the sheet with `drape.remove()` to release every strip and its joints.
+
+## Keep folds apart
+
+Use the default `clearance` for contact within a sheet and between nearby sheets. Start with separate layers. If two sheets intersect at creation, the lighter one can move through the other. Fast contact can still push a free edge through another fold. Use a denser net around sharp folds. Set `clearance: 0` for a sheet that can pass through itself.
+
+To model a different weave, copy the closest fabric. For example, `{ ...fabrics.cotton, bend: 0.00005 }` makes wider folds. Leave the original preset unchanged.
+
+## Choose where to spend the time
+
+Call `world.look(camera)` before stepping, or pass several updated cameras. A nearby sheet can use the full net. Farther away, an odd number of rows and columns (at least five each) allows a second net with every other point. Pinning a point that it cannot represent keeps the fine net. At a distance the sheet can settle back into its original shape. Changes fade on the same drawing mesh.
+
+When the sun can cast an offscreen sheet's shadow into view, set `drape.watched = true`. To pause the motion and keep the pose, set `drape.running = false`. Resume with `true`. For an exact choice, use `drape.setDetail('fine')` and later `drape.setDetail('auto')`.
 
 ## What it costs
 
-One step of 20 cloths of 12 × 16 points with 3 substeps, on an i7-12700K with Node 26 (preliminary, other work running):
+A moving sheet writes 48 bytes per fine point per pose. Reducing the simulation detail saves CPU work while the drawing still uses the fine joint count. The default 12 small steps per tick let the solver follow contact closely. Away from bodies it can take a longer step and interpolate. Set `alternate: false` for a full update every tick.
 
-| Case | Step | `write()` |
-| --- | --- | --- |
-| Hanging free | 0.75 ms | 0.17 ms |
-| 3 cm before a box wall of a physics world, one capsule walking | 1.0 ms | 0.16 ms |
-| 3 cm before a wall mesh of 2,560 triangles | 1.1 ms | 0.17 ms |
+## Run the solver in a worker
 
-On a busier machine the same cases took up to twice as long.
+If the page spends too long stepping the sheets, create the cloth world inside a worker. Keep the scene on the page. Send the worker the elapsed time, the camera data for `look` and the collider positions. If a job is still running, keep drawing the last pose and accumulate the elapsed time for the next job.
 
-`substeps` trades cost for stiffness. In the free case 2 cost 0.52 ms, 3 cost 0.73 ms and 4 cost 0.96 ms. The longest edge was 2.2 %, 2.0 % and 1.5 % over its rest length. Each cloth uploads 48 bytes a point a frame while it moves.
+Reserve `count` joints on the page with `scene.allocateJoints(count)`. For the curtain above, `count` is 825. Give each patch an instance at the sheet's position with `jointOffset` set to the first reserved joint plus `patch.firstJoint`. This replaces `drape.draw` for that sheet. Supply bounds that cover its full swing since manual uploads bypass automatic bounds updates.
 
-A step allocates nothing, with a physics world or without. A point that moved less than 1 cm keeps the world's answer for up to half a second, except beside a kinematic collider.
+In the worker, use `drape.write(buffer, 0)` to fill a `Float32Array` of `12 * count` floats. Send the initial pose, then send updates when `drape.poseChanged` is true. Transfer the underlying buffer to the page. Include the sheet's position with each pose if the owner moves.
 
-Cloth does not collide with itself or with other cloth, and it does not tear.
+Copy the pose with `scene.joints.set(buffer, first * 12)` and call `scene.markJoints(first, count)`. Return the buffer to the worker for reuse. Discard late replies after removing the instances and freeing their joints. See the [transfer test](../../test/cloth/split-scene.test.ts).
 
 ## See also
 
-The [cloth reference](../reference/api/cloth.md) lists every option.
+[Cloth reference](../reference/api/cloth.md) lists the world, fabric and drawing options.

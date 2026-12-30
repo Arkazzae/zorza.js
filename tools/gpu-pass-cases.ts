@@ -171,6 +171,7 @@ export const GPU_CASES: readonly GpuCase[] = [
   example('gizmo-check', 'both'),
   example('outline-check', 'both', { timeout: 240 }),
   example('cloth-check', 'both'),
+  example('cloth-folds-check', 'both'),
   example('antialias-check', 'both'),
   example('effects-start-check', 'webgpu'),
   example('css3d-check', 'both'),

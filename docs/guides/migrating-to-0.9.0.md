@@ -91,3 +91,9 @@ These bodies also move differently on purpose:
 | The 3D engine on WebGL 2 needs 16 fragment texture units | It starts with [6](../start/requirements.md#texture-units-on-webgl-2), and a material with a colour map needs 7. Other maps that do not fit are left out in a fixed order and reported through `onError`. |
 | `engine.post.directOutput = true` in a running scene | The first frames still take the HDR way while the pipelines compile. |
 | With `msaa: 1` a particle kind's `soft` did nothing | It [fades](../reference/api/particles.md). While such a kind is in view on `high` or `ultra`, the main pass splits and copies the depth. Set `soft: 0` for the old look and cost. |
+
+## Cloth in development builds
+
+The [cloth entry](../reference/api/cloth.md) first ships in 0.9.0. If you tried the earlier development version, use `running` to pause a sheet and `world.removeCapsule(body)` to retire a collider. Use `fabric: { ...fabrics.cotton, drag: 1.3 }` to change the weave or air resistance. Old compliance and damping settings have no direct conversion. Start from a preset and check the motion again.
+
+`cloth.positions` now holds the interpolated world pose. `world.fixedStep()` advances by one tick with the same interpolation as `step(world.timestep)`. Keep `clothMesh` and `clothSkin` for single meshes. For over 256 points, follow the [large curtain example](cloth.md#a-large-curtain).

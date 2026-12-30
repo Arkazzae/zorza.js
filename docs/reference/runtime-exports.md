@@ -66,7 +66,8 @@ Regenerate this index with `node test/tools/api-runtime-index.ts --write`.
 
 ## `zorzajs/cloth`
 
-- `Cloth`, `ClothCapsule`, `ClothWorld`, `MAX_CLOTH_POINTS`, `clothMesh`, `clothSkin`, `createClothWorld`
+- `Backdrop`, `Cloth`, `ClothCapsule`, `ClothWorld`, `MAX_CLOTH_POINTS`, `clothGridPatches`, `clothMesh`, `clothPatches`
+- `clothSkin`, `createClothWorld`, `fabrics`
 
 ## `zorzajs/cluster-lod`
 
