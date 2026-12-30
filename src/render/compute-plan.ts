@@ -11,6 +11,7 @@
 
 import { fail } from '../core/assert.ts';
 import { RESERVED_WORDS } from '../gpu/hooks/glsl-reserved.ts';
+import { wgslCode } from '../gpu/hooks/wgsl-reserved.ts';
 import type { HookParam } from './hook-core.ts';
 import { packNamedFloats, writeFieldValue } from './named-floats.ts';
 import { storageTextures } from './storage-texture.ts';
@@ -247,9 +248,6 @@ export function allocate(where: string, bytes: number): ArrayBuffer {
   }
 }
 
-/** The body without its comments, for the checks on its text. */
-const uncommented = (wgsl: string): string => wgsl.split(/(\/\/.*|\/\*[\s\S]*?\*\/)/).filter((_, i) => (i & 1) === 0).join(' ');
-
 function composePass(
   buffers: PlannedPass['buffers'], textures: PlannedPass['textures'], params: readonly HookParam[], blocks: number, workgroupSize: number, body: string,
 ): { code: string; bodyLine: number } {
@@ -314,7 +312,7 @@ function planPass(desc: ComputePassDesc, buffers: ReadonlyMap<string, PlannedBuf
     fail(`${where}: binds ${bound.length} storage buffers; ${max < MAX_PASS_BUFFERS ? `the device's maxStorageBuffersPerShaderStage is ${max}` : `a pass takes ${max} at most`}`);
   }
   if (typeof desc.wgsl !== 'string') fail(`${where}: wgsl must be a string`);
-  const text = uncommented(desc.wgsl);
+  const text = wgslCode(desc.wgsl);
   if (!/\bfn\s+compute\s*\(/.test(text)) fail(`${where}: wgsl declares no fn compute(c: ComputeIn)`);
   const attribute = /@\s*(group|binding|compute|vertex|fragment)\b/.exec(text);
   if (attribute !== null) fail(`${where}: wgsl declares @${attribute[1]}; the engine writes the bindings and the entry point, so the pass stays within its budget`);
