@@ -179,6 +179,16 @@ test('a document: shapes with nested transforms, inherited fill, and everything 
   for (const e of flipped.elements) for (const s of e.shapes) assert.ok(extrude(s, { depth: 2 }).indices.length > 0);
 });
 
+test('tag whitespace, both quotes and markup inside attribute values', () => {
+  const svg = `<svg  ><rect id = 'a > b &amp; "c"' width\t=\n"3" height = '4'  /></svg  >`;
+  const [box] = svgShapes(svg).elements;
+  assert.equal(box.id, 'a > b & "c"');
+  near(bounds(box.shapes), [0, -4, 3, 0]);
+  for (const tag of ['<rect width />', '<rect width=3/>', '<rect width="3/>', '<rect / >']) {
+    assert.throws(() => svgShapes(`<svg>${tag}</svg>`), /malformed <rect> at character 5/);
+  }
+});
+
 test('a broken document fails with what is wrong', () => {
   const svg = (body: string): string => `<svg>${body}</svg>`;
   assert.throws(() => svgShapes('<html/>'), /root element is <html>/);

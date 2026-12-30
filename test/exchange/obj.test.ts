@@ -149,6 +149,15 @@ test('createScene content resolves as it is', async () => {
   assert.equal(content.statics![0].mesh, 0);
 });
 
+test('OBJ and MTL material names keep interior spaces and backslashes but drop continuations', async () => {
+  const { meshes } = await importObj('v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n');
+  for (const [name, expected] of [['  oak\\wood  #1\r\nred\\ \t\\ ', 'oak\\wood  #1 red'], [' \\ \t\\', 'unnamed']]) {
+    const { obj, mtl } = exportObj({ meshes, materials: [{ name }] });
+    assert.ok(obj.includes(`usemtl ${expected}\n`));
+    assert.ok(mtl.includes(`newmtl ${expected}\n`));
+  }
+});
+
 test('export reports what OBJ cannot hold', async () => {
   const r = await importObj('v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n');
   const out = exportObj({ meshes: r.meshes, materials: [{ name: 'g', glass: { transmission: 1 }, alphaMode: 'mask' }], statics: [{}], lights: [{}] });
