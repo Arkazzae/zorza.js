@@ -132,14 +132,14 @@ export function normalizeDefault(text: string): string {
   s = s.replace(/\s+/g, ' ').replace(/\s*([-+*/%<>=!&|^,:?])\s*/g, '$1');
   const dq = /^"([^"'\\]*)"$/.exec(s);
   if (dq) s = `'${dq[1]}'`;
-  return /^-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?$/i.test(s) ? String(Number(s)) : s;
+  return /^-?(?:\d+(?:\.\d*)?|\.\d+)(?:e[-+]?\d+)?$/i.test(s) ? String(Number(s)) : s;
 }
 
-const LITERAL = /^(?:-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?|-?Infinity|NaN|'[^']*'|true|false|null|undefined)$/i;
+const LITERAL = /^(?:-?(?:\d+(?:\.\d*)?|\.\d+)(?:e[-+]?\d+)?|-?Infinity|NaN|'[^']*'|true|false|null|undefined)$/i;
 const NAME = /^-?[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/;
 
 // Arithmetic on number literals, such as 1/60 or 2*1024: compared as written, against a @default tag only.
-const ARITHMETIC = /^[-+]?\(*(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?\)*(?:[-+*/]\(*(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?\)*)+$/i;
+const ARITHMETIC = /^[-+]?\(*(?:\d+(?:\.\d*)?|\.\d+)(?:e[-+]?\d+)?\)*(?:[-+*/]\(*(?:\d+(?:\.\d*)?|\.\d+)(?:e[-+]?\d+)?\)*)+$/i;
 
 /**
  * Whether a normalized default is one literal (an array of literals included) or one constant name, or, with

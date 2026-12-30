@@ -137,12 +137,13 @@ async function openChrome({ proc, cdp, startMs, attempts, profile }: ChromeStart
     await cdp.send('Page.enable', {}, sessionId);
     await cdp.send('Page.navigate', { url }, sessionId);
     await loaded;
+    const { result: { objectId } } = await cdp.send('Runtime.evaluate', { expression: 'globalThis' }, sessionId);
     return {
       version: String(product).replace('HeadlessChrome', 'Chrome'),
       start: { ms: startMs, attempts: attempts.length },
       async run<T>(body: string, args: unknown[] = []): Promise<T> {
-        const result = await cdp.send('Runtime.evaluate', {
-          expression: `(function () { ${body} }).apply(null, ${JSON.stringify(args)})`, returnByValue: true,
+        const result = await cdp.send('Runtime.callFunctionOn', {
+          objectId, functionDeclaration: `function () { ${body} }`, arguments: args.map(value => ({ value })), returnByValue: true,
         }, sessionId);
         if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
         return result.result.value as T;
