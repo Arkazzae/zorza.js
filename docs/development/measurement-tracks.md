@@ -424,3 +424,28 @@ The [timing loop](../../bench/tracks/page.ts) records wall time around `player.d
 | mountains | 0.3 / 0.7 | 0.4 / 0.7 | 0.3 / 0.6 | 0.9 / 17.6 | 0.9 / 17.5 | 0.8 / 17.5 |
 
 The city with both features on had a GPU p95 of 1.533 ms against 0.368 ms at native resolution. Across the five rounds its GPU p95 ranged from 0.376 to 1.789 ms. Two rounds captured no timestamps for the cut frames, so the timings cannot establish whether the cuts caused the spikes. Recheck this case with more timestamps before relying on its median.
+
+## Indexed draws on Apple virtual hardware
+
+On 30 December 2026 the [mountains control](https://github.com/Arkazzae/zorza.js/actions/runs/52792900940) compared two runs without occlusion and then changed only the second run to use occlusion. The control matched exactly. The second comparison failed in every frame on an Apple M1 virtual machine with the Apple Paravirtual device, macOS 26.7.3 and Chrome 159.0.8154.59.
+
+| MSAA | Frames | Depth samples | Different with occlusion |
+| --- | ---: | ---: | ---: |
+| 1× | 120 | 62,208,000 | 42,746,287 |
+| 4× | 120 | 248,832,000 | 170,988,042 |
+
+A [standalone WebGPU page](https://github.com/Arkazzae/zorza.js/blob/fe0b8ee3d/.github/metal-index.html) wrote out the vertex attribute, vertex index and instance index. [96 of 240 draws](https://github.com/Arkazzae/zorza.js/actions/runs/52794850585) read the wrong vertex. A base of 65,536 fetched vertex 0 and a base of 65,538 fetched vertex 2. Both index formats and both direct pass and bundle encoders showed the problem. These observations apply to the virtual device tested here.
+
+Of [seven variants](https://github.com/Arkazzae/zorza.js/actions/runs/52794262016), moving the large offset into the vertex buffer binding restored matching depth. The renderer binds each stream at a multiple of 65,536 vertices and keeps the remaining offset in the direct draw. Morph targets reconstruct the full vertex index from the instance record. Indirect occlusion draws already use a full base in their argument buffer. The [readback fixture](../../examples/readback-check/main.ts) checks displaced geometry in both a static and a dynamic draw beyond the boundary.
+
+### Texture formats and temporal reconstruction
+
+The [eight hardware checks](https://github.com/Arkazzae/zorza.js/actions/runs/52800768244) at `f0f1db47e` passed on the Apple adapter with Chrome for Testing 159.0.8154.113. Each case measured 300 frames with zero GPU errors. Both WebGPU and WebGL 2 sampled native ASTC and ETC2 textures. Each backend passed 30 temporal and 19 flight quality checks. The [Apple WebGPU rail test](../../examples/flight-check/history.ts) at 1920 pixels wide measured the following.
+
+| Input scale | Contrast | Required above | Variance | Maximum |
+| --- | ---: | ---: | ---: | ---: |
+| 100% | 65.6573 | 63.0719 | 6.2813 | 13.3871 |
+| 75% | 64.5249 | 55.8139 | 1.1540 | 4.5384 |
+| 50% | 56.1936 | 36.6652 | 8.1987 | 15.7614 |
+
+These are compatibility checks. Use the [Mac collector](../../bench/tracks/apple.md) for paired timings. Keep results from virtual hosts separate from physical Mac results.
