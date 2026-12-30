@@ -64,13 +64,13 @@ Chain [screen passes](../reference/api/shaders-and-hooks.md#screen-pass-lists), 
 
 ## Size
 
-With Vite 8.4.0, the 0.9.0 package at `3c893e7c1` loads 108,406 bytes for WebGPU or 74,747 for WebGL 2 to start a 3D engine, measured with [the package check](../../tools/check-package.ts) after Brotli compression. A 2D start takes 21,061 or 19,696 bytes respectively. Scenes load the storage and update code for custom instance fields only if they declare fields.
+With Vite 8.4.0, the 0.9.0 package at `0ee4dfe00` loads 108,406 bytes for WebGPU or 74,747 for WebGL 2 to start a 3D engine, measured with [the package check](../../tools/check-package.ts) after Brotli compression. A 2D start takes 21,061 or 19,696 bytes respectively. Scenes load the storage and update code for custom instance fields only if they declare fields.
 
 The [verification record](release-record-0.9.0.md#startup-bytes) separates startup from the first drawn frame and lists the revisions it covers.
 
 ## Known limits
 
-- The [hardware record](release-record-0.9.0.md#hardware-limits) covers specific development revisions. The Linux test GPU lacked native ASTC and ETC2 sampling. The fallback checks used PNG. Check the formats on your target devices.
+- Native ASTC and ETC2 [passed on Apple](measurement-tracks.md#texture-formats-and-temporal-reconstruction). The Linux test GPU needed the PNG fallback. Check format support on your target devices.
 - WebGL 2 can start with [six fragment texture units](../start/requirements.md#texture-units-on-webgl-2). A colour map needs seven. Listen to `onError` for maps omitted to fit the device.
 - Occlusion culling, temporal upscaling, [ambient occlusion and screen reflections](../reference/api/screen-effects.md#ambientocclusion-and-screenreflections), GPU compute and the GPU bake require WebGPU.
 - [Fast cloth folds](benchmarks-and-quality.md#moving-curtain) can cross. Water surfaces stay flat. [Cut-out shadows](../guides/lights-and-shadows.md#shadows) use the alpha of `colorTexture` and ignore alpha from hooks or vertex colours.

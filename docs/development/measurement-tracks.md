@@ -450,7 +450,7 @@ The [eight hardware checks](https://github.com/Arkazzae/zorza.js/actions/runs/52
 | 75% | 64.5249 | 55.8139 | 1.1540 | 4.5384 |
 | 50% | 56.1936 | 36.6652 | 8.1987 | 15.7614 |
 
-These are compatibility checks. Use the [Mac collector](../../bench/tracks/apple.md) for paired timings. Keep results from virtual hosts separate from physical Mac results.
+The [candidate rerun](https://github.com/Arkazzae/zorza.js/actions/runs/52814160359) at `c3303c20e` passed the same eight cases. It reproduced all six contrast and variance measurements above. The candidate had the same engine, shaders and examples as `efe5e74ef` on Linux.
 
 ## Paired measurements on Apple Metal
 
