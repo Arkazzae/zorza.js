@@ -26,7 +26,7 @@ import { fail } from '../core/assert.ts';
 import { glslReserves, RESERVED_WORDS } from '../gpu/hooks/glsl-reserved.ts';
 import { packNamedFloats, PARAM_NAME, PARAM_WIDTH } from './named-floats.ts';
 export { packNamedFloats } from './named-floats.ts';
-import { WGSL_RESERVED } from '../gpu/hooks/wgsl-reserved.ts';
+import { WGSL_RESERVED, wgslCode } from '../gpu/hooks/wgsl-reserved.ts';
 import { checkHook, checkVertexStage, reachableFunctions, sameType, typeName, type FnDecl, type WType } from '../gpu/hooks/wgsl-subset.ts';
 import {
   HOOK_PARAM_FLOATS, MAX_HOOK_ATTRIBUTES, HOOK_ATTRIBUTE_LOCATION, HOOK_ATTRIBUTE_VARYING, MAX_HOOK_VARYINGS, INSTANCE_FIELD_FLOATS, MAX_HOOK_TEXTURES, HOOK_TEXTURE_BINDING, HOOK_SAMPLER_BINDING, MAX_HOOKS,
@@ -94,7 +94,7 @@ export type SurfaceOutput = 'ambient' | 'reflection' | 'custom' | 'screenReflect
  * a struct of its own that has such a field, only the field of a value that holds a SurfaceHookIn is one.
  */
 export function surfaceOutputs(source: string): SurfaceOutput[] {
-  const code = source.split(/\/\/.*|\/\*[\s\S]*?\*\//).join(' ');
+  const code = wgslCode(source);
   return (['ambient', 'reflection', 'custom', 'screenReflection'] as const).filter((n) => {
     const own = new RegExp(`\\bstruct\\s+\\w+\\s*\\{[^}]*\\b${n}\\s*:`).test(code);
     const before = own ? `\\b(?:${surfaceValues(code)})\\s*` : '(?<!\\b(?:params|attributes|instance)\\s*)';
@@ -160,7 +160,7 @@ export function hookEnvironment(
 
 /** Whether a hook's source calls the engine's sceneDepthAt (not one of its own of that name), outside comments. */
 function readsSceneDepth(source: string): boolean {
-  const code = source.split(/\/\/.*|\/\*[\s\S]*?\*\//).join(' ');
+  const code = wgslCode(source);
   return /\bsceneDepthAt\s*\(/.test(code) && !/\bfn\s+sceneDepthAt\b/.test(code);
 }
 
