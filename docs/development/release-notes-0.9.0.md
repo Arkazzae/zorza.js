@@ -1,6 +1,6 @@
 # Zorza.js 0.9.0 release notes
 
-[What changes in your project](#what-changes-in-your-project) · [Implementation and checks](status-0.9.0.md) · [Previous release](release-notes-0.8.2.md)
+[What changes in your project](#what-changes-in-your-project) · [Implementation and checks](status-0.9.0.md) · [Verification record](release-record-0.9.0.md) · [Previous release](release-notes-0.8.2.md)
 
 0.9.0 is for large places with many rooms and lamps, and for building them. A level can leave out what stands behind its walls, light each room from probes of its own and hand its few shadows to the lamps near the player. You can edit, copy and save a scene while it runs, and find what makes a frame slow.
 
