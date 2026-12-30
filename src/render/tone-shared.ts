@@ -4,8 +4,7 @@ import { fail } from '../core/assert.ts';
 import { glslReserves, RESERVED_WORDS } from '../gpu/hooks/glsl-reserved.ts';
 import { checkHook, sameType, typeName, type FnDecl, type HookModule, type WType } from '../gpu/hooks/wgsl-subset.ts';
 import type { HookParam, HookParamType } from './hook-core.ts';
-import { writeFieldValue } from './instance-fields.ts';
-import { packNamedFloats } from './named-floats.ts';
+import { packNamedFloats, writeFieldValue } from './named-floats.ts';
 import { SCREEN_ENGINE_NAMES, SCREEN_PARAM_FLOATS } from './screen-hooks.ts';
 
 const FILM_STRUCT = 'FilmParams';

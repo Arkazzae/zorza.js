@@ -7,7 +7,7 @@ import { fail } from '../core/assert.ts';
 import { COUNT_NONE, createMemory, record, release, releaseScope, type GpuMemory, type OwnedGpuObject } from '../gpu/resources.ts';
 import type { SceneCore } from './backend.ts';
 import type { GlBackend } from './gl/renderer.ts';
-import { writeFieldValue } from './instance-fields.ts';
+import { writeFieldValue } from './named-floats.ts';
 import type { RenderScene } from './renderer.ts';
 import { checkFilm, filmParam, type FilmCurveOptions, type FilmHalf, type MeterValues } from './tone-shared.ts';
 import type { WebGpuBackend } from './webgpu-backend.ts';

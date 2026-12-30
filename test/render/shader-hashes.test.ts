@@ -63,6 +63,7 @@ import { undoOrthographic } from './view-lines.ts';
 import { undoJitterSlot } from './jitter-slot-lines.ts';
 import { undoHalfVector } from './half-vector-lines.ts';
 import { undoShadowStrength } from './shadow-strength-lines.ts';
+import { undoMorphWindow } from './morph-window-lines.ts';
 import { undoRatioStride } from './ratio-stride-lines.ts';
 
 const sha = (s: string): string => createHash('sha256').update(s).digest('hex');
@@ -122,7 +123,7 @@ function forwardModules(stretch = false, fog = false): Map<string, string> {
     for (const s of stretch ? [0, MODULE_STRETCH] : [0]) {
       const features = (f & MODULE_MORPH || s ? f | s | MODULE_EXTENDED : f) | (fog ? MODULE_FOG : 0);
       const name = forwardModuleName(features);
-      out.set(name, undoJitterSlot(undoLocalLightWalk(undoShadowKernel(undoOrthographic(undoCustomEnvironment(undoHalfVector(undoShadowStrength(undoRatioStride(forwardModuleWgsl(features), name), name), name), name), name), name), name), name));
+      out.set(name, undoJitterSlot(undoLocalLightWalk(undoShadowKernel(undoOrthographic(undoCustomEnvironment(undoHalfVector(undoShadowStrength(undoRatioStride(undoMorphWindow(forwardModuleWgsl(features), name), name), name), name), name), name), name), name), name));
     }
   }
   return out;
@@ -133,8 +134,8 @@ test('module texts: every forward and shadow module hashes as the fixture says',
   const texts = forwardModules(true);
   assert.equal(texts.size, 20);
   assert.equal(texts.get('forward'), undoJitterSlot(undoLocalLightWalk(undoShadowKernel(undoOrthographic(undoCustomEnvironment(undoHalfVector(undoShadowStrength(forwardWgsl, 'forward'), 'forward'), 'forward'), 'forward'), 'forward'), 'forward'), 'forward'));
-  texts.set('shadow.depth', shadowDepthWgsl).set('shadow.depth.morph', shadowDepthMorphWgsl).set('shadow.tile', shadowTileWgsl);
-  texts.set('shadow.depth.stretch', undoRatioStride(shadowDepthStretchWgsl, 'shadow.depth.stretch')).set('shadow.depth.morph.stretch', undoRatioStride(shadowDepthMorphStretchWgsl, 'shadow.depth.morph.stretch'));
+  texts.set('shadow.depth', shadowDepthWgsl).set('shadow.depth.morph', undoMorphWindow(shadowDepthMorphWgsl, 'shadow.depth.morph')).set('shadow.tile', shadowTileWgsl);
+  texts.set('shadow.depth.stretch', undoRatioStride(shadowDepthStretchWgsl, 'shadow.depth.stretch')).set('shadow.depth.morph.stretch', undoRatioStride(undoMorphWindow(shadowDepthMorphStretchWgsl, 'shadow.depth.morph.stretch'), 'shadow.depth.morph.stretch'));
   assert.deepEqual([...texts.keys()].sort(), Object.keys(FIXTURE).sort());
   for (const [name, text] of texts) assert.equal(sha(text), FIXTURE[name][0], name);
 });
@@ -240,7 +241,7 @@ test('module texts: the animated base placement and the ambient cube edit disjoi
       for (const fog of [0, MODULE_FOG]) {
         const features = (f & MODULE_MORPH || s ? f | s | MODULE_EXTENDED : f) | fog;
         const name = forwardModuleName(features);
-        const text = undoJitterSlot(undoLocalLightWalk(undoShadowKernel(undoOrthographic(undoCustomEnvironment(undoHalfVector(undoShadowStrength(undoRatioStride(forwardModuleWgsl(features | MODULE_BASE_UV), name), name), name), name), name), name), name), name);
+        const text = undoJitterSlot(undoLocalLightWalk(undoShadowKernel(undoOrthographic(undoCustomEnvironment(undoHalfVector(undoShadowStrength(undoRatioStride(undoMorphWindow(forwardModuleWgsl(features | MODULE_BASE_UV), name), name), name), name), name), name), name), name), name);
         assert.equal(text.split(replacement).length, 2, name);
         const a = undoAmbient(text.split(replacement).join(anchor), name);
         const b = undoAmbient(text, name).split(replacement).join(anchor);

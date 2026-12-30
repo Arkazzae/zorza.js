@@ -7,7 +7,7 @@
 
 import { fail } from '../core/assert.ts';
 import type { SceneCore } from './backend.ts';
-import { writeFieldValue } from './instance-fields.ts';
+import { writeFieldValue } from './named-floats.ts';
 import { MATERIAL_FLOATS, REGION_SHARED, SHARED_STRUCTS } from './material-layout.ts';
 import { markParams } from './materials.ts';
 import type { PostSettings } from './post-settings.ts';

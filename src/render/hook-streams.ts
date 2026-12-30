@@ -438,8 +438,12 @@ export function openHookStreams<B>(
 export function hookDrawStreams(streams: readonly HookStream<GPUBuffer>[], customHook: Uint8Array): HookDrawStreams | undefined {
   if (streams.length === 0) return undefined;
   const byHook: (readonly (GPUBuffer | null)[] | undefined)[] = [];
-  for (const { def, buffers } of streams) byHook[def.id] = buffers;
-  return { customHook, byHook };
+  const strides: number[] = [];
+  for (const { def, buffers } of streams) {
+    byHook[def.id] = buffers;
+    strides[def.id] = def.attributeStride;
+  }
+  return { customHook, byHook, strides };
 }
 
 /** The streams of the scene's hooks that read attributes, from its meshes and their places in the arena. Load time. */

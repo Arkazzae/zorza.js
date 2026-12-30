@@ -15,14 +15,14 @@ import { createMemory } from '../../src/gpu/resources.ts';
 import { createEngine, lookAt, type MeshDesc, type SceneContent } from '../../src/engine.ts';
 import { DRAW_GROUP, MORPH_DRAW_GROUP } from '../../src/render/bindings.ts';
 import {
-  despawnDynamic, prepareDynamic, releaseDynamic, setDynamicMorphWeights, spawnDynamic,
+  despawnDynamic, prepareDynamic, releaseDynamic, setDynamicLightmap, setDynamicMorphWeights, spawnDynamic,
 } from '../../src/render/dynamic-draws.ts';
 import { createDynamicSet, enableDynamicMorph } from '../../src/render/dynamic-draws-webgpu.ts';
 import {
   BASE_VARIANTS, baseVariant, createForwardPipelines, CUSTOM_VARIANT_FIRST, ensureForwardVariants, FEATURE_INDEX_FIRST, featureIndex, featureIndexOf,
   pipelineVariant, PIPELINE_VARIANTS, TEX_DEFAULT, variantWord, type ForwardPipelines,
 } from '../../src/render/forward-pipelines.ts';
-import { INSTANCE_FLOATS, I_POS_SCALE } from '../../src/render/instance-layout.ts';
+import { INSTANCE_FLOATS, I_FLAGS, I_POS_SCALE } from '../../src/render/instance-layout.ts';
 import { ALPHA_BLEND, ALPHA_MASK, ALPHA_OPAQUE, FEATURE_MORPH, SPECULAR_STATES, TEXTURE_SETS, TEX_ALL, UVX_NORMAL } from '../../src/render/materials.ts';
 import { LAYOUT_SKINNED, LAYOUT_STATIC, MORPH_WORDS as MESH_MORPH_WORDS } from '../../src/render/meshes.ts';
 import { createMeshArena } from '../../src/render/meshes-webgpu.ts';
@@ -331,7 +331,12 @@ test('dynamic instances: a block per slot, kept through reuse; weights uploaded 
   const { mesh } = await morphedPatch();
   const { device, uploads } = memoryDevice();
   const mem = createMemory();
-  const meshes = [{ ...quadMesh('first'), submeshes: [{ firstIndex: 0, indexCount: 6, material: 0 }] }, { ...mesh, submeshes: mesh.submeshes.map((s) => ({ ...s, material: 0 })) }];
+  // Two full windows and four vertices before the morph. Reusing the slot must clear only the lightmap.
+  const vertexCount = 2 * 65536 + 4;
+  const meshes = [
+    { ...quadMesh('first'), vertexCount, vertices: new Uint8Array(vertexCount * 24), submeshes: [{ firstIndex: 0, indexCount: 6, material: 0 }] },
+    { ...mesh, submeshes: mesh.submeshes.map((s) => ({ ...s, material: 0 })) },
+  ];
   const arena = createMeshArena(device, mem, meshes, 5);
   const mm = createMorphMeshes(device, mem, meshes, arena)!;
   const layout = {} as GPUBindGroupLayout;
@@ -386,6 +391,10 @@ test('dynamic instances: a block per slot, kept through reuse; weights uploaded 
   assert.deepEqual(morphUploads(), []);
   // Despawned and spawned again: the slot keeps its block, nothing grows.
   const blockOfA = morph.blockOf[a], blocks = morph.blocks;
+  const flags = (slot: number) => set.recordsU32[set.firstItem[slot] * INSTANCE_FLOATS + I_FLAGS];
+  assert.equal(flags(a), 4);
+  setDynamicLightmap(set, a, 255, 1, 1, 0, 0);
+  assert.equal(flags(a), 0xff0005);
   despawnDynamic(set, set.handles[a]);
   releaseDynamic(set, arena, a);
   const again = spawnDynamic(set, arena, materials, 1);
@@ -394,6 +403,7 @@ test('dynamic instances: a block per slot, kept through reuse; weights uploaded 
   assert.equal(morph.blocks, blocks);
   prepareDynamic(set, arena, planes, 0, 0, 30);
   assert.equal(recordWord(again), blockOfA);
+  assert.equal(flags(again), 4);
   // Back to the mesh's defaults (0, 0).
   assert.equal(gpu[blockOfA * 4], 0);
   assert.throws(() => spawnDynamic(set, arena, materials, 1, { morphWeights: [1] }), /1 morph weights for mesh 1, which has 2 targets/);

@@ -40,7 +40,7 @@ import { BASE_VARIANTS, DEPTH_FORMAT, featureIndexOf, variantOf, type ForwardPip
 import { isOwnIndex, variantWord2, rowIndexOf } from './forward-variants.ts';
 import {
   ALL_CHANNELS, INSTANCE_FLAG_ATLAS_SHIFT, INSTANCE_FLAG_LIGHTMAP, INSTANCE_FLOATS, I_FLAGS, I_JOINT_OFFSET, I_LIGHT_MASK, I_MATERIAL,
-  I_POS_OFFSET, I_POS_SCALE, I_TRANSFORM, I_USER, STRETCH_FLOATS, TRANSFORM_FLOATS, foldUv, writeInstanceFloats, writeScale, writeTransform,
+  I_POS_OFFSET, I_POS_SCALE, I_TRANSFORM, I_USER, STRETCH_FLOATS, TRANSFORM_FLOATS, MORPH_WINDOW_SHIFT, vertexWindow, foldUv, writeInstanceFloats, writeScale, writeTransform,
 } from './instance-layout.ts';
 import { ALPHA_BLEND, FEATURE_FOG, materialDisplacement, type MaterialSet } from './materials.ts';
 import { MESH_FLOATS, type MeshArena } from './meshes.ts';
@@ -280,7 +280,10 @@ export function buildStaticWorld(input: StaticWorldInput): StaticWorld {
     u[o + I_FLAGS] = lm ? INSTANCE_FLAG_LIGHTMAP | (lm.atlas << INSTANCE_FLAG_ATLAS_SHIFT) : 0;
     u[o + I_LIGHT_MASK] = it.lightMask;
     // posScale.w, read by the morph variants only, names the instance's morph block.
-    if (it.morph !== 0) u[o + I_POS_SCALE + 3] = it.morph;
+    if (arena.geometry.morph[it.geometry]) {
+      u[o + I_POS_SCALE + 3] = it.morph;
+      u[o + I_FLAGS] |= vertexWindow(arena.geometry.baseVertex[it.geometry]) >>> MORPH_WINDOW_SHIFT;
+    }
     // chunk bounds
     const to = it.transform * TRANSFORM_FLOATS;
     if (it.stretched === 0) {
