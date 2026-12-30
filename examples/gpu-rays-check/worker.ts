@@ -1,7 +1,7 @@
 // The TypeScript traversal of the check's rays in a worker, timed: the path the GPU's rate is compared with.
 
 import { ANY_HIT, ORIGIN_FRONT, trace, TraceQuery } from '../../src/gi/trace/traverse.ts';
-import { buildScene, DESCRIPTIONS } from './scenes.ts';
+import { buildScene, interior, scaled } from './scenes.ts';
 
 export interface WorkerJob {
   readonly scene: string;
@@ -14,13 +14,10 @@ export interface WorkerResult {
   readonly hits: number;
 }
 
-const descriptions = new Map(Object.entries(DESCRIPTIONS));
-
 self.onmessage = (event: MessageEvent<WorkerJob>) => {
   const { scene: name, rays, any } = event.data;
-  const describe = descriptions.get(name);
-  if (!describe) throw new Error('unknown ray scene');
-  const scene = buildScene(describe()), query = new TraceQuery(scene), ray = new Float64Array(8);
+  if (name !== 'interior' && name !== 'scaled') throw new Error('unknown ray scene');
+  const scene = buildScene(name === 'interior' ? interior() : scaled()), query = new TraceQuery(scene), ray = new Float64Array(8);
   const flags = any ? ANY_HIT : ORIGIN_FRONT, count = rays.length / 8;
   const run = (limit: number): number => {
     let hits = 0;
