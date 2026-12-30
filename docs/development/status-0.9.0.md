@@ -2,6 +2,8 @@
 
 This ledger lists every item of the [3D roadmap](plan-0.9.0-3d.md), the [rendering plan](plan-0.9.0.md) and the [performance tooling plan](plan-0.9.0-performance.md), with its state. The whole roadmap from 0.8.3 to 0.9.0 is in scope, by the decision of 21 December 2026.
 
+The [verification record](release-record-0.9.0.md) covers 255 items. Of 392 GPU cases, 388 passed and four require native texture support on other hardware. See the [limits under load](release-record-0.9.0.md#first-visible-frame-under-load) and [outstanding device checks](#cannot-be-checked-on-this-host).
+
 States `absent` and `partial` without a branch come from reading the code at `4f869905`. A `done` row was merged later, with its tests and the source and package checks run on `dev`.
 
 ## How to read it
