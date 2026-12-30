@@ -132,7 +132,7 @@ The seven extensions from the Three.js comparison are sheen, anisotropy, iridesc
 | 90-1 Combined door test, on both backends | A | done | [The page](../../examples/door-check/main.ts) saves and restores the level with the door on both backends: 21 checks on WebGPU, 18 on WebGL 2, 16 with the optional features left out. |
 | 90-2 Two-room game example | B | done | [The page](../../examples/two-rooms-check/main.ts) plays two rooms made from prefabs through a menu, a save and a reload: 12 checks on each backend. |
 | 90-3 PlayCanvas checks together | B+ and B | done | [The page](../../examples/additions-check/main.ts) checks tags, animation blending, menus and languages in one scene: 12 checks on each backend. |
-| 90-4 Release checks for each version | A | partial | [Package ceilings](../../tools/check-package.ts) are checked, and [a tool](setup-and-testing.md) writes the release record from the links of this ledger. It runs when the features are complete. |
+| 90-4 Release checks for each version | A | done | The [record tool](setup-and-testing.md#write-the-release-record) covers 255 features. The [GPU pass](../../tools/gpu-pass-cases.ts) covered 392 cases. Four native texture checks need other hardware. |
 | 90-5 Proposals to revisit: 3D panels, behaviour graphs, navmesh generation, crowds, retargeting, baked animation, OIT, OpenPBR, floating origin, 3D Tiles | none | deferred | [Listed for after 0.9.0](plan-0.9.0-3d.md#revisit-after-090). |
 
 ## M0 and M1
@@ -236,7 +236,7 @@ The seven extensions from the Three.js comparison are sheen, anisotropy, iridesc
 | M2-9 Reconstruction quality | A | done | Against the control at 50% and 75%: moving edges −28% and −18%, less change in stills, rail contrast 0.526 against 0.530 and 0.825 against 0.762 over 32 frames ([page](../../examples/upscale-check/main.ts)). |
 | M2-10 Reconstruction cost | A | done | At ⅔ scale [the gallery and rotunda](measurement-tracks.md#gallery-and-rotunda) saved 37.84% and 47.25% at 1080p, with recovery after seven and six frames. The unlit control cost 28.07% more. |
 | M2-11 Measurement quality | A | partial | The [paired runs](../../tools/bench/gate.ts) cover the discrete GPU. The [Mac collector](../../bench/tracks/apple.md) can resume and audit batches. Apple Metal results are pending. |
-| M2-12 Compatibility and published record | A | partial | [Frames with both options off](benchmarks-and-quality.md#frames-with-both-options-off) kept the same pass and resource counts. The [quality comparison](benchmarks-and-quality.md#090-image-comparison) kept all 51 verdicts on both backends. The final [verification record](plan-0.9.0.md#proposed-acceptance-criteria) still needs the finished features. |
+| M2-12 Compatibility and published record | A | done | [Disabled paths](benchmarks-and-quality.md#frames-with-both-options-off) kept pass and resource counts. All [51 verdicts](benchmarks-and-quality.md#090-image-comparison) held on both backends. [Heap snapshots](benchmarks-and-quality.md#retained-memory-in-skinned200) traced the largest increase to V8 code. |
 
 ## Experiments
 

@@ -114,6 +114,7 @@ With all of the above, a 3D page that uses none of it downloads less than before
 ## Known limits
 
 - **Devices.** The checks of this release ran on one NVIDIA card under Linux. Single pages, ASTC compression among them, also ran on an Apple M5 in Chrome. Phones and Safari are untested.
+- **[Cloth](benchmarks-and-quality.md#moving-curtain).** The solver can miss contact when folds move quickly. Test your fastest motion before relying on separation.
 - **WebGPU only.** Occlusion culling, temporal upscaling, ambient occlusion, screen reflections, compute passes and the GPU bake have no WebGL 2 version. A compute pass can bring a CPU function for it.
 - **New and experimental.** Volume hooks and the new options of volumes, GPU global illumination, height maps, surfaces on surfaces, `alphaToCoverage` and `alphaHash`, waters, the first-person layer, wireframes, route finding, marching cubes, HTML in the scene, `fetchPack`, model files, `zorzajs analyze` and `zorzajs fbx`. Their names, defaults and pictures may change in a later minor release.
 - **Shadows of cut-outs** follow the alpha of `colorTexture`. An alpha from a surface hook or from vertex colours cuts the picture [and not the shadow](../guides/lights-and-shadows.md#shadows).
