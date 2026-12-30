@@ -1,0 +1,83 @@
+name: Apple WebGPU
+on:
+  push:
+    branches: [ci/apple-webgpu-probe]
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: Optional track collection on macOS 26 after the readback check
+        type: choice
+        options: [smoke, depth, timed, lights, all]
+        default: smoke
+permissions:
+  contents: read
+jobs:
+  readback:
+    name: Metal and WebGPU on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: ${{ (github.event_name == 'workflow_dispatch' && matrix.os == 'macos-26' && inputs.suite != 'smoke') && 120 || 10 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 26
+      - name: Identify the macOS host and Metal device
+        run: |
+          sw_vers
+          uname -m
+          sysctl -n machdep.cpu.brand_string
+          swift -e 'import Metal
+          print(MTLCreateSystemDefaultDevice()?.name ?? "unavailable")' | tee "$RUNNER_TEMP/metal.txt"
+      - name: Build browser fixtures
+        run: node tools/build.ts
+      - name: Check WebGPU readback and reject software adapters
+        run: |
+          status=0
+          node tools/shot.ts --root dist --page examples/readback-check/index.html \
+            --url-params backend=webgpu --mode plain --size 960x640 --frames 300 \
+            --timeout 90 --limit 170 --out "$RUNNER_TEMP/readback.png" > "$RUNNER_TEMP/probe.json" || status=$?
+          node --input-type=module <<'JS'
+          import { appendFileSync, readFileSync } from 'node:fs';
+          import { join } from 'node:path';
+          import assert from 'node:assert/strict';
+          const read = name => readFileSync(join(process.env.RUNNER_TEMP, name), 'utf8').trim();
+          const metal = read('metal.txt');
+          const { ok, error, chrome, adapter, stats, gpuErrors, pageFrames } = JSON.parse(read('probe.json'));
+          const report = JSON.stringify({ metal, chrome: chrome?.version, adapter, backend: stats?.backend,
+            passed: stats?.passed, failed: stats?.failed, gpuErrors, pageFrames, error }, null, 2);
+          console.log(report);
+          appendFileSync(process.env.GITHUB_STEP_SUMMARY, '### Apple WebGPU readback\n\n```json\n' + report + '\n```\n');
+          assert(process.platform === 'darwin' && process.arch === 'arm64', 'Expected macOS on Apple Silicon');
+          assert(metal && metal !== 'unavailable', 'No default Metal device');
+          assert(ok, error ?? 'Readback failed');
+          assert.equal(adapter?.vendor?.toLowerCase(), 'apple', 'Expected an Apple WebGPU adapter');
+          assert.equal(adapter.fallback, false);
+          assert.doesNotMatch(adapter.description, /swiftshader|llvmpipe/i);
+          assert.equal(stats.backend, 'webgpu');
+          assert(stats.checksDone && stats.passed > 0 && stats.failed === 0, 'Incomplete readback checks');
+          assert.equal(gpuErrors.count, 0);
+          assert(pageFrames >= 300, 'Incomplete frame sample');
+          JS
+          exit "$status"
+      # Shared virtual hosts can reveal compatibility issues. Keep their timings separate from physical Macs.
+      - name: Collect and audit track results
+        if: github.event_name == 'workflow_dispatch' && matrix.os == 'macos-26' && inputs.suite != 'smoke'
+        id: tracks
+        env:
+          SUITE: ${{ inputs.suite }}
+        run: |
+          node bench/tracks/collect.ts --apple --suite "$SUITE" --out "$RUNNER_TEMP/tracks"
+          node bench/tracks/collect.ts --apple --suite "$SUITE" --out "$RUNNER_TEMP/tracks" --check
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.tracks.outcome == 'success'
+        with:
+          name: apple-hosted-${{ matrix.os }}-${{ inputs.suite }}
+          path: ${{ runner.temp }}/tracks
+          if-no-files-found: error
+          retention-days: 3
