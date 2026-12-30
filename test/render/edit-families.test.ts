@@ -105,7 +105,7 @@ for (const [backend, module, family] of [['webgpu', 'lobes.wgsl.ts', 'sheen'], [
       const scene = await engine.createScene(content([BASE]), { editable: true });
       const before = scene.internal.materials.names.filter((n) => n !== '');
       unreachable.add(module);
-      await assert.rejects(commit(scene, FAMILIES[family]), new RegExp(`no answer for ${module.replace(/\./g, '\\.')}`));
+      await assert.rejects(commit(scene, FAMILIES[family]), { message: `no answer for ${module}` });
       assert.equal(unreachable.size, 0, 'the edit asked for it');
       assert.deepEqual(scene.internal.materials.names.filter((n) => n !== ''), before);
       await commit(scene, FAMILIES[family]);
