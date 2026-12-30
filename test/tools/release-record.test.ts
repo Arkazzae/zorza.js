@@ -2,12 +2,13 @@
 // by hand, and on the ledger itself, whose rows are counted by their table lines.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, posix } from 'node:path';
 import {
   backendResult, ceilingBytes, exampleLines, measuredBytes, openTables, parseLedger, readPasses, renderRecord, runFacts, startupLines, testResult,
-  verdict, type PageOutcome,
+  browserInputs, packageIssues, strictRows, verdict, type PageOutcome,
 } from '../../tools/release-record.ts';
 import { planGpuPass } from '../../tools/gpu-pass-cases.ts';
 
@@ -157,4 +158,146 @@ test('the example index recognises side effects and dynamic imports, ignoring co
     text: '```ts\n// import { createEngine } from "zorzajs";\nimport "zorzajs/gi/worker";\nconst ui = await import("zorzajs/ui");\n```',
   }]);
   assert.match(lines[0], /2 of 3.*Without one: `zorzajs`\./);
+});
+
+test('strict qualification requires tests and both inputs, and never overwrites the record', t => {
+  const folder = mkdtempSync(join(tmpdir(), 'zorza-strict-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const record = join(folder, 'record.md');
+  writeFileSync(record, 'old record');
+  const result = spawnSync(process.execPath, ['tools/release-record.ts', '--strict', '--out', record],
+    { cwd: new URL('../../', import.meta.url), encoding: 'utf8' });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /--strict requires --gpu .* --tests --package-log/);
+  assert.equal(readFileSync(record, 'utf8'), 'old record');
+});
+
+test('strict qualification blocks mandatory deferrals and missing evidence, and names tests even on deferred rows', () => {
+  const [door, ambient, graph, stream, curves] = parseLedger(LEDGER);
+  const both = [outcome('webgpu', true), outcome('webgl2', true)];
+  const tests = new Map([['test/ui/menu.test.ts', true]]);
+  assert.deepEqual(strictRows([door, { ...graph, priority: 'A' }, stream], both, tests), []);
+  const issues = strictRows([ambient, { ...stream, priority: 'A' }, { ...curves, state: 'partial' }], both, new Map());
+  assert.match(issues[0], /87-3.*mandatory.*partial/);
+  assert.match(issues[1], /G8.*no fixture/);
+  assert.match(issues[2], /S15.*menu.test.ts did not run/);
+  assert.match(strictRows([curves], both, new Map([['test/ui/menu.test.ts', false]]))[0], /menu.test.ts failed/);
+});
+
+test('strict package evidence comes from one completed check with this tarball and every size and round within budget', () => {
+  const ceilings = ceilingBytes('{"starts":{"webgpu":{"minified":1300,"brotli":100}}}',
+    '{"kinds":{"scene":{"webgl2":{"minified":3000,"brotli":900,"rounds":3}}}}');
+  const log = [
+    'check-package: tarball /tmp/zorzajs-0.9.0.tgz',
+    'check-package: ok   contents: zorzajs-0.9.0.tgz: 100 files, 1 kB packed',
+    'check-package: ok   Vite 8.4.0, start of each backend, webgpu: 1,200 B minified (ceiling 1,300 B), 90 B brotli (ceiling 100 B)',
+    'check-package: ok   Vite 8.4.0, first frame of scene, webgl2: 3,000 B minified (ceiling 3,000 B), 900 B brotli (ceiling 900 B), 901 B brotli as served, 3 rounds (ceiling 3)',
+    'check-package: installed esbuild 0.1 in 0.8 s',
+    'check-package: passed (3 checks)',
+  ].join('\n');
+  const issues = (text: string) => packageIssues(text, '0.9.0', ceilings).join('\n');
+  assert.equal(issues(log), '');
+  assert.match(issues(log.replaceAll('0.9.0', '0.8.2')), /missing package contents/);
+  assert.match(issues(log.replace('3 checks', '4 checks')), /complete/);
+  assert.match(issues(log.replace('ok   contents', 'FAIL contents')), /successful/);
+  assert.match(issues(log + '\n' + log), /complete/);
+  assert.match(issues(log.replace('first frame of scene', 'first frame of png')), /missing package measurement.*scene/);
+  assert.match(issues(log.replace('1,200', '1,301')), /minified 1301/);
+  assert.match(issues(log.replace('90 B', '101 B')), /brotli 101/);
+  assert.match(issues(log.replace('3 rounds', '4 rounds')), /rounds 4/);
+});
+
+test('browser revisions cover the actual runner and fixture dependencies without unrelated release and test code', () => {
+  const inputs = browserInputs();
+  for (const path of ['src', 'shaders', 'examples', 'tools/build.ts', 'tools/shot.ts', 'tools/serve.ts', 'tools/gpu-pass.ts',
+    'tools/gpu-pass-cases.ts', 'bench/gi/page.ts', 'bench/gen/compressed-check.ts', 'test/pack/etc2-vectors.ts']) {
+    assert.ok(inputs.includes(path), path);
+  }
+  for (const path of ['test', 'tools', 'test/tools/release-record.test.ts', 'tools/release-record.ts', 'tools/check-package.ts']) {
+    assert.ok(!inputs.includes(path), path);
+  }
+});
+
+const git = (...args: string[]) => execFileSync('git', args, { cwd: new URL('../../', import.meta.url), encoding: 'utf8' }).trim();
+const cases = planGpuPass().map(run => ({
+  ...run, mode: run.mode ?? 'opaque', ok: true, error: '', started: null, startFailed: false, checks: '1/1',
+  adapter: run.backend === 'webgpu' ? 'nvidia lovelace' : '',
+}));
+const rawPath = (folder: string, run: typeof cases[number]) => join(folder, `${run.id}-${run.backend}.json`);
+function rawReport(run: typeof cases[number]): object {
+  const url = run.mode === 'plain' ? `/${run.page}?${run.params}` : `/?page=${encodeURIComponent(run.page)}&${run.params}`;
+  const [vendor, architecture] = run.adapter.split(' ');
+  return {
+    ok: true, error: null, page: run.page, mode: run.mode, url: 'http://localhost:3000' + url,
+    chrome: { version: 'Chrome/158', flags: [] }, size: { width: 1920, height: 1080 }, dpr: 1,
+    adapter: run.adapter ? { vendor, architecture, fallback: false } : null,
+    frames: 300, pageFrames: 309, frameIntervalMs: { count: 300 }, heap: { growthBytes: -512 },
+    stats: { passed: 1, failed: 0 }, gpuErrors: { count: 0, messages: [] }, console: { errors: [], warnings: [] }, exceptions: [],
+  };
+}
+function writePass(folder: string, outcomes: typeof cases, commit = git('rev-parse', 'HEAD')): void {
+  writeFileSync(join(folder, 'summary.json'), JSON.stringify({ commit, browser: 'chrome', outcomes }));
+  for (const run of outcomes) writeFileSync(rawPath(folder, run), JSON.stringify(rawReport(run)));
+}
+
+test('strict GPU coverage retains both modes of each URL, and only the last raw evidence for a retry on another GPU', t => {
+  const folder = mkdtempSync(join(tmpdir(), 'zorza-strict-')), retry = mkdtempSync(join(tmpdir(), 'zorza-retry-'));
+  t.after(() => [folder, retry].forEach(dir => rmSync(dir, { recursive: true, force: true })));
+  const missing = cases.find(o => o.id === 'fetch-pack-check-refused')!;
+  const first = cases.find(o => o.backend === 'webgpu')!;
+  writePass(folder, cases.filter(o => o !== missing));
+  writeFileSync(rawPath(folder, first), '{');
+  const incomplete = readPasses([folder], true);
+  assert.match(incomplete.issues[0], /missing 1\/\d+ GPU cases: fetch-pack-check-refused-auto/);
+  assert.match(incomplete.issues[1], /SyntaxError/);
+  const replacement = { ...first, adapter: 'apple silicon' };
+  writePass(retry, [missing, replacement]);
+  const complete = readPasses([folder, retry], true);
+  assert.deepEqual(complete.issues, []);
+  assert.equal(complete.outcomes.length, cases.length);
+  assert.ok(complete.outcomes.every(o => o.ok));
+  assert.match(complete.facts.join('\n'), /apple silicon, nvidia lovelace/);
+  rmSync(rawPath(retry, replacement));
+  assert.match(readPasses([folder, retry], true).issues[0], /missing or invalid raw report/);
+  writePass(retry, [missing, replacement], 'deadbeef');
+  assert.match(readPasses([folder, retry], true).issues[0], /invalid GPU commit/);
+});
+
+test('strict GPU retries cannot contribute an old revision of the browser inputs', t => {
+  const [, previous] = git('rev-list', '-2', 'HEAD', '--', 'src').split('\n');
+  if (!previous) return t.skip('shallow history has no previous runtime revision');
+  const folder = mkdtempSync(join(tmpdir(), 'zorza-strict-')), retry = mkdtempSync(join(tmpdir(), 'zorza-retry-'));
+  t.after(() => [folder, retry].forEach(dir => rmSync(dir, { recursive: true, force: true })));
+  writePass(folder, cases.slice(0, 1));
+  writePass(retry, cases.slice(1, 2), previous);
+  const { issues } = readPasses([folder, retry], true);
+  assert.match(issues[1], /differs from HEAD in browser inputs:[\s\S]*\nsrc\//);
+});
+
+test('a green summary does not mask short runs, mismatched cases, software, fixture, console or GPU errors', t => {
+  const folder = mkdtempSync(join(tmpdir(), 'zorza-strict-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const bad: [object, RegExp][] = [
+    [{ frames: 2, frameIntervalMs: { count: 2 } }, /300 measured/],
+    [{ frameIntervalMs: { count: 3 } }, /300 measured/],
+    [{ url: 'http://localhost/?page=wrong' }, /page, query or mode/],
+    [{ backend: 'webgl2' }, /requested webgpu/],
+    [{ adapter: { fallback: true } }, /software GPU/],
+    [{ chrome: { version: 'Chrome/158', flags: ['--use-angle=swiftshader'] } }, /software GPU/],
+    [{ stats: { passed: 1, failed: 1 } }, /fixture check/],
+    [{ stats: { lateCompiles: 1 } }, /late compiles/],
+    [{ stats: { checks: [{ lateCompiles: 1 }] } }, /late compiles/],
+    [{ stats: { checks: [{ gpuErrors: ['invalid'] }] } }, /GPU error/],
+    [{ stats: { gpuErrors: 1 } }, /GPU error/],
+    [{ gpuErrors: { count: 0, messages: ['error'] } }, /GPU error/],
+    [{ gpuErrors: null }, /GPU error/],
+    [{ exceptions: ['uncaught'] }, /browser errors/],
+    [{ console: { errors: [], warnings: [{ text: 'GL_INVALID_ENUM' }] } }, /browser errors/],
+  ];
+  const runs = cases.filter(o => o.backend === 'webgpu').slice(0, bad.length);
+  writePass(folder, runs);
+  bad.forEach(([change], i) => writeFileSync(rawPath(folder, runs[i]), JSON.stringify({ ...rawReport(runs[i]), ...change })));
+  const { outcomes, issues } = readPasses([folder], true);
+  assert.ok(outcomes.every(o => !o.ok));
+  bad.forEach(([, expected], i) => assert.match(issues[i + 1], expected));
 });
