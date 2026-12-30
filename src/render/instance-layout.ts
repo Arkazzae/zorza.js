@@ -38,7 +38,7 @@ export const InstanceStruct = defineStruct('Instance', [
   ['jointOffset', 'u32'],
   // index into the material parameter array (group 1, binding 0)
   ['material', 'u32'],
-  // INSTANCE_FLAG_* bits; bits 16..23 hold the lightmap atlas index
+  // Lightmap bit 0, WebGPU morph vertex window in bits 1..15, lightmap atlas in bits 16..23.
   ['flags', 'u32'],
   // light channels this instance receives; a light affects it when (light.channels & lightMask) != 0
   ['lightMask', 'u32'],
@@ -117,6 +117,18 @@ export function writeTransform(out: Float32Array, slot: number, px: number, py: 
 /** The instance samples the lightmap array (baked indirect light per layer). */
 export const INSTANCE_FLAG_LIGHTMAP = 1 << 0;
 export const INSTANCE_FLAG_ATLAS_SHIFT = 16;
+
+/**
+ * Direct indexed draws on virtual Apple GPUs take only the low 16 bits of a positive base vertex.
+ * Bind the rest as a vertex buffer offset. The base is a signed i32; leave negative offsets alone.
+ */
+export function vertexWindow(base: number): number {
+  return base < 0x10000 ? 0 : base & 0x7fff0000;
+}
+
+/** Morph shaders need the absolute vertex index. Store the window in the free bits of each submesh record. */
+export const MORPH_WINDOW_MASK = 0xfffe;
+export const MORPH_WINDOW_SHIFT = 15;
 
 /** Default light channel mask: receives every light. */
 export const ALL_CHANNELS = 0xffffffff;

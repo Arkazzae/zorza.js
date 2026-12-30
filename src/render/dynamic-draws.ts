@@ -98,6 +98,7 @@ import { BASE_VARIANTS, baseVariant, featureIndexOf, holdsWords, isOwnIndex, var
 import {
   ALL_CHANNELS, INSTANCE_BYTES, INSTANCE_FLAG_ATLAS_SHIFT, INSTANCE_FLAG_LIGHTMAP, INSTANCE_FLOATS, I_FLAGS, I_JOINT_OFFSET, I_LIGHTMAP, I_LIGHT_MASK,
   I_MATERIAL, I_POS_OFFSET, I_POS_SCALE, I_TINT, I_TRANSFORM, I_USER, I_UV0,
+  MORPH_WINDOW_MASK, MORPH_WINDOW_SHIFT, vertexWindow,
   STRETCH_BYTES, STRETCH_FLOATS, STRETCH_SLOT_BYTES, TRANSFORM_BYTES, TRANSFORM_FLOATS, foldUv, writeInstanceFloats, writeScaleFromInput, writeTransform,
 } from './instance-layout.ts';
 import { ALPHA_BLEND, ALPHA_MASK, FEATURE_GLASS, FEATURE_MIRROR, checkMaterialOverride, materialDisplacement, overrideFits, type MaterialSet } from './materials.ts';
@@ -1173,7 +1174,10 @@ function writeItem(set: DynamicSet, arena: MeshArena, materials: MaterialSet, it
   u32[o + I_FLAGS] = 0;
   u32[o + I_LIGHT_MASK] = lightMask;
   // A mesh with morph targets: posScale.w (written 0 above, read by no other shader) names the slot's block.
-  if (set.morph !== null && arena.geometry.morph[geometry] !== 0) u32[o + I_POS_SCALE + 3] = set.morph.blockOf[slot];
+  if (set.morph !== null && arena.geometry.morph[geometry] !== 0) {
+    u32[o + I_POS_SCALE + 3] = set.morph.blockOf[slot];
+    u32[o + I_FLAGS] = vertexWindow(arena.geometry.baseVertex[geometry]) >>> MORPH_WINDOW_SHIFT;
+  }
 }
 
 /**
@@ -1461,9 +1465,9 @@ export function spawnDynamic(set: DynamicSet, arena: MeshArena, materials: Mater
       if (set.targetMaterials !== null) noteTargetSampler(set, u32[o + I_MATERIAL], opts.visibility ?? DEFAULT_VISIBILITY);
       if (recs[t] !== tint[ti] || recs[t + 1] !== tint[ti + 1] || recs[t + 2] !== tint[ti + 2] || recs[t + 3] !== tint[ti + 3]
         || (user !== null && (recs[u] !== user[ui] || recs[u + 1] !== user[ui + 1] || recs[u + 2] !== user[ui + 2]))
-        || u32[o + I_JOINT_OFFSET] !== jointOffset || u32[o + I_LIGHT_MASK] !== lightMask || u32[o + I_FLAGS] !== 0) {
+        || u32[o + I_JOINT_OFFSET] !== jointOffset || u32[o + I_LIGHT_MASK] !== lightMask || (u32[o + I_FLAGS] & INSTANCE_FLAG_LIGHTMAP) !== 0) {
         // A static with a baked lightmap had the slot (setDynamicLightmap).
-        if (u32[o + I_FLAGS] !== 0) { u32[o + I_FLAGS] = 0; recs[o + I_LIGHTMAP] = recs[o + I_LIGHTMAP + 1] = 1; recs[o + I_LIGHTMAP + 2] = recs[o + I_LIGHTMAP + 3] = 0; }
+        if ((u32[o + I_FLAGS] & INSTANCE_FLAG_LIGHTMAP) !== 0) { u32[o + I_FLAGS] &= MORPH_WINDOW_MASK; recs[o + I_LIGHTMAP] = recs[o + I_LIGHTMAP + 1] = 1; recs[o + I_LIGHTMAP + 2] = recs[o + I_LIGHTMAP + 3] = 0; }
         if (user !== null) { recs[u] = user[ui]; recs[u + 1] = user[ui + 1]; recs[u + 2] = user[ui + 2]; }
         recs[t] = tint[ti]; recs[t + 1] = tint[ti + 1]; recs[t + 2] = tint[ti + 2]; recs[t + 3] = tint[ti + 3];
         u32[o + I_JOINT_OFFSET] = jointOffset; u32[o + I_LIGHT_MASK] = lightMask;
@@ -1707,7 +1711,7 @@ export function setDynamicLightmap(set: DynamicSet, h: number, atlas: number, sc
   for (let s = 0, n = set.itemCount[h]; s < n; s++, it = set.itemNext[it]) {
     const o = it * INSTANCE_FLOATS;
     f[o + I_LIGHTMAP] = scaleU; f[o + I_LIGHTMAP + 1] = scaleV; f[o + I_LIGHTMAP + 2] = offsetU; f[o + I_LIGHTMAP + 3] = offsetV;
-    u32[o + I_FLAGS] = INSTANCE_FLAG_LIGHTMAP | (atlas << INSTANCE_FLAG_ATLAS_SHIFT);
+    u32[o + I_FLAGS] = (u32[o + I_FLAGS] & MORPH_WINDOW_MASK) | INSTANCE_FLAG_LIGHTMAP | (atlas << INSTANCE_FLAG_ATLAS_SHIFT);
     markCold(set, it);
   }
 }

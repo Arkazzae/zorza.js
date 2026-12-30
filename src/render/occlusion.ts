@@ -875,6 +875,8 @@ export class Occlusion implements StaticCuller {
       setPipeline: (p: GPURenderPipeline) => enc.setPipeline(p),
       // Group 2 is each draw's own (its region of the instance list), set below.
       setBindGroup: (i: number, b: GPUBindGroup) => { if (i !== 2) enc.setBindGroup(i, b); },
+      // Indirect draws carry the full base vertex in the argument buffer. Bind from zero even when
+      // encodeDraws supplies a window offset for the equivalent direct draw.
       setVertexBuffer: (slot: number, b: GPUBuffer) => enc.setVertexBuffer(slot, b),
       setIndexBuffer: (b: GPUBuffer, format: GPUIndexFormat) => enc.setIndexBuffer(b, format),
       // encodeDraws passes the draw's number as its first instance.
