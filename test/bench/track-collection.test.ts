@@ -66,7 +66,9 @@ test('reject incomplete samples, reordered rows, changed input sizes and silent 
   c.accept(job, rows(job));
   assert.throws(() => c.report(), /incomplete/);
   const j = jobs('depth')[0], first = depth(j);
-  assert.throws(() => c.accept(j, [{ ...first, browser: 'Chrome/159.1' }]), /changed/);
+  assert.throws(() => c.accept(j, [{ ...first, browser: 'Chrome/159.1' }]), /changed at city100k-depth-1: .*Chrome\/158.*Chrome\/159/);
+  const adapter = { ...common.adapter, architecture: 'different' };
+  assert.throws(() => c.accept(j, [{ ...first, adapter }]), /changed at city100k-depth-1: .*"test".*"different"/);
   assert.throws(() => collection(false).accept(j, [{ ...first, adapter: { ...common.adapter, fallback: true } }]), /hardware/);
   assert.throws(() => collection(true).accept(j, [{ ...first, adapter: { ...common.adapter, vendor: 'other' } }]), /Apple/);
   first.compare.samplesFarther++;
