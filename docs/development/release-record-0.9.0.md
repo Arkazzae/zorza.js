@@ -419,7 +419,7 @@ All 392 [planned cases](../../tools/gpu-pass-cases.ts) passed over 300 frames ea
 
 The WebGPU flight quality page exceeded its 120-second startup limit during a concurrent run. In isolation it passed 19 of 19 checks within the same limit on the RTX. Both Apple backends also passed. The history page lost its WebGPU devices during an earlier run. The final Linux run passed all 28 checks.
 
-Median heap change across pages cannot establish that an individual scene allocates nothing. Of the 392 cases, 177 ended above their starting heap. The largest change was 591,002 bytes in the WebGPU weather map. See also the [retained memory measurements](benchmarks-and-quality.md#retained-memory-in-skinned200).
+Median heap change across pages cannot establish that an individual scene allocates nothing. Of the 392 cases, 177 ended above their starting heap. The largest change was 591,002 bytes in the WebGPU weather map. The [900-frame traces](benchmarks-and-quality.md#candidate-heap-traces) held ArrayBuffer storage flat. See also the [earlier heap snapshots](benchmarks-and-quality.md#retained-memory-in-skinned200).
 
 ### First visible frame under load
 
