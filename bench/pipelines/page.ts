@@ -66,7 +66,9 @@ const VIEWER: Record<string, () => Promise<(engine: Engine) => Promise<DemoScene
 };
 
 async function openViewer(hooks: Hooks): Promise<Loaded> {
-  const builder = await VIEWER[sceneName]();
+  const load = new Map(Object.entries(VIEWER)).get(sceneName);
+  if (!load) throw new Error(`unknown viewer scene ${sceneName}`);
+  const builder = await load();
   const canvas = document.getElementById('view') as HTMLCanvasElement;
   canvas.width = WIDTH; canvas.height = HEIGHT;
   const engine = await createEngine(canvas, { tier: 'high', backend, fixedDt: 1 / 60, timestamps: !counting, onError: fail });
@@ -101,7 +103,7 @@ async function openTrack(hooks: Hooks): Promise<Loaded> {
     onContent: content => { hooks.materials(content.materials ?? []); hooks.loading(); },
     onScene: hooks.loaded,
   });
-  const events = manifest.events.map(e => e.frame).filter(f => f < manifest.frames.length);
+  const events = manifest.events.map(e => e.from);
   const samples = [...new Set([0, ...events, manifest.frames.length - 1])].sort((a, b) => a - b).slice(0, 5);
   // The temporal resolve loads on its first frames; both kinds of run start from the same history.
   await settle(player);

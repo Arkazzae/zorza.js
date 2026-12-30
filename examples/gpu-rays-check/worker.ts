@@ -14,9 +14,13 @@ export interface WorkerResult {
   readonly hits: number;
 }
 
+const descriptions = new Map(Object.entries(DESCRIPTIONS));
+
 self.onmessage = (event: MessageEvent<WorkerJob>) => {
   const { scene: name, rays, any } = event.data;
-  const scene = buildScene(DESCRIPTIONS[name]()), query = new TraceQuery(scene), ray = new Float64Array(8);
+  const describe = descriptions.get(name);
+  if (!describe) throw new Error('unknown ray scene');
+  const scene = buildScene(describe()), query = new TraceQuery(scene), ray = new Float64Array(8);
   const flags = any ? ANY_HIT : ORIGIN_FRONT, count = rays.length / 8;
   const run = (limit: number): number => {
     let hits = 0;
