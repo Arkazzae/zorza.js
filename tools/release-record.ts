@@ -50,6 +50,7 @@ export interface Row {
 }
 
 export interface PageOutcome {
+  id: string;
   page: string;
   backend: string;
   ok: boolean;
@@ -117,7 +118,7 @@ export function backendResult(row: Row, backend: 'webgpu' | 'webgl2', outcomes: 
   const runs = RUNS.filter(r => row.pages.includes(posix.dirname(r.page)) && (r.backend === backend || r.backend === 'auto'));
   const results: (boolean | undefined)[] = row.tests.map(file => tests.get(file));
   for (const r of runs) {
-    const found = outcomes.filter(o => o.page === r.page && o.backend === r.backend && o.params === r.params);
+    const found = outcomes.filter(o => o.id === r.id && o.page === r.page && o.backend === r.backend && o.params === r.params);
     if (found.length === 0) results.push(undefined);
     for (const o of found) results.push(o.startFailed ? undefined : o.ok === true);
   }
@@ -447,7 +448,7 @@ function revisionIssues(commits: Set<string>): string[] {
 }
 
 interface Outcome extends PageOutcome {
-  id: string; mode?: string; started?: string | null; checks?: string; error?: string;
+  mode?: string; started?: string | null; checks?: string; error?: string;
 }
 interface Pass { commit: string; browser: string; profile?: string | null; outcomes: Outcome[] }
 
@@ -518,9 +519,8 @@ export function readPasses(folders: readonly string[], strict = false): { outcom
         issues.push(`${file}: unknown or duplicate GPU case ${o && keyOf(o)}`);
         continue;
       }
-      const key = strict ? keyOf(o) : JSON.stringify([o.page, o.backend, o.params]);
-      seen.add(key);
-      runs.set(key, { folder, pass, o });
+      seen.add(keyOf(o));
+      runs.set(keyOf(o), { folder, pass, o });
     }
   }
   if (strict) {

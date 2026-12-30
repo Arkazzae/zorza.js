@@ -34,7 +34,7 @@ const LEDGER = `
 `;
 const page = 'examples/menu-check/index.html';
 // The parameters are those gpu-pass.ts writes into its summary for the page's runs.
-const outcome = (backend: string, ok: boolean): PageOutcome => ({ page, backend, ok, params: planGpuPass(['menu-check']).find(r => r.backend === backend)!.params });
+const outcome = (backend: string, ok: boolean): PageOutcome => ({ id: 'menu-check', page, backend, ok, params: planGpuPass(['menu-check']).find(r => r.backend === backend)!.params });
 
 test('the rows are read with their tests and pages', () => {
   const rows = parseLedger(LEDGER);
@@ -239,6 +239,21 @@ function writePass(folder: string, outcomes: typeof cases, commit = git('rev-par
   writeFileSync(join(folder, 'summary.json'), JSON.stringify({ commit, browser: 'chrome', outcomes }));
   for (const run of outcomes) writeFileSync(rawPath(folder, run), JSON.stringify(rawReport(run)));
 }
+
+test('a written record needs both origins even when the page and query match', t => {
+  const folder = mkdtempSync(join(tmpdir(), 'zorza-origins-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const row = { ...parseLedger(LEDGER)[0], tests: [], pages: ['examples/fetch-pack-check'] };
+  const pair = cases.filter(run => row.pages.includes(posix.dirname(run.page)));
+  assert.equal(pair.length, 2);
+  const result = () => backendResult(row, 'webgpu', readPasses([folder]).outcomes, new Map());
+  writePass(folder, [pair[1]]);
+  assert.equal(result(), 'not run');
+  writePass(folder, [{ ...pair[0], ok: false }, pair[1]]);
+  assert.equal(result(), 'fail');
+  writePass(folder, pair);
+  assert.equal(result(), 'pass');
+});
 
 test('strict GPU coverage retains both modes of each URL, and only the last raw evidence for a retry on another GPU', t => {
   const folder = mkdtempSync(join(tmpdir(), 'zorza-strict-')), retry = mkdtempSync(join(tmpdir(), 'zorza-retry-'));
