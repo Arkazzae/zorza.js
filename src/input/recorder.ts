@@ -1,26 +1,23 @@
 // Recording and replay of input, frame by frame.
 //
 // A recording stores what Input.beginFrame() applied: the frame time, the raw
-// event records (queue.ts) and gamepad values that changed. Everything else
-// (key edges, pointer slots, dead zones, actions, look, gestures) is derived,
-// so replaying the same records through the same code reproduces the run
-// exactly; a per-frame state hash makes divergence visible.
+// event records (queue.ts) and gamepad values that changed. A mid-run recording
+// also needs the history behind action transitions at its starting point.
 //
 // Layout (little-endian):
 //   header   'INR1'  u32 version  u32 blocks  u32 reserved
-//   block    u8 tag (1 = prelude, 2 = frame)  f64 now  u16 events  u8 pads  u32 hash (0 = unchecked)
+//   block    u8 tag (1 = prelude, 2 = frame)  f64 now  u16 events  u8 pads  u32 hash (v2 prelude: history byte count)
 //   event    u8 kind  i32 code  f64 time  f32 × KIND_FIELDS[kind]
 //   pad      u8 slot  u8 flags (1 connected, 2 standard, 4 sync)  u8 axes  u8 buttons
 //            f32 × axes  f32 × buttons  u32 raw pressed bits  u32 held bits (sync only, else 0)
-// A prelude (written when recording starts) resets state and restores held keys,
-// live pointers, focus, size and pads without edges.
+//   history  v2 prelude only, after pads: one u32 byte count and the values of each state array in order
 
 import { EngineError } from '../core/assert.ts';
 import {
   MAX_PADS, PAD_AXIS_SLOTS, PAD_BUTTON_SLOTS, POINTER_MOUSE, POINTER_PEN, POINTER_TOUCH, buttonsToMask, keyIndexOrRegister,
 } from './codes.ts';
 import type { PadState } from './gamepad.ts';
-import type { LockErrorName } from './input.ts';
+import type { InputProcessor, LockErrorName } from './input.ts';
 import {
   EV_BLUR, EV_CONTEXT_MENU, EV_FOCUS, EV_KEY_DOWN, EV_KEY_UP, EV_KIND_COUNT, EV_LOCK_CHANGE, EV_LOCK_ERROR, EV_PTR_CANCEL,
   EV_PTR_DOWN, EV_PTR_LEAVE, EV_PTR_MOVE, EV_PTR_SAMPLE, EV_PTR_UP, EV_RESIZE, EV_TEXT_FOCUS, EV_VISIBILITY, EV_WHEEL,
@@ -29,11 +26,66 @@ import {
 } from './queue.ts';
 
 const MAGIC = 0x3152_4e49; // 'INR1'
-const VERSION = 1;
+const VERSION = 2;
 const HEADER = 16;
 export const TAG_PRELUDE = 1;
 export const TAG_FRAME = 2;
 const PAD_CONNECTED = 1, PAD_STANDARD = 2, PAD_SYNC = 4;
+
+type Field = Uint8Array | Float32Array | Float64Array;
+/** Internal hooks keep the recorder independent of the action module. Arrays change on rebind and map growth. */
+export const actionHistory = new WeakMap<InputProcessor, {
+  fields(): Field[];
+  hashViews: Uint8Array[];
+}>();
+
+/** Snapshot at the boundary between two frames. No action history goes into individual frames. */
+export function historyFields(processors: readonly InputProcessor[], pending?: Uint8Array): Field[] {
+  const fields: Field[] = pending ? [pending] : [];
+  for (const processor of processors) {
+    const history = actionHistory.get(processor);
+    if (history) fields.push(...history.fields());
+  }
+  return fields;
+}
+
+export function writeHistory(r: Recorder, fields: Field[]): number {
+  if (r.full) return 0;
+  const size = fields.reduce((n, field) => n + 4 + field.byteLength, 0);
+  if (r.length + size > r.capacity) { r.full = true; return 0; }
+  const v = r.view;
+  for (const field of fields) {
+    v.setUint32(r.length, field.byteLength, true);
+    r.length += 4;
+    for (const value of field) {
+      if (field instanceof Uint8Array) v.setUint8(r.length, value);
+      else if (field instanceof Float32Array) v.setFloat32(r.length, value, true);
+      else v.setFloat64(r.length, value, true);
+      r.length += field.BYTES_PER_ELEMENT;
+    }
+  }
+  return size;
+}
+
+function restoreHistory(v: DataView, offset: number, size: number, fields: Field[]): void {
+  // A replay can inspect a recording without the original action maps. Apply only a matching layout.
+  const end = offset + size;
+  let o = offset;
+  for (const field of fields) {
+    if (o + 4 > end || v.getUint32(o, true) !== field.byteLength) return;
+    o += 4 + field.byteLength;
+  }
+  if (o !== end) return;
+  o = offset;
+  for (const field of fields) {
+    o += 4;
+    for (let i = 0; i < field.length; i++) {
+      field[i] = field instanceof Uint8Array ? v.getUint8(o) :
+        field instanceof Float32Array ? v.getFloat32(o, true) : v.getFloat64(o, true);
+      o += field.BYTES_PER_ELEMENT;
+    }
+  }
+}
 
 export interface Recorder {
   readonly buffer: ArrayBuffer;
@@ -142,6 +194,7 @@ export function recordingBytes(r: Recorder): Uint8Array {
 
 export interface Replayer {
   readonly bytes: Uint8Array;
+  readonly version: number;
   readonly view: DataView;
   readonly blocks: number;
   offset: number;
@@ -157,9 +210,10 @@ export interface Replayer {
 export function createReplayer(bytes: Uint8Array): Replayer {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (bytes.byteLength < HEADER || view.getUint32(0, true) !== MAGIC) throw new EngineError('input recording: bad magic');
-  if (view.getUint32(4, true) !== VERSION) throw new EngineError('input recording: unsupported version');
+  const version = view.getUint32(4, true);
+  if (version !== 1 && version !== VERSION) throw new EngineError('input recording: unsupported version');
   const blocks = view.getUint32(8, true);
-  return { bytes, view, blocks, offset: HEADER, index: 0, tag: 0, now: 0, hash: 0, done: blocks === 0 };
+  return { bytes, view, version, blocks, offset: HEADER, index: 0, tag: 0, now: 0, hash: 0, done: blocks === 0 };
 }
 
 export function rewindReplayer(p: Replayer): void {
@@ -176,7 +230,7 @@ export function peekTag(p: Replayer): number {
  * writes its pad records into the raw arrays of `pads` (raw dirty flags are set; sync
  * records also set processed held bits). Returns false at the end.
  */
-export function readBlock(p: Replayer, q: EventQueue, pads: PadState): boolean {
+export function readBlock(p: Replayer, q: EventQueue, pads: PadState, history?: Field[]): boolean {
   if (p.done) return false;
   const v = p.view;
   let o = p.offset;
@@ -217,6 +271,12 @@ export function readBlock(p: Replayer, q: EventQueue, pads: PadState): boolean {
         if (pads.rawConnected[i]) pads.known = true;
       }
     }
+  }
+  if (p.tag === TAG_PRELUDE && p.version >= 2 && p.hash) {
+    if (o + p.hash > v.byteLength) throw new EngineError('input recording: truncated history');
+    if (history) restoreHistory(v, o, p.hash, history);
+    o += p.hash;
+    p.hash = 0;
   }
   p.offset = o;
   p.index++;

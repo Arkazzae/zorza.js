@@ -488,7 +488,7 @@ export function createPickIndex2D(source: PickSource2D, capacity: number): PickI
 
 /** Only scenes with a spatial index need query and hit-mask dispatch. */
 export function attachPicking<R extends TextureRecord, B>(scene: DrawScene<R, B>): void {
-  if (scene.pickIndex) return;
+  if (scene.destroyed || scene.pickIndex) return;
   const tables = scene.tables();
   scene.pickIndex = new PickIndex2D(tables, tables.textures.length);
   for (let i = 0; i < tables.owners.length; i++) {

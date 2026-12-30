@@ -27,9 +27,9 @@ The trace has one row for each submitted frame and view, keyed by run, frame and
 | `intervalMs` | Time since the previous submitted frame. `null` on the first frame of a run and on further views |
 | `callerMs` | Time of the draw call. `null` under `engine.start` and on further views |
 | `cpuMs` | The CPU phases of [`stats.cpuMs`](../stats.md). Phases nest, so do not add them |
-| `gpuMs` | GPU span of this frame and view, filled when the result arrives |
+| `gpuMs` | GPU span of this frame and view. A rounded span of 0 survives export and import. A missing result is `null` |
 | `gpuBeginMs`, `gpuEndMs` | Start and end of the span on the GPU clock, when the source reports them |
-| `gpuPassMs` | Time of each GPU pass. Passes can overlap, so do not add them |
+| `gpuPassMs` | Positive time of each GPU pass, or `null` for a missing or zero counter. Passes can overlap, so do not add them |
 | `arrivedOn` | Frame during which the GPU result arrived |
 | `marks` | `cut`, `resolution`, `queuePressure`, `compilation`, `upload`, `historyReset` |
 | `spans` | Total time of each application span in the frame |

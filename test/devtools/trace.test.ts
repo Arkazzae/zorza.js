@@ -114,6 +114,10 @@ test('GPU times stay missing without timers, a span of 0 is a time, and readback
   assert.equal(trace.counters.dropped, 2);
   const row = trace.at(2);
   assert.deepEqual([row.gpuMs, row.gpuPassMs.main, row.gpuPassMs.bloom], [6, 5, null]);
+  const file = readTrace(exportTrace(trace));
+  assert.deepEqual(file.frames.map(f => f.gpuMs), [0, null, 6, null]);
+  assert.equal(file.samples.gpu, 2);
+  assert.deepEqual(file.frames.map(f => f.gpuPassMs.main), [null, null, 5, null]);
 });
 
 test('every CPU phase and GPU pass reaches its own field', () => {
@@ -243,7 +247,8 @@ test('readTrace refuses bad input by field', () => {
   spoiled(f => { f.format = 'other'; }, /trace\.format/);
   spoiled(f => { f.version = 2; }, /version 2/);
   spoiled(f => { f.units.duration = 'us'; }, /trace\.units\.duration/);
-  spoiled(f => { f.frames[3].gpuMs = 0; }, /frames\[3\]\.gpuMs/);
+  for (const bad of [-1, NaN, Infinity]) spoiled(f => { f.frames[3].gpuMs = bad; }, /frames\[3\]\.gpuMs/);
+  spoiled(f => { f.frames[3].gpuPassMs.main = 0; }, /frames\[3\]\.gpuPassMs\.main/);
   spoiled(f => { f.frames[3].intervalMs = -1; }, /frames\[3\]\.intervalMs/);
   spoiled(f => { delete f.frames[0].cpuMs.cull; }, /cpuMs\.cull/);
   spoiled(f => { f.frames[0].marks = ['jump']; }, /marks\[0\]/);

@@ -247,8 +247,8 @@ export interface AudioOptions {
   createContext?: () => BaseAudioContext;
   /** @default document */
   document?: AudioDocumentLike | null;
-  /** @default fetch */
-  fetch?: (url: string) => Promise<ResponseLike>;
+  /** Receives a signal aborted when the last reference to the download goes away. @default fetch */
+  fetch?: (url: string, init: { signal: AbortSignal }) => Promise<ResponseLike>;
   /** The browser creates stream elements unless a factory is supplied. @default none */
   createMediaElement?: () => MediaElementLike;
 }

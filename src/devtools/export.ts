@@ -67,8 +67,8 @@ const time: Check = (v, path) => { if (typeof v !== 'number' || !Number.isFinite
 const text: Check = (v, path) => { if (typeof v !== 'string') bad(path, 'a string'); };
 const flag: Check = (v, path) => { if (typeof v !== 'boolean') bad(path, 'a boolean'); };
 const orNull = (check: Check): Check => (v, path) => { if (v !== null) check(v, path); };
-/** A GPU time of 0 would be a missing measurement posing as a free pass. */
-const gpuTime: Check = (v, path) => { if (typeof v !== 'number' || !(v > 0 && v < Infinity)) bad(path, 'null or above 0'); };
+/** Only per-pass counters use 0 for missing data. A whole view's span can round to 0. */
+const passTime: Check = (v, path) => { if (typeof v !== 'number' || !(v > 0 && v < Infinity)) bad(path, 'null or above 0'); };
 
 function record(value: unknown, path: string): Record<string, unknown> {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) bad(path, 'an object');
@@ -93,8 +93,8 @@ const keyed = (names: readonly string[], check: Check): Check => object(Object.f
 
 const frameShape = object({
   run: whole, frame: whole, view: whole, now: time, intervalMs: orNull(time), callerMs: orNull(time),
-  cpuMs: keyed(CPU_PHASES, time), gpuMs: orNull(gpuTime), gpuBeginMs: orNull(finite), gpuEndMs: orNull(finite),
-  gpuPassMs: keyed(GPU_PASSES, orNull(gpuTime)), arrivedOn: orNull(whole),
+  cpuMs: keyed(CPU_PHASES, time), gpuMs: orNull(time), gpuBeginMs: orNull(finite), gpuEndMs: orNull(finite),
+  gpuPassMs: keyed(GPU_PASSES, orNull(passTime)), arrivedOn: orNull(whole),
   marks: list((v, path) => { if (!(TRACE_MARKS as readonly unknown[]).includes(v)) bad(path, 'a known mark'); }),
   spans: (v, path) => { for (const [name, t] of Object.entries(record(v, path))) time(t, `${path}.${name}`); },
   skippedBefore: whole, warmup: flag, drawCalls: whole, triangles: whole,

@@ -54,7 +54,7 @@ import type { Pairs, Kinds } from './material-pairs.ts';
 import { MATERIAL_FLOATS } from './material-layout.ts';
 import {
   buildResolvedMaterialTables, declaresStates, FEATURE_GLASS, materialGroupKeys, materialHookGroup, materialHookTextures, materialSamplerState, optional,
-  type MaterialSet, type MaterialTables,
+  maskTextures, type MaterialSet, type MaterialTables,
 } from './materials.ts';
 import { makeMaterialGroup, type MaterialGroupContext } from './materials-webgpu.ts';
 import { ensureShadowHook, fillShadowDepth } from './shadow-pipelines.ts';
@@ -619,7 +619,7 @@ export function publishSceneEdit(r: Renderer, scene: RenderScene, prepared: WebG
     if (edits !== null) edits.textures[index] = desc;
   }
   writeRectangles(r, prepared.writes.live);
-  if (edits !== null && changesCuts(plan, edits.materials, scene.materials.alphaOf)) scene.shadows.staticValid.fill(0);
+  if (changesCuts(plan, scene.materials)) scene.shadows.staticValid.fill(0);
   for (const index of plan.release.textures) {
     const texture = scene.textures[index];
     if (texture === undefined) continue;
@@ -687,7 +687,10 @@ export function publishSceneEdit(r: Renderer, scene: RenderScene, prepared: WebG
       edits.freeGroups.push(g);
     }
     // The first caster a vertex hook moves, or the last one gone, changes how the shadow views draw.
-    if (m !== null || plan.release.materials.length > 0) bindLiveHooks(set, scene.shadows, edits.materials, edits.hooks, scene.fieldLayout?.vec4s ?? 0);
+    if (m !== null || plan.release.materials.length > 0) {
+      set.maskTextures = maskTextures(edits.materials, set.alphaOf);
+      bindLiveHooks(set, scene.shadows, edits.materials, edits.hooks, scene.fieldLayout?.vec4s ?? 0);
+    }
   }
   publishMeshes(scene, prepared.meshes, r.forward.hooks.list);
   publishVertexUpdates(r, scene, prepared.updates, plan);

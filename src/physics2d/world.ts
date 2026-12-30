@@ -443,13 +443,15 @@ export class World2D {
     this.#updateBodyColliders(owner);
   }
 
-  /** @internal _removeCollider for the ids of `ids` that are live colliders of the body in slot `owner`, one update. */
-  _removeColliders(owner: number, ids: Iterable<number>): number {
+  /** @internal _removeCollider for the ids of `ids` that are live colliders of `body`, one update. */
+  _removeColliders(body: Body2D, ids: Iterable<number>): number {
     const store = this.#store;
     // Read whole, then looked up: an iterable may change the body while it is read, and a slot it frees is taken anew.
     // One that throws leaves the body as it was, and an id given twice counts once.
-    const taken = new Set<number>();
-    for (const id of Array.from(ids)) if (this._colliderOwner(id) === owner) taken.add(store.colliderSlots.slot(id));
+    const list = Array.from(ids);
+    if (!body.alive) return 0;
+    const owner = body.slot, taken = new Set<number>();
+    for (const id of list) if (this._colliderOwner(id) === owner) taken.add(store.colliderSlots.slot(id));
     if (taken.size === 0) return 0;
     for (const slot of taken) this.#freeCollider(slot);
     this.#mass(owner);
@@ -702,6 +704,7 @@ export class World2D {
       if (target < 0) return;
       this.#stats.ccdHits++;
       const normal = vx * nx + vy * ny, tangent = -vx * ny + vy * nx;
+      this.#contacts.impact(store, this.events, source, target / COLLIDER_STRIDE, nx, ny, -normal);
       const bounce = normal < -1 ? Math.max(c[own + C.bounce], c[target + C.bounce]) : 0;
       const recoil = -(1 + bounce) * normal, friction = Math.sqrt(c[own + C.friction] * c[target + C.friction]);
       const spin = b[o + B.omega], invMass = b[o + B.invMass], invInertia = b[o + B.invInertia];
@@ -1059,7 +1062,7 @@ export class Body2D {
    * Removes several of this body's colliders as removeCollider would one after another, but updates the mass and the
    * boxes once. Ids that are not live colliders of this body are ignored. Returns how many it removed.
    */
-  removeColliders(ids: Iterable<number>): number { return this.alive ? this.world._removeColliders(this.slot, ids) : 0; }
+  removeColliders(ids: Iterable<number>): number { return this.alive ? this.world._removeColliders(this, ids) : 0; }
   /** True while `id` is a live collider of this body. */
   hasCollider(id: number): boolean { return this.alive && this.world._colliderOwner(id) === this.slot; }
   /** Sets the category and mask bits (unsigned 32-bit) of one of this body's colliders; nothing for another id. */

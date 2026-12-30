@@ -3,6 +3,8 @@
 // engine would. Every frame each region that draws a level has exactly that level's statics in the published scene.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { buildMesh } from '../../src/asset/mesh-builder.ts';
+import { bakeScaledStatics } from '../../src/render/scaled-statics.ts';
 import type { MaterialDesc, MeshDesc, TextureDesc } from '../../src/scene-contract/content-types.ts';
 import { createCamera, lookAt, updateCamera, type Camera } from '../../src/scene-contract/camera.ts';
 import { countReferences, ledgerFromContent } from '../../src/scene/edit-ledger.ts';
@@ -529,4 +531,21 @@ test('uploadBytes: a level\'s meshes and textures, less the textures the scene a
   publishEdits(s.queue);
   await room0;
   assert.equal(target.uploadBytes(content), 140 + 172 + 128 + 50 + 42);
+});
+
+test('uploadBytes counts one baked copy per mesh and distinct non-uniform or negative scale', async () => {
+  const target = createEditStreamTarget(scene().editor);
+  const source = buildMesh({ name: 'plate', positions: [0, 0, 0, 1, 0, 0, 0, 1, 0], indices: [0, 1, 2] });
+  const content = {
+    meshes: [source, { ...source, name: 'second' }], textures: [], materials: [{}],
+    statics: [
+      { mesh: 0, scale: [2, 1, 1] }, { mesh: 0, scale: [2, 1, 1] }, { mesh: 1, scale: [2, 1, 1] },
+      { mesh: 0, scale: -1 }, { mesh: 0, scale: [-1, -1, -1] }, { mesh: 0, scale: [2, 2, 2] }, { mesh: 1, scale: 2 },
+    ],
+  };
+  const estimate = target.uploadBytes(content);
+  const baked = await bakeScaledStatics(content, 4, new AbortController().signal);
+  assert.equal(baked.meshes.length, 5);
+  assert.equal(estimate, 5 * (source.vertices.byteLength + source.indices.byteLength));
+  assert.equal(estimate, target.uploadBytes(baked));
 });

@@ -22,7 +22,7 @@ Allowed types are `feat`, `fix`, `refactor`, `test`, `docs`, `build`, `ci`, `cho
 
 | Command | What it does |
 | --- | --- |
-| `npm test` | Runs all unit tests (`test/**/*.test.ts`) with `node --test`. |
+| `npm test` | Runs all unit tests (`test/**/*.test.ts`) with `node --expose-gc --test` so the scene retention checks run. |
 | `npm run check-architecture` | Checks module import direction, zero runtime dependencies, erasable TS, `.ts` extensions, and physics determinism. Pass `--exceptions` to see recorded exceptions. |
 | `npm run typecheck` | Checks browser and Node code with the repository compiler. |
 | `node tools/build.ts [--watch]` | Strips types from `src/`, `shaders/`, and `examples/` into `dist/`. |

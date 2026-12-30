@@ -16,6 +16,8 @@ export function createGlCopier(owner: Gl, scene: SceneCore): ReadbackCopier {
   const pool: GlBuffer[] = [];
   const syncs = new Set<WebGLSync>();
   let destroyed = false;
+  // Restoration can make isContextLost() false again. The old engine never owns that context again.
+  const lost = (): boolean => owner.lost || gl.isContextLost();
 
   /** Settles when the fence has passed, looking at it without waiting. */
   async function passed(sync: WebGLSync): Promise<void> {
@@ -24,7 +26,7 @@ export function createGlCopier(owner: Gl, scene: SceneCore): ReadbackCopier {
     for (;;) {
       await new Promise((resolve) => setTimeout(resolve, POLL));
       if (destroyed) fail('readback: its scene or engine was destroyed');
-      if (gl.isContextLost()) fail('readback: the WebGL 2 context was lost');
+      if (lost()) fail('readback: the WebGL 2 context was lost');
       const status = gl.clientWaitSync(sync, 0, 0);
       if (status === gl.WAIT_FAILED) fail('readback: waiting for the GPU failed');
       if (status !== gl.TIMEOUT_EXPIRED) return;
@@ -32,7 +34,7 @@ export function createGlCopier(owner: Gl, scene: SceneCore): ReadbackCopier {
   }
 
   function copy(request: ReadbackRequest): Promise<ReadbackResult> {
-    if (gl.isContextLost()) fail('readback: the WebGL 2 context is lost');
+    if (lost()) fail('readback: the WebGL 2 context is lost');
     const target = request.target < 0 ? null : scene.viewTargets[request.target] as unknown as { readonly texture: GlTexture; readonly width: number; readonly height: number };
     const width = target === null ? gl.drawingBufferWidth : target.width;
     const height = target === null ? gl.drawingBufferHeight : target.height;
@@ -70,12 +72,11 @@ export function createGlCopier(owner: Gl, scene: SceneCore): ReadbackCopier {
       await passed(sync);
     } catch (error) {
       // Nothing takes a buffer from a destroyed reader's pool.
-      if (destroyed) release(scene.mem, pooled);
+      if (destroyed || lost()) release(scene.mem, pooled);
       else pool.push(pooled);
       throw error;
     } finally {
-      syncs.delete(sync);
-      if (!gl.isContextLost()) gl.deleteSync(sync);
+      if (syncs.delete(sync) && !lost()) gl.deleteSync(sync);
     }
     const data = canvas ? new Uint8Array(w * h * 4) : new Float32Array(w * h * 4);
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pooled.handle);
@@ -97,8 +98,7 @@ export function createGlCopier(owner: Gl, scene: SceneCore): ReadbackCopier {
     destroy() {
       destroyed = true;
       for (const buffer of pool.splice(0)) release(scene.mem, buffer);
-      if (gl.isContextLost()) return;
-      for (const sync of syncs) gl.deleteSync(sync);
+      if (!lost()) for (const sync of syncs) gl.deleteSync(sync);
       syncs.clear();
     },
   };

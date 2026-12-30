@@ -144,6 +144,92 @@ test('lifecycle: idle auto-suspend after the configured silence; play resumes', 
   assert.equal(r.ctx.suspendCalls, 1);
 });
 
+test('lifecycle: resuming a paused loop wakes an idle context, including an in-flight suspend', async () => {
+  for (const wait of [true, false]) {
+    const r = rig({ audio: { idleSuspend: 1 } });
+    clip(r, 'loop', 2, { loop: true });
+    const sound = r.audio.play('loop');
+    assert.ok(sound.pause());
+    step(r, 1);
+    if (wait) { await flush(); assert.equal(r.ctx.state, 'suspended'); }
+    assert.ok(sound.resume());
+    await flush();
+    assert.equal(r.ctx.state, 'running');
+    assert.equal(sound.state, 'playing');
+    assert.ok(sound.pause());
+    step(r, 0.1);
+    assert.equal(r.ctx.suspendCalls, 1, 'resume resets the idle timer');
+  }
+});
+
+test('lifecycle: rejected wake waits for a gesture and keeps the stream paused', async () => {
+  const r = rig({ audio: { idleSuspend: 1 } });
+  r.audio.define('theme', { src: 'theme.mp3', stream: true });
+  const sound = r.audio.play('theme'), el = r.elements.at(-1)!;
+  assert.ok(sound.pause());
+  step(r, 1);
+  await flush();
+  const resume = r.ctx.resume.bind(r.ctx);
+  r.ctx.resume = async () => { throw new Error('gesture required'); };
+  assert.ok(sound.resume());
+  await flush();
+  assert.equal(r.ctx.state, 'suspended');
+  assert.ok(el.paused);
+  r.ctx.resume = resume;
+  r.doc.gesture();
+  await flush();
+  assert.equal(r.ctx.state, 'running');
+  assert.equal(el.paused, false);
+  assert.equal(el.playCalls, 2);
+});
+
+test('lifecycle: the page and the game hold separate pauses on context and streams', async () => {
+  for (const gameFirst of [true, false]) {
+    const r = rig();
+    r.audio.define('theme', { src: 'theme.mp3', stream: true });
+    const first = r.audio.play('theme'), el = r.elements.at(-1)!;
+    if (gameFirst) r.audio.suspendContext(); else r.doc.setHidden(true);
+    await flush();
+    if (gameFirst) r.doc.setHidden(true); else r.audio.suspendContext();
+    const second = r.audio.play('theme'), other = r.elements.at(-1)!;
+    assert.ok(first.pause());
+    assert.ok(second.pause());
+    assert.ok(second.resume());
+    if (gameFirst) r.doc.setHidden(false); else r.audio.resumeContext();
+    r.audio.unlock();
+    await flush();
+    r.audio.update(0);
+    assert.equal(r.audio.stats.suspendedBy, gameFirst ? 'user' : 'hidden');
+    assert.equal(r.ctx.state, 'suspended');
+    assert.ok(el.paused && other.paused);
+    assert.equal(r.ctx.resumeCalls, 0);
+    if (gameFirst) r.audio.resumeContext(); else r.doc.setHidden(false);
+    await flush();
+    assert.equal(r.ctx.state, 'running');
+    assert.equal(el.paused, true, 'the first stream has its own pause');
+    assert.equal(other.paused, false);
+    assert.equal(other.playCalls, 1);
+  }
+});
+
+test('lifecycle: a lazy context honours pre-existing pauses and a new pause during resume', async () => {
+  const r = rig();
+  r.audio.suspendContext();
+  r.doc.setHidden(true);
+  assert.equal(r.created(), 0);
+  r.audio.context;
+  r.audio.resumeContext();
+  await flush();
+  assert.equal(r.ctx.state, 'suspended');
+  r.doc.setHidden(false);
+  r.audio.suspendContext();
+  await flush();
+  assert.equal(r.ctx.state, 'suspended');
+  r.audio.resumeContext();
+  await flush();
+  assert.equal(r.ctx.state, 'running');
+});
+
 test('lifecycle: master, mute and the host multiplier are separate gains', () => {
   const r = rig({ eager: true });
   r.audio.setHostVolume(0.5, 0);
@@ -178,6 +264,123 @@ test('loading: one fetch per URL across sounds, progress, unload by reference co
   assert.equal(r.audio.cache.entries.size, 1, 'alias still holds it');
   r.audio.unload('open-alias');
   assert.equal(r.audio.cache.entries.size, 0);
+});
+
+test('loading: an unknown sound anywhere in the list leaves all load references unchanged', async () => {
+  const r = rig();
+  for (const name of ['a', 'b']) {
+    r.files.set(name, encodeTestBytes('mp3', 1));
+    r.audio.define(name, { src: name });
+  }
+  for (const names of [['?', 'a', 'b'], ['a', '?', 'b'], ['a', 'b', '?']]) {
+    assert.throws(() => r.audio.load(names), /unknown sound/);
+  }
+  assert.equal(r.created(), 0);
+  await r.audio.load(['a', 'b']);
+  r.audio.unload(['a', 'b']);
+  assert.equal(r.audio.isLoaded('a'), false);
+  assert.equal(r.audio.isLoaded('b'), false);
+  assert.equal(r.audio.cache.entries.size, 0);
+});
+
+test('loading: different fallback lists can share one failed download without sharing the wrong clip', async () => {
+  const r = rig();
+  r.files.set('a.mp3', encodeTestBytes('mp3', 1));
+  r.files.set('b.mp3', encodeTestBytes('mp3', 2));
+  r.audio.define('a', { src: ['missing.mp3', 'a.mp3', 'b.mp3'] });
+  r.audio.define('alias', { src: ['missing.mp3', 'a.mp3', 'b.mp3'] });
+  r.audio.define('b', { src: ['missing.mp3', 'b.mp3', 'a.mp3'] });
+  r.audio.define('direct', { src: 'b.mp3' });
+  const p = await r.audio.loadAll();
+  assert.deepEqual([p.total, p.done, p.failed], [3, 3, 0]);
+  assert.deepEqual(r.fetches.sort(), ['a.mp3', 'b.mp3', 'missing.mp3']);
+  assert.deepEqual(['a', 'alias', 'b', 'direct'].map(name => r.audio.play(name).duration), [1, 1, 2, 2]);
+  assert.equal(r.audio.cache.readyCount(), 2);
+  r.audio.unload(['a', 'direct']);
+  assert.equal(r.audio.cache.readyCount(), 2);
+  r.audio.unload(['alias', 'b']);
+  assert.equal(r.audio.cache.entries.size, 0);
+});
+
+test('loading: dispose during probes cancels loads and language changes even if the decoder never replies', async () => {
+  const r = rig();
+  r.ctx.decodeAudioData = () => new Promise(() => {});
+  r.audio.define('line', { languages: { en: 'line.mp3', pl: 'pl.mp3' } });
+  const pending = [r.audio.load('line'), r.audio.setLanguage('pl')];
+  r.audio.dispose();
+  for (const p of await Promise.all(pending)) assert.equal(p.total, 0);
+  assert.deepEqual(r.fetches, []);
+  assert.equal(r.audio.record('line')!.loadRefs, 0);
+  assert.deepEqual(r.audio.record('line')!.held, [false, false]);
+  assert.equal(r.audio.isLoaded('line'), false);
+});
+
+test('loading: dispose cancels a download and the queue, without waiting for a fetch that ignores its signal', async () => {
+  const started: string[] = [], signals: AbortSignal[] = [];
+  let reports = 0;
+  const r = rig({ eager: true, audio: {
+    loadConcurrency: 1,
+    fetch: (url, { signal }) => {
+      started.push(url);
+      signals.push(signal);
+      return new Promise(() => {});
+    },
+  } });
+  r.audio.define('a', { src: ['a.mp3', 'fallback.mp3'] });
+  r.audio.define('b', { src: 'b.mp3' });
+  const loading = r.audio.loadAll(() => { reports++; });
+  await flush();
+  assert.deepEqual(started, ['a.mp3']);
+  r.audio.dispose();
+  const p = await loading;
+  assert.deepEqual([p.done, p.failed, p.total], [2, 2, 2]);
+  assert.equal(signals[0].aborted, true);
+  assert.equal(reports, 0);
+  assert.equal(r.ctx.state, 'running', 'the application owns this context');
+  assert.equal(r.audio.cache.entries.size, 0);
+  assert.equal(r.audio.isLoaded('a'), false);
+  assert.deepEqual(started, ['a.mp3']);
+});
+
+test('loading: a decode that completes after disposal cannot restore the buffer or issue progress', async () => {
+  const r = rig({ eager: true });
+  await r.audio.support.probeDecoding(r.audio.context);
+  let decode!: (b: AudioBuffer) => void, reports = 0;
+  r.ctx.decodeAudioData = () => new Promise(resolve => { decode = resolve; });
+  r.audio.define('a', { src: { bytes: encodeTestBytes('mp3', 1), key: 'clip' } });
+  const loading = r.audio.load('a', () => { reports++; });
+  await flush();
+  const entry = r.audio.record('a')!.entries[0][0]!;
+  r.audio.dispose();
+  assert.equal((await loading).failed, 1);
+  decode(r.ctx.createBuffer(1, 10, r.ctx.sampleRate));
+  await flush();
+  assert.equal(reports, 0);
+  assert.equal(entry.buffer, null);
+  assert.equal(entry.refs, 0);
+  assert.equal(r.audio.record('a')!.entries[0][0], null);
+  assert.equal(r.audio.cache.readyCount(), 0);
+});
+
+test('loading: only the last release aborts a shared file and frees its slot for queued work', async () => {
+  const signals: AbortSignal[] = [];
+  const r = rig({ audio: {
+    loadConcurrency: 1,
+    fetch: (_url, { signal }) => { signals.push(signal); return new Promise(() => {}); },
+  } });
+  r.audio.define('a', { src: ['same.mp3', 'fallback.mp3'] });
+  r.audio.define('b', { src: 'same.mp3' });
+  r.audio.define('c', { src: { bytes: encodeTestBytes('mp3', 1) } });
+  const loading = r.audio.loadAll();
+  await flush();
+  r.audio.unload('a');
+  assert.equal(signals[0].aborted, false);
+  r.audio.unload('b');
+  assert.equal(signals[0].aborted, true);
+  assert.equal((await loading).failed, 2);
+  assert.equal(signals.length, 1);
+  assert.ok(r.audio.isLoaded('c'));
+  r.audio.dispose();
 });
 
 test('loading: format choice by decode probes, fallback on fetch and decode failure, bytes', async () => {
@@ -246,6 +449,48 @@ test('loading: language selection with fallback, and switching language', async 
 });
 
 // ---------------------------------------------------------------- voices
+
+test('voices: raw event overflow drops no onEnd and a refused play still has none', () => {
+  const r = rig({ eager: true });
+  clip(r, 'shot', 1, { maxInstances: 1, steal: 'refuse' });
+  const ended: [Sound, string][] = [];
+  const onEnd = (sound: Sound, reason: string): void => { ended.push([sound, reason]); };
+  const first = r.audio.play('shot', { onEnd });
+  for (let i = 0; i < r.audio.events.capacity; i++) assert.equal(r.audio.play('shot', { onEnd }).playing, false);
+  step(r, 1.1);
+  assert.equal(first.state, 'ended');
+  assert.equal(r.audio.events.dropped, 1);
+  assert.equal(r.audio.play('missing', { onEnd }).playing, false);
+  step(r, 0.1);
+  assert.equal(r.audio.events.length, 0);
+  assert.equal(r.audio.events.dropped, 1, 'refusal between updates');
+  step(r, 0.1);
+  assert.equal(r.audio.events.dropped, 0);
+  assert.equal(r.audio.stats.eventsDropped, 2);
+  assert.equal(ended.length, 1);
+  assert.ok(ended[0][0] === first);
+  assert.equal(ended[0][1], 'ended');
+});
+
+test('voices: onEnd survives more steals than event slots and can play again during delivery', () => {
+  const r = rig({ eager: true, audio: { maxVirtualVoices: 1 } });
+  clip(r, 'shot', 1, { maxInstances: 1 });
+  const played: Sound[] = [], got: number[] = [];
+  const onEnd = (sound: Sound, reason: string): void => {
+    assert.equal(reason, 'stolen');
+    assert.ok(sound === played[got.length]);
+    got.push(sound.id);
+    if (got.length === 1) r.audio.play('shot');
+  };
+  const count = r.audio.events.capacity + 3;
+  for (let i = 0; i < count; i++) played.push(r.audio.play('shot', { onEnd }));
+  assert.equal(got.length, 0);
+  step(r, 0.01);
+  assert.equal(got.length, count - 1);
+  assert.equal(r.audio.events.dropped, count - r.audio.events.capacity);
+  step(r, 0.01);
+  assert.deepEqual(got, played.map(s => s.id));
+});
 
 test('voices: start, position, end event, onEnd callback, ended sounds are no-ops', () => {
   const r = rig({ eager: true });

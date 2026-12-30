@@ -42,7 +42,7 @@ import {
   ALPHA_BLEND, buildResolvedMaterialTables, checkMaterialOverride, coatCode, declaresCoat, declaresOptional, optional, FEATURE_CLEARCOAT, FEATURE_GLASS,
   FEATURE_THICKNESS_MAP,
   FEATURE_TRANSMISSION_MAP, geometryFeatures, impostorFeatures, materialFeatures, materialFeatures2, materialGroupKeys, materialHookGroup, materialHookIds, materialHookTextures, materialOptions, materialSamplerState, needsMaterialOptions, samplerKey, type MaterialHook, type MaterialSet,
-  type MaterialTables, type SamplerState,
+  maskTextures, type MaterialTables, type SamplerState,
   type ExtensionTextures,
 } from '../materials.ts';
 import { buildMeshArena, INDEX_U32, LAYOUT_SKINNED, type MeshArena } from '../meshes.ts';
@@ -571,6 +571,7 @@ async function fillGlScene(
   writeGlTable(gl, params, 0, tables.data.buffer, tables.data.byteOffset, tables.data.byteLength);
   const materials: MaterialSet<GlTable, GlMaterialGroup> = {
     params, count: n, bindGroups: groups, shadowBindGroups: groups, keys, featuresOf: tables.featuresOf, features2Of: tables.features2Of, bindGroupOf, alphaOf: tables.alphaOf,
+    maskTextures: maskTextures(content.materials, tables.alphaOf),
     doubleSidedOf: tables.doubleSidedOf, uvFold: tables.uvFold, uv: tables.uv, uvBakeOf: tables.uvBakeOf, names: tables.names,
     data: tables.data, shared: tables.shared, dirtyFirst: 0, dirtyEnd: 0, version: 0, animatedOf: tables.animatedOf, unseen: tables.unseen, unseenIdentity: tables.unseenIdentity,
     // The hooks' fields, as materials-webgpu.ts createMaterialSet carries them: the dynamic set picks a hooked material's

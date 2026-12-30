@@ -125,30 +125,36 @@ export function listen(
   return { destroy, receive };
 }
 
-/** One subscription per scene. A later canvas draw can switch cameras without reinstalling listeners. */
-export function connect(scene: DrawScene, canvas: HTMLCanvasElement, queue: PointerEvent[]): void {
+/** Only the scene on the canvas listens. A camera change alone leaves its captures intact. */
+export function connect(scene: DrawScene, queue: PointerEvent[]): void {
+  if (scene.destroyed) return;
   attachPicking(scene);
-  if (!scene.camera) {
-    // Keep recording the first press until a canvas draw supplies the projection.
-    scene.replay = () => {
-      scene.replay = undefined;
-      connect(scene, canvas, queue);
-    };
-    return;
+  const link = scene.link!;
+  scene.replay = first => {
+    scene.unlisten?.();
+    const route = activate(scene, link.canvas as HTMLCanvasElement);
+    scene.unlisten = route.destroy;
+    if (first) for (const event of queue) route.receive(event);
+    queue.length = 0;
+  };
+  if (link.shown === scene) scene.replay(true);
+  else if (link.shown !== undefined) {
+    scene.unlisten?.();
+    queue.length = 0;
   }
-  scene.unlisten?.();
+}
+
+function activate(scene: DrawScene, canvas: HTMLCanvasElement) {
   const link = scene.link!;
   // Capture already owns the press and releases it even when the sprite removes itself.
-  const route = listen(canvas, link.engine as Engine2D, scene, () => scene.camera, (event, held) => {
+  return listen(canvas, link.engine as Engine2D, scene, () => link.camera, (event, held) => {
     const { target, type, originalEvent, pointerId, x, y } = event;
     if (type === 'cancel') return;
     const click = type === 'up' && held === target && event.hit === target;
     const value = { object: target, pointerId, x, y, button: originalEvent.button };
     const kind = type === 'enter' ? 'pointerover' : type === 'leave' ? 'pointerout' : `pointer${type}` as const;
-    const notify = (fn: (e: typeof value) => void) => { if (target.alive) fn(value); };
+    const notify = (fn: (e: typeof value) => void) => { if (link.shown === scene && target.alive) fn(value); };
     target.listeners?.get(kind)?.forEach(notify);
     if (click && target.alive) target.listeners?.get('click')?.forEach(notify);
   }, { viewport: link.viewport });
-  scene.unlisten = route.destroy;
-  for (const event of queue) route.receive(event);
 }

@@ -112,11 +112,17 @@ const euler: Check = (v, p) => {
   return [...v.slice(0, 3).map((x, i) => num()(x, `${p}[${i}]`)), oneOf('XYZ', 'YXZ', 'ZXY', 'ZYX', 'YZX', 'XZY')(v[3], `${p}[3]`)];
 };
 
-const light = record({
+const lightFields = record({
   slot: int(0, 0xffff), 'name?': id, kind: oneOf('point', 'spot', 'directional'), color: vec(3), intensity: num(0),
-  'position?': vec(3), 'direction?': vec(3), 'range?': num(0), 'innerAngle?': num(0, Math.PI), 'outerAngle?': num(0, Math.PI),
+  'position?': vec(3), 'direction?': vec(3), 'range?': num(0), 'radius?': num(0), 'innerAngle?': num(0, Math.PI), 'outerAngle?': num(0, Math.PI),
   layer: int(0, 0xffffffff), channels: int(0, 0xffffffff), castShadows: bool, visible: bool, 'tags?': tags,
 });
+
+const light: Check = (v, p) => {
+  const out = lightFields(v, p) as Record<string, unknown>;
+  if (out.kind === 'directional' && out.radius !== undefined) fail(`${p}.radius: a directional light has no radius`);
+  return out;
+};
 
 const node = record({
   id, 'name?': str, 'parent?': id, position: vec(3), rotation: vec(4), 'euler?': euler, scale, visible: bool,

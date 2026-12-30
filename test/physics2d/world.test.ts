@@ -392,3 +392,42 @@ test('the 900-tick playground replay agrees after snapshot restores', () => {
   assert.ok(result.ccdHits >= 5);
   assert.ok(result.eventCount > 20);
 });
+
+test('CCD contacts report impact data once and end on separation, also across restore', () => {
+  for (const ballFirst of [true, false]) {
+    const w = new World2D({ ...config, gravity: [0, 0] });
+    const circle = () => w.createBody({ ccd: true, velocity: [120, 0], shape: circleShape2D(0.1), restitution: 1 });
+    const wall = () => w.createBody({ type: 'static', x: 1, shape: boxShape2D(0.1, 10) });
+    const [ball, target] = ballFirst ? [circle(), wall()] : [wall(), circle()].reverse();
+    let hits = 0;
+    ball.on('contact', hit => {
+      assert.ok(hit.other === target);
+      near(hit.speed, 120);
+      near(hit.point.x, 0.95); near(hit.point.y, 0);
+      near(hit.normal.x, 1); near(hit.normal.y, 0);
+      hits++;
+    });
+    target.on('contact', hit => near(hit.normal.x, -1));
+    w.stepFixed();
+    assert.equal(w.stats.ccdHits, 1);
+    assert.deepEqual(eventTypes(w), [CONTACT_BEGIN_2D]);
+    const impact = w.snapshot();
+    for (const restore of [false, true]) {
+      if (restore) w.restore(impact);
+      w.stepFixed();
+      assert.deepEqual(eventTypes(w), [CONTACT_END_2D]);
+      w.stepFixed();
+      assert.deepEqual(eventTypes(w), []);
+    }
+    assert.equal(hits, 1);
+  }
+});
+
+test('a CCD hit followed by a resting contact gives no second begin', () => {
+  const w = new World2D({ ...config, gravity: [0, 0] });
+  w.createBody({ type: 'static', x: 1, shape: boxShape2D(0.1, 10) });
+  w.createBody({ ccd: true, velocity: [120, 0], shape: circleShape2D(0.1) });
+  w.step(3 * w.timestep);
+  assert.deepEqual(eventTypes(w), [CONTACT_BEGIN_2D]);
+  assert.equal(w.stats.contacts, 1);
+});

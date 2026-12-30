@@ -259,9 +259,11 @@ export function createMenu(options: MenuOptions): Menu {
   }
 
   function itemAt(x: number, y: number): number {
+    if (toUi) toUi(x, y, point);
+    else { point.x = x; point.y = y; }
     for (let i = 0; i < items.length; i++) {
       const b = items[i].box;
-      if (!items[i].hidden && x >= b.x && x < b.x + b.width && y >= b.y && y < b.y + b.height) return i;
+      if (!items[i].hidden && point.x >= b.x && point.x < b.x + b.width && point.y >= b.y && point.y < b.y + b.height) return i;
     }
     return -1;
   }
@@ -284,19 +286,20 @@ export function createMenu(options: MenuOptions): Menu {
     for (let s = 0; s < capacity && open; s++) {
       if (held[s] !== 0 && (!p.used[s] || p.id[s] !== heldId[s])) held[s] = 0;
       if (!p.used[s]) continue;
-      if (toUi) toUi(p.x[s], p.y[s], point);
-      else { point.x = p.x[s]; point.y = p.y[s]; }
-      const over = itemAt(point.x, point.y);
       // Contact of the primary button (a touch and a pen tip report button 0).
       if (p.began[s] && ((p.pressed[s] | p.buttons[s]) & 1)) {
-        held[s] = over < 0 ? -1 : over + 1;
+        const down = itemAt(p.downX[s], p.downY[s]);
+        held[s] = down < 0 ? -1 : down + 1;
         heldId[s] = p.id[s];
         p.owner[s] = OWNER_MENU;
-        if (over >= 0) {
-          heldValue[s] = items[over].value;
-          setFocus(over);
+        if (down >= 0) {
+          heldValue[s] = items[down].value;
+          setFocus(down);
         }
-      } else if (held[s] === 0 && s === p.mouse && !p.buttons[s] && (p.dx[s] !== 0 || p.dy[s] !== 0) && over >= 0) {
+      }
+      // The press and release can share one frame. Leave point at the current position for sliders and choices.
+      const over = itemAt(p.x[s], p.y[s]);
+      if (held[s] === 0 && s === p.mouse && !p.buttons[s] && (p.dx[s] !== 0 || p.dy[s] !== 0) && over >= 0) {
         setFocus(over);
       }
       const index = held[s] - 1;
@@ -317,7 +320,7 @@ export function createMenu(options: MenuOptions): Menu {
   /** Whether direction d acts this frame: on the press, then repeating while held. */
   function fires(d: number): boolean {
     const action = bundle.actions[DIRECTIONS[d]];
-    if (action.pressed) {
+    if (action.pressedThisFrame) {
       nextRepeat[d] = REPEAT_AFTER;
       return true;
     }
@@ -378,7 +381,7 @@ export function createMenu(options: MenuOptions): Menu {
     update() {
       if (!open) return;
       const a = bundle.actions;
-      if (a.cancel.pressed) return menu.cancel();
+      if (a.cancel.pressedThisFrame) return menu.cancel();
       pointers();
       if (!open) return;
       if (fires(0)) step(-1);
@@ -386,7 +389,7 @@ export function createMenu(options: MenuOptions): Menu {
       const usable = !items[focus].hidden;
       if (fires(2) && usable) adjust(focus, -1);
       if (fires(3) && usable) adjust(focus, 1);
-      if (a.confirm.pressed && usable) press(focus);
+      if (a.confirm.pressedThisFrame && usable) press(focus);
       view?.layout();
     },
 

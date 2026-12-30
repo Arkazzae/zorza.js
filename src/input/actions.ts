@@ -35,6 +35,7 @@ import {
 } from './codes.ts';
 import { READ_HALF_NEG, READ_HALF_POS, READ_VECTOR, parseBinding, type ParsedBinding } from './binding-spec.ts';
 import type { Input, InputProcessor } from './input.ts';
+import { actionHistory } from './recorder.ts';
 
 const ACTION_BUTTON = 0;
 const ACTION_AXIS = 1;
@@ -153,15 +154,17 @@ export interface ActionContext {
 }
 
 /**
- * A named action. Every read is this frame's value (this tick's with fixedStep) and allocates nothing; the object
- * stays valid for the life of its map.
+ * A named action. With fixedStep, transitions follow the tick except for pressedThisFrame.
+ * Reads allocate nothing. The object stays valid for the life of its map.
  */
 export interface Action {
   readonly name: string;
   readonly kind: ActionKind;
   readonly context: ActionContext;
-  /** Started this frame (by the action's interaction: a press, or a tap, double tap or long press firing). */
+  /** Started this frame (this tick with fixedStep) by a press, tap, double tap or long press. */
   readonly pressed: boolean;
+  /** Started in the latest beginFrame(), even with fixedStep. Reading this leaves pending tick edges intact. */
+  readonly pressedThisFrame: boolean;
   readonly released: boolean;
   /** Active by the action's interaction: for 'press' (the default) while a binding is down, for 'hold' after holdTime. */
   readonly held: boolean;
@@ -257,6 +260,7 @@ class MapCore {
   readonly ops: MapOps;
   aKind = new Uint8Array(0);
   aEdges = new Uint8Array(0);
+  aFrameEdges = new Uint8Array(0);
   aActive = new Uint8Array(0);
   aVal = new Float32Array(0);
   aRaw = new Uint8Array(0);
@@ -284,6 +288,7 @@ class ActionObject implements Action {
   get kind(): ActionKind { return KIND_NAMES[this.core.aKind[this.i]]; }
   get context(): ActionContext { return this.core.ops.context(this.i); }
   get pressed(): boolean { return (this.core.aEdges[this.i] & EDGE_PRESSED) !== 0; }
+  get pressedThisFrame(): boolean { return (this.core.aFrameEdges[this.i] & EDGE_PRESSED) !== 0; }
   get released(): boolean { return (this.core.aEdges[this.i] & EDGE_RELEASED) !== 0; }
   get held(): boolean { return this.core.aActive[this.i] === 1; }
   get value(): number { return this.core.aVal[this.i * 2]; }
@@ -344,6 +349,16 @@ export function createActionMap(input: Input): ActionMap {
 
   let dirty = true;
   let compiledVersion = -1;
+  const history = {
+    hashViews: [] as Uint8Array[],
+    fields() {
+      if (dirty || compiledVersion !== input.controlsVersion) compile();
+      // Armed bindings and chords distinguish a held input from one suppressed by another context.
+      const state = [aRaw, aActive, aLong, aDoubled, aPressStart, aLastTap, eArmed, eChord, ePrev];
+      if (input.fixedStep) state.push(aPending, aEdges);
+      return state;
+    },
+  };
 
   // Capture.
   let capAction = -1, capSlot = 0, capOpts: CaptureOptions = {}, capDevices = 0, capCancel = -1;
@@ -382,7 +397,9 @@ export function createActionMap(input: Input): ActionMap {
     aFrameEdges = g8(aFrameEdges);
     aPending = input.fixedStep ? g8(aPending) : aFrameEdges;
     aEdges = input.fixedStep ? g8(aEdges) : aFrameEdges;
-    core.aKind = aKind; core.aEdges = aEdges; core.aActive = aActive; core.aVal = aVal; core.aRaw = aRaw; core.aPressStart = aPressStart;
+    core.aKind = aKind; core.aEdges = aEdges; core.aFrameEdges = aFrameEdges;
+    core.aActive = aActive; core.aVal = aVal; core.aRaw = aRaw; core.aPressStart = aPressStart;
+    history.hashViews = [aRaw, aActive, aFrameEdges, new Uint8Array(aVal.buffer), new Uint8Array(aPressStart.buffer)];
     for (let i = 0; i < n; i++) {
       const a = actions[i];
       aKind[i] = a.kind; aMode[i] = a.mode; aTap[i] = a.tapMs; aDouble[i] = a.doubleMs; aHold[i] = a.holdMs; aActuation[i] = a.actuation;
@@ -1005,6 +1022,7 @@ export function createActionMap(input: Input): ActionMap {
     },
   };
 
+  actionHistory.set(map, history);
   input.addProcessor(map);
   return map;
 }

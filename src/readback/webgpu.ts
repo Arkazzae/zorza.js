@@ -133,8 +133,8 @@ export function createCopier(r: Renderer, core: SceneCore): ReadbackCopier {
         const t = targets();
         if (t === null || !t.sceneDepthValid || t.sceneDepth === null || (t.sceneDepth.usage & GPUTextureUsage.COPY_SRC) === 0) return null;
         texture = t.sceneDepth;
-        width = t.renderWidth;
-        height = t.renderHeight;
+        width = t.sceneDepthWidth;
+        height = t.sceneDepthHeight;
       } else {
         texture = request.target < 0 ? context.getCurrentTexture() : (scene.viewTargets[request.target] as RenderScene['viewTargets'][number]).texture;
         width = texture.width;

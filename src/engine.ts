@@ -48,11 +48,7 @@ import type { ViewRect, PointerViews } from './scene-contract/views.ts';
 import type { EngineViews } from './engine-views.ts';
 import type { FrameQueue } from './engine-frame-queue.ts';
 export type { FrameCompletion, FrameQueue } from './engine-frame-queue.ts';
-import type { WebGpuBackend } from './render/webgpu-backend.ts';
 import type { Emitter, EmitterOptions, ParticleKinds, Particles } from './fx/particles.ts';
-import type { ParticleSystemCore } from './fx/particle-system.ts';
-import type { GlBackend } from './render/gl/renderer.ts';
-import type { GlRenderScene } from './render/gl/scene.ts';
 import { resolveAttachments, useStretchAttachments, type Attachments } from './scene/attachments.ts';
 import { flushRemovals } from './scene/lifecycle.ts';
 import type { EditQueue, SceneEdit } from './scene/edits.ts';
@@ -622,7 +618,7 @@ export interface Engine {
    * Runs the requestAnimationFrame loop: each frame calls `update(dt, time)`, then draws `scene` through `camera`.
    * `dt` is in seconds: 0 on the engine's first frame, then the time since the last frame, at most 0.1 (exactly
    * `fixedDt` when that option is set). `time` is the sum of the `dt` so far, in seconds. `after` runs once the frame
-   * is submitted. A second call while running swaps the scene, camera and functions. The loop stops by itself before
+   * is submitted. A second call swaps the scene, camera and functions for the next frame. The loop stops by itself before
    * its next frame when its scene is destroyed; start it again with another scene. Throws `EngineError` for a
    * destroyed engine or scene.
    */
@@ -645,13 +641,6 @@ export interface Engine {
 /** The engines on each canvas, oldest first: the last one holds it. */
 const holders = new WeakMap<object, object[]>();
 // } development only
-
-/** A live scene has `destroyed === false`: anything else is a destroyed one, or no scene (a promise, mostly). */
-function checkScene(what: string, scene: Scene | null | undefined): void {
-  if (scene?.destroyed === false) return;
-  if (scene?.destroyed) fail(`${what}: the scene was destroyed`);
-  fail(`${what}: expected a Scene; did you await engine.createScene()?`);
-}
 
 /** What a live engine's methods reach; destroy() sets it to null. */
 interface EngineState {
@@ -768,6 +757,13 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
   let st: EngineState | null = { backend, canvas };
   /** Scenes created and not destroyed: the engine releases them with itself. */
   const scenes = new Set<Scene>();
+  // Check ownership before advancing the clock or letting an update touch a foreign scene.
+  const checkScene = (what: string, scene: Scene): void => {
+    if (scenes.has(scene)) return;
+    if (scene?.destroyed) fail(`${what}: the scene was destroyed`);
+    if (scene?.destroyed === false) fail(`${what}: the scene belongs to another engine`);
+    fail(`${what}: expected a Scene; did you await engine.createScene()?`);
+  };
   const modelScenes = new WeakMap<Scene, SceneModels>();
   /** The edits of every editable scene, published one at a time in commit order (RFC 22), once one was created. */
   let editing: { readonly edits: typeof import('./engine-edits.ts'); readonly queue: EditQueue } | null = null;
@@ -919,7 +915,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     checkScene('prepareViews', scene);
     const { createEngineViews } = await import('./engine-views.ts');
     if (st === null || scene.destroyed) fail('prepareViews: the engine or the scene was destroyed while the views were prepared');
-    cameraViews ??= createEngineViews(() => st?.backend ?? null, clock, time, syncMemory, advanceScene);
+    cameraViews ??= createEngineViews(() => st?.backend ?? null, clock, time, syncMemory, advanceScene, view, showCanvas);
     return cameraViews.prepareViews(scene, views);
   };
 
@@ -932,15 +928,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     // } development only
     follow?.apply();
     if (!st || scene.destroyed) return;
-    const rendered = cameraViews.frameViews(scene, list, now, update);
-    if (rendered !== null) {
-      const shown = cameraViews.pointerViews(rendered);
-      if (shown !== undefined) showCanvas(scene, shown);
-    }
-    const labels = scene.destroyed ? null : scene.labelHost.labels;
-    stats.anchors = labels?.count ?? 0;
-    stats.anchorsVisible = 0;
-    if (labels !== null && rendered !== null) cameraViews!.labelsInViews(view, stats, labels, list, rendered.canvasWidth, rendered.canvasHeight);
+    cameraViews.frameViews(scene, list, now, update);
   };
 
   const stopLoop = (): void => {
@@ -952,20 +940,22 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
 
   const loop = (now: number): void => {
     if (!running) return;
-    const scene = loopScene!;
+    // start() in update changes the next frame, including its after callback.
+    const scene = loopScene!, after = loopAfter;
     if (scene.destroyed) { stopLoop(); return; }
     raf = requestAnimationFrame(loop);
     frame(scene, loopCamera!, now, loopUpdate);
     // Destroyed in the update, the engine or the scene ended the frame early: nothing was submitted.
     if (st === null) return;
     if (scene.destroyed) { if (loopScene === scene) stopLoop(); return; }
-    if (loopAfter) loopAfter();
+    after?.();
   };
 
   /** The part of createScene after its checks, under the hold on the environment. */
   const buildScene = async (e: EngineState, given: SceneInput, options: SceneOptions | undefined): Promise<Scene> => {
     const particles = options?.particles;
-    const kinds = particles === undefined ? undefined : (await import('./fx/particle-system.ts')).particleList(particles);
+    const effects = particles === undefined ? undefined : await import('./fx/scene-particles.ts');
+    const kinds = effects?.particleList(particles!);
     const reserve = options?.reserveVolumes, boxes = options?.volumes ?? (reserve ? [] : undefined);
     const volumeModule = boxes === undefined ? null : await import('./scene/volume-object.ts');
     const volumes = boxes === undefined ? undefined : volumeModule!.volumeList(boxes, reserve);
@@ -1016,71 +1006,37 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
     // Start the optional module in the same round as the scene methods. The final store decides if we need it.
     const stretch = mayStretch(content, sceneOptions, e.backend.backend === 'webgl2') ? loadStretchAttachments() : null;
     void stretch?.catch(() => {});
-    let internal: SceneCore | undefined, wrapScene: typeof import('./engine-scene.ts').wrapScene;
-    let screenModule: typeof import('./scene/screen-object.ts') | undefined;
+    let internal: SceneCore | undefined;
     try {
       internal = await e.backend.createScene(content, sceneOptions, runtime);
       internal.host = [e.backend, time];
       if (sceneOptions?.clusterVisibility || content.meshes.some(m => m.clusterLod)) {
         internal.dynamic.clusterDraws = new (await import('./render/cluster-draws.ts')).ClusterDraws(content.meshes, sceneOptions?.clusterVisibility);
       }
-      ({ wrapScene } = await runtime);
-      screenModule = await screenObjects;
+      const { wrapScene } = await runtime, screenModule = await screenObjects;
       if (internal.dynamic.st !== null) await (stretch ?? loadStretchAttachments());
-    } catch (err) {
-      // A failed build released itself. If the scene methods failed to load, release the completed build.
-      if (internal !== undefined) { e.backend.releaseScene(internal); syncMemory(e.backend); }
-      if (st === null) { syncMemory(e.backend); fail('createScene: the engine was destroyed while the scene was loading'); }
-      throw err;
-    }
-    if (st === null) {
-      // Destroyed while this scene loaded (a destroyed device turns the rest of the build into no-ops): nothing of it may stay.
-      e.backend.releaseScene(internal);
+      const fx = st && effects ? await effects.attachParticles(e.backend, internal, kinds!) : null;
+      if (st === null) destroyedEngine('createScene');
+      stats.sceneBuildMs = internal.buildMs;
+      const editor = sceneOptions?.editable === true ? editing!.edits.createEditor(e.backend, internal, content, editing!.queue) : null;
+      // Picking's copies follow the meshes edits add, replace, update and release.
+      // Not a closure here: it would share this call's scope with the closures the Scene keeps, and so hand them `internal`.
+      if (editor !== null && picker !== null && meshPicking !== null) meshPicking.followEdits(editor, picker, internal.meshArena!);
+      const scene = wrapScene(e.backend, internal, releaseScene, fx, picker, editor, meshPicking, linePicking, {
+        canvas, camera: (s) => (shownScene === s ? shownCamera : null),
+      }, lightsByName, content.materials?.map(m => m.name), models, volumeModule?.volumeObjects, editor ? editing!.edits.editableMaterials : undefined, groupModule, screenModule);
+      if (models) modelScenes.set(scene, models);
+      if (editor !== null) sceneEditors.set(scene, editor);
+      scenes.add(scene);
       syncMemory(e.backend);
-      fail('createScene: the engine was destroyed while the scene was loading');
+      return scene;
+    } catch (error) {
+      // The backend owns a failed build. Once it returns, every later stage shares this cleanup point.
+      if (internal !== undefined) e.backend.releaseScene(internal);
+      syncMemory(e.backend);
+      if (st === null) fail('createScene: the engine was destroyed while the scene was loading');
+      throw error;
     }
-    // Particles (ARCHITECTURE §18): their pipelines or programs and buffers, as load work of this scene.
-    let fx: ParticleSystemCore | null = null;
-    if (sceneOptions?.particles !== undefined) {
-      const backend = e.backend;
-      try {
-        if (backend.backend === 'webgpu') {
-          // Loaded with the first scene that has particles: a game without them does not download the module.
-          const { createParticles } = await import('./fx/particles.ts');
-          const system = await createParticles((backend as WebGpuBackend).renderer, internal as RenderScene, sceneOptions.particles);
-          fx = system;
-          if (st !== null) (internal as RenderScene).effects = system;
-        } else {
-          const { createGlParticles } = await import('./fx/particles-gl.ts');
-          const system = await createGlParticles((backend as GlBackend).particleHost, internal as GlRenderScene, sceneOptions.particles);
-          fx = system;
-          if (st !== null) (internal as GlRenderScene).effects = system;
-        }
-      } catch (err) {
-        e.backend.releaseScene(internal);
-        syncMemory(e.backend);
-        if (st === null) fail('createScene: the engine was destroyed while the scene was loading');
-        throw err;
-      }
-      if (st === null) {
-        e.backend.releaseScene(internal);
-        syncMemory(e.backend);
-        fail('createScene: the engine was destroyed while the scene was loading');
-      }
-    }
-    stats.sceneBuildMs = internal.buildMs;
-    const editor = sceneOptions?.editable === true ? editing!.edits.createEditor(e.backend, internal, content, editing!.queue) : null;
-    // Picking's copies follow the meshes edits add, replace, update and release.
-    // Not a closure here: it would share this call's scope with the closures the Scene keeps, and so hand them `internal`.
-    if (editor !== null && picker !== null && meshPicking !== null) meshPicking.followEdits(editor, picker, internal.meshArena!);
-    const scene = wrapScene(e.backend, internal, releaseScene, fx, picker, editor, meshPicking, linePicking, {
-      canvas, camera: (s) => (shownScene === s ? shownCamera : null),
-    }, lightsByName, content.materials?.map(m => m.name), models, volumeModule?.volumeObjects, editor ? editing!.edits.editableMaterials : undefined, groupModule, screenModule);
-    if (models) modelScenes.set(scene, models);
-    if (editor !== null) sceneEditors.set(scene, editor);
-    scenes.add(scene);
-    syncMemory(e.backend);
-    return scene;
   };
 
   const engine: Engine = {
@@ -1159,11 +1115,7 @@ export async function createEngine(canvas: HTMLCanvasElement | OffscreenCanvas, 
       running = true;
       raf = requestAnimationFrame(loop);
     },
-    stop() {
-      running = false;
-      if (raf !== 0) cancelAnimationFrame(raf);
-      raf = 0;
-    },
+    stop: stopLoop,
     destroy() {
       const e = st;
       if (e === null) return;

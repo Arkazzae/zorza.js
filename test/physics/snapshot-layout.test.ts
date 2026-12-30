@@ -108,3 +108,59 @@ test('invalid contact and manifold capacities are refused before resizing the st
     }, /does not match this world/);
   }
 });
+
+test('shape slots follow collider lifetime, including shared shapes and recycled slots', () => {
+  const w = new World({ maxBodies: 4 });
+  for (let i = 0; i < 10_000; i++) w.createBody({ shape: boxShape(1, 1, 1) }).remove();
+  assert.equal(w.shapes.length, 0);
+  const a = w.createBody(), b = w.createBody(), shared = sphereShape(1), permanent = boxShape(2, 2, 2);
+  const first = a.addCollider({ shape: shared }), second = b.addCollider({ shape: shared });
+  b.addCollider({ shape: permanent });
+  a.removeCollider(first);
+  assert.ok(w.shapes.includes(shared));
+  b.removeColliders([second]);
+  assert.ok(!w.shapes.includes(shared));
+  for (let i = 0; i < 100; i++) a.removeCollider(a.addCollider({ shape: sphereShape(1) }));
+  assert.ok(w.shapes.length <= 2);
+  assert.ok(w.shapes.includes(permanent));
+  b.remove();
+  assert.equal(w.shapes.length, 0);
+});
+
+test('a copy of a snapshot restores the captured shapes after churn and branch changes', () => {
+  const w = new World({ maxBodies: 4 });
+  const a = sphereShape(1), b = sphereShape(2);
+  const body = w.createBody({ shape: a });
+  const old = w.snapshot().slice();
+  body.remove();
+  const next = w.createBody({ shape: b });
+  const newer = w.snapshot().slice();
+  next.remove();
+  for (let i = 0; i < 100; i++) w.createBody({ shape: boxShape(1, 1, 1) }).remove();
+  const transient = boxShape(3, 3, 3);
+  w.createBody({ shape: transient });
+  for (const [bytes, shape, distance] of [[old, a, 3], [newer, b, 2], [old, a, 3]] as const) {
+    w.restore(bytes);
+    assert.ok(!w.shapes.includes(transient));
+    assert.ok(w.shapes[w.colliders.shape[0]] === shape);
+    assert.equal(w.rayCast({ from: [-4, 0, 0], to: [4, 0, 0] })?.distance, distance);
+    assert.equal(firstDiff(w.snapshot(), bytes), -1);
+  }
+});
+
+test('shape slot reuse after restore is independent of removal order on a discarded branch', () => {
+  const w = new World({ maxBodies: 4, maxColliders: 8 });
+  const body = w.createBody();
+  const add = () => body.addCollider({ shape: sphereShape(1) });
+  const first = add(), second = add();
+  add();
+  body.removeColliders([first, second]);
+  const saved = w.snapshot();
+  function branch(): number[] {
+    add(); add();
+    return Array.from(w.colliders.shape);
+  }
+  const slots = branch();
+  w.restore(saved);
+  assert.deepEqual(branch(), slots);
+});

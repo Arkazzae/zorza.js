@@ -15,6 +15,7 @@
 import { parseBaseToc, tocFields } from './pack-toc-check.ts';
 import { authored, optionalFields, readOptionalFields } from './pack-toc-optional.ts';
 import { inflate, unpackToc } from './pack-inflate.ts';
+import { deferred, streamSections } from './stream-sections.ts';
 import { placeMesh } from './place-copies.ts';
 import {
   CLIP_ENCODING_REDUCED_Q16,
@@ -130,24 +131,6 @@ function restoreDensity(source: Uint8Array, slice: number, owned: boolean): Uint
   return density;
 }
 
-interface Deferred<T> {
-  promise: Promise<T>;
-  resolve: (v: T) => void;
-  reject: (e: unknown) => void;
-}
-
-function deferred<T>(): Deferred<T> {
-  let resolve!: (v: T) => void;
-  let reject!: (e: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  // Marked handled: a failure nobody waits for must not become an unhandled rejection.
-  promise.catch(() => {});
-  return { promise, resolve, reject };
-}
-
 // ---------------------------------------------------------------------------
 // Opening
 
@@ -190,7 +173,7 @@ export async function openPack(buffer: ArrayBuffer | Uint8Array, options: OpenPa
   };
   // A predicted section is always compressed. In buffer mode this decode owns
   // its inflated allocation, so it can reverse the predictor without a copy.
-  return new Pack(header, toc, load, () => {}, Promise.resolve(), verify,
+  return new Pack(header, toc, load, undefined, Promise.resolve(), verify,
     async (index, slice) => {
       const owned = toc.sections[index].codec === 'deflate-raw';
       const data = await load(index);
@@ -210,8 +193,7 @@ export async function openPackStream(stream: ReadableStream<Uint8Array>, options
   const reader = stream.getReader();
   const opened = deferred<Pack>();
   const finished = deferred<void>();
-  let sections: Deferred<Uint8Array>[] = [];
-  const released = new Set<number>();
+  let sections: ReturnType<typeof streamSections> | undefined;
   let completeSections = 0; // sections whose bytes are complete settle through their own decode
 
   const pump = async (): Promise<void> => {
@@ -231,11 +213,11 @@ export async function openPackStream(stream: ReadableStream<Uint8Array>, options
       completeSections = i + 1;
       const p = decodeSection(s, stored, verify, (options as { init?: RequestInit }).init).then(
         (bytes) => {
-          if (!released.has(i)) sections[i].resolve(bytes);
+          sections!.resolve(i, bytes);
           options.onSection?.(i, bytes);
         },
         (e: unknown) => {
-          sections[i].reject(e);
+          sections!.reject(i, e);
           throw e;
         },
       );
@@ -279,16 +261,8 @@ export async function openPackStream(stream: ReadableStream<Uint8Array>, options
             const h = header as PackHeader;
             toc = await readToc(h, t);
             total = packFileLength(h, toc);
-            const list = toc.sections;
-            sections = list.map(() => deferred<Uint8Array>());
-            const load = (i: number): Promise<Uint8Array> =>
-              released.has(i) ? Promise.reject(new PackError(`pack: section '${list[i].name}' was released`)) : sections[i].promise;
-            const drop = (i: number): void => {
-              if (released.has(i)) return;
-              released.add(i);
-              sections[i] = deferred<Uint8Array>(); // drops the reference to the decoded bytes
-            };
-            opened.resolve(new Pack(h, toc, load, drop, finished.promise, verify));
+            sections = streamSections(toc.sections);
+            opened.resolve(new Pack(h, toc, sections.load, sections.drop, finished.promise, verify));
             advance();
           }
           continue;
@@ -341,7 +315,7 @@ export async function openPackStream(stream: ReadableStream<Uint8Array>, options
     () => finished.resolve(),
     (e: unknown) => {
       reader.cancel().catch(() => {});
-      for (let i = completeSections; i < sections.length; i++) sections[i].reject(e);
+      sections?.fail(e, completeSections);
       opened.reject(e);
       finished.reject(e);
     },
@@ -648,14 +622,14 @@ export class Pack {
   private readonly load: (index: number) => Promise<Uint8Array>;
   /** Model names to their places, made at the first lookup: a search per name is quadratic in a pack of thousands. */
   private modelPlaces: Map<string, number> | null = null;
-  private readonly drop: (index: number) => void;
+  private readonly drop: ((index: number) => void) | undefined;
   private readonly loadPredictedVolume?: (index: number, slice: number) => Promise<Uint8Array>;
 
   constructor(
     header: PackHeader,
     toc: PackToc,
     load: (index: number) => Promise<Uint8Array>,
-    drop: (index: number) => void,
+    drop: ((index: number) => void) | undefined,
     done: Promise<void>,
     verify: boolean,
     loadPredictedVolume?: (index: number, slice: number) => Promise<Uint8Array>,
@@ -672,9 +646,11 @@ export class Pack {
 
   /**
    * Stream mode keeps every decoded section until it is released; release
-   * what has been uploaded so it can be garbage-collected. No-op in buffer mode.
+   * what has been uploaded so it can be garbage-collected. Pending reads of a
+   * released section reject with PackError. No-op in buffer mode.
    */
   release(indices?: readonly number[]): void {
+    if (!this.drop) return;
     const list = indices ?? this.toc.sections.map((_, i) => i);
     for (const i of list) this.drop(i);
   }
@@ -787,7 +763,7 @@ export class Pack {
         }
       }
     }
-    const copies = m.placements === undefined ? undefined : await (await authored()).readMeshPlacements(this, tocFields, m);
+    const copies = m.placements === undefined ? undefined : await (await authored()).readMeshPlacements(this, tocFields, m, !this.drop);
     const submeshes: SubmeshDesc[] = m.submeshes.map((s) => ({ firstIndex: s.firstIndex, indexCount: s.indexCount, material: s.material }));
     const instanceSources = m.parts.flatMap((p) => p.node === undefined ? []
       : [{ firstIndex: p.firstIndex, indexCount: p.indexCount, node: p.node, instance: p.instance! }]);

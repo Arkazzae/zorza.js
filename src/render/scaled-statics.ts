@@ -30,22 +30,32 @@ function axesOf(mesh: MeshDesc | undefined, s: StaticInstanceDesc): [number, num
   return axes !== null && axes.every((a) => Number.isFinite(a) && a !== 0) ? axes : null;
 }
 
-/** `level` with those statics on baked copies, appended to its meshes; a slice of `budgetMs` of work at a time. */
-export async function bakeScaledStatics<T extends Placed>(level: T, budgetMs: number, signal: AbortSignal): Promise<T> {
-  const slicer = createEditSlicer(budgetMs, undefined, undefined, signal);
-  const meshes = level.meshes.map(unflagged), statics = level.statics.slice(), made = new Map<string, number>();
-  for (let i = 0; i < statics.length; i++) {
-    const s = statics[i], axes = axesOf(level.meshes[s.mesh], s);
+/** One mesh per distinct baked scale, in append order. The upload estimate only needs the source of each copy.
+ * The bake also redirects its statics to their new indices. */
+export function* scaledCopies(level: Placed, statics?: StaticInstanceDesc[]): Generator<{ mesh: MeshDesc; axes: number[] }> {
+  const made = new Map<string, number>();
+  for (let i = 0; i < level.statics.length; i++) {
+    const s = level.statics[i], axes = axesOf(level.meshes[s.mesh], s);
     if (axes === null) continue;
     const key = `${s.mesh}|${axes.join(',')}`;
     let copy = made.get(key);
     if (copy === undefined) {
-      const due = slicer.next();
-      if (due !== undefined) await due;
-      copy = meshes.push(await scaled(level.meshes[s.mesh], axes, slicer)) - 1;
+      copy = level.meshes.length + made.size;
       made.set(key, copy);
+      yield { mesh: level.meshes[s.mesh], axes };
     }
-    statics[i] = { ...s, mesh: copy, scale: 1 };
+    if (statics) statics[i] = { ...s, mesh: copy, scale: 1 };
+  }
+}
+
+/** `level` with those statics on baked copies, appended to its meshes; a slice of `budgetMs` of work at a time. */
+export async function bakeScaledStatics<T extends Placed>(level: T, budgetMs: number, signal: AbortSignal): Promise<T> {
+  const slicer = createEditSlicer(budgetMs, undefined, undefined, signal);
+  const meshes = level.meshes.map(unflagged), statics = level.statics.slice();
+  for (const { mesh, axes } of scaledCopies(level, statics)) {
+    const due = slicer.next();
+    if (due !== undefined) await due;
+    meshes.push(await scaled(mesh, axes, slicer));
   }
   return { ...level, meshes, statics };
 }
@@ -65,7 +75,8 @@ async function scaled(mesh: MeshDesc, axes: readonly number[], slicer: EditSlice
   const enc = await runSliced(encodeSteps(mesh.layout, d), slicer);
   let indices = mesh.indices;
   if (det < 0) {
-    indices = mesh.indices.slice();
+    // A raw section may be a Node Buffer view into the pack. Its slice() shares the backing store.
+    indices = Uint8Array.from(mesh.indices);
     const at = mesh.indexFormat === 'uint32' ? new Uint32Array(indices.buffer) : new Uint16Array(indices.buffer);
     for (const { firstIndex, indexCount } of mesh.submeshes) {
       for (let t = firstIndex; t + 2 < firstIndex + indexCount; t += 3) {

@@ -63,7 +63,7 @@ The workflow runs six jobs on Ubuntu with Node 26 for pushes and pull requests t
 | Job | Checks |
 | --- | --- |
 | `checks` | Validates the PR title and each commit with `.githooks/commit-msg`. Runs the architecture checker, both type checks and the example build. |
-| `test` | Runs `npm test`'s files split over four runners (`node --test --test-shard=N/4`); together the shards run every file once. |
+| `test` | Runs `npm test`'s files split over four runners (`node --expose-gc --test --test-shard=N/4`). Together the shards run every file once, including the scene retention tests. |
 | `commits` | Passes only when `checks` and all four `test` shards succeeded (a cancelled or skipped one fails it). This is the check that branch protection requires. |
 | `package` | Builds the npm package and checks installed consumers, the startup limits for both backends in 2D and 3D, and what each kind of content downloads before its first frame. |
 | `shaders` | Validates WGSL and links GLSL ES programs with CPU tools. |

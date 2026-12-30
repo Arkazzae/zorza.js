@@ -286,6 +286,8 @@ requestAnimationFrame(frame);
 
 `pressed` and `released` are true in the first step after the frame that saw them and false in the steps after it. A press is never lost when a frame has no step, and never counted twice when it has three. `held`, `value`, `x` and `y` are the same in every step of a frame.
 
+For code that runs once per frame, read `action.pressedThisFrame` after `input.beginFrame()`. It stays true for that frame even if several ticks run. Reading it leaves the press available to the first tick.
+
 ## Looking around
 
 `createLook` turns the mouse, a drag, a gamepad stick or a finger into two angles: `yaw` turns left and right, `pitch` looks up and down.
@@ -430,7 +432,7 @@ To hit the triangles the scene draws, with the instance and the spot under the p
 
 ## Recording and replay
 
-The input can record everything it reads and play it back later, frame by frame. A bug report with a recording plays the same way on your machine.
+The input records device events and gamepad values frame by frame. Before replay, create the same action maps, contexts and bindings in the same order. Use the same pointer capacity and `fixedStep` setting. Your game supplies the simulation ticks.
 
 ```ts
 import { createInput, createRecorder, recordingBytes } from 'zorzajs/input';
@@ -452,7 +454,11 @@ function frame(): void {
 requestAnimationFrame(frame);
 ```
 
-`input.stateHash()` sums up everything the input knows in one number. The recording stores it for every frame, and `input.stats.replayMismatches` counts the frames of a replay that came out different. `InputScript` writes a recording from code, for tests: `new InputScript().keyDown('KeyW').idle(30).keyUp('KeyW').finish()` holds W for half a second.
+You can start recording between frames while a player holds a key or touches the canvas. Version 2 saves action timing, pending presses and the slot and press origin of each live pointer. Your game must restore its own state, including any custom input processors. Version 1 recordings still play with their original device data. They lack action history and pointer slot numbers.
+
+`input.stateHash()` covers device state, controls and action values and transitions for the frame. `input.stats.replayMismatches` counts frames whose hash differs from the recording. Version 1 checks only devices and controls.
+
+Use `InputScript` to write a recording in a test. For example, `new InputScript().keyDown('KeyW').idle(30).keyUp('KeyW').finish()` holds W for half a second.
 
 ## Integer ids: `zorzajs/input/raw`
 

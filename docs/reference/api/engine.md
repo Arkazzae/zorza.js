@@ -83,6 +83,8 @@ The output pass divides each scene sample by its coverage, applies exposure, ton
 
 `createEnvironment` takes `EnvironmentOptions`: `size` (specular face, a power of two from 16 to 256; the tier's), `rotation` (yaw about +Y, radians; 0) and `maxRadiance` (above 0 and at most 65504, the default).
 
+Pass each scene to the engine that created it. `frame`, `frameViews`, `prepareViews` and `start` reject a scene from another engine before updating it. Calling `start` from inside `update` selects the next frame. The submitted frame still runs its own `after` callback.
+
 `frame` and `frameViews` take a timestamp in milliseconds. Use the timestamp from `requestAnimationFrame`. Both methods and `start` call `update(dt, time)` with **seconds**. The first `dt` is zero. Later frames cap `dt` at 0.1 seconds. If you set a positive `fixedDt`, every frame uses that value, including the first. `time` is the sum of those steps.
 
 ## Viewport and on-demand rendering

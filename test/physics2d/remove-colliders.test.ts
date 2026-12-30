@@ -64,3 +64,17 @@ test('2D removeColliders: nothing live, a removed body and a throwing iterable c
   s.body.remove();
   assert.equal(s.body.removeColliders(s.ids), 0);
 });
+
+test('removeColliders: the iterable replaces its body in the same slot', () => {
+  const w = new World2D({ maxBodies: 1 });
+  const old = w.createBody();
+  let next!: Body2D, id!: number;
+  const removed = old.removeColliders((function* () {
+    old.remove();
+    next = w.createBody();
+    id = next.addCollider({ shape: circleShape2D(1) });
+    yield id;
+  })());
+  assert.equal(removed, 0);
+  assert.ok(next.hasCollider(id));
+});

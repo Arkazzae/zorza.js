@@ -9,6 +9,7 @@ import { buildMesh } from '../../src/asset/mesh-builder.ts';
 import { createEngine, type Engine, type Scene, type SceneContent } from '../../src/engine.ts';
 import { createReadback, type Readback } from '../../src/readback/index.ts';
 import { createTargets, depthTargetDesc } from '../../src/render/targets.ts';
+import { createUpscaler } from '../../src/render/upscale.ts';
 import { decodeFloats } from '../../src/readback/decode.ts';
 import { createFakeGl, FakeCanvas } from '../gpu/fake-gl.ts';
 import type { ReadbackOptions, ReadbackResult } from '../../src/readback/types.ts';
@@ -36,17 +37,17 @@ test('float formats decode as their definitions say', () => {
   assert.deepEqual([...decodeFloats(new Uint8Array(packed.buffer), 'rg11b10ufloat')], [1, 0.5, 3, 1]);
 });
 
-/** An engine over the WebGPU fake whose canvas textures are `width` × 3 bgra8 and whose read buffers hold the picture. */
-async function webgpu(width = 7, tier: 'low' | 'medium' = 'medium') {
-  const fake = installFakeWebGpu({ width, height: 3 });
+/** An engine over the WebGPU fake whose canvas textures are bgra8 and whose read buffers hold the picture. */
+async function webgpu(width = 7, tier: 'low' | 'medium' | 'high' = 'medium', height = 3, msaa?: 1) {
+  const fake = installFakeWebGpu({ width, height });
   const context = fake.canvas.getContext('webgpu') as unknown as {
     getCurrentTexture(): object; configure(c: GPUCanvasConfiguration): void;
   };
   const current = context.getCurrentTexture.bind(context), configure = context.configure.bind(context);
-  context.getCurrentTexture = () => Object.assign(current(), { width, height: 3, format: 'bgra8unorm' });
+  context.getCurrentTexture = () => Object.assign(current(), { width, height, format: 'bgra8unorm' });
   const usages: (number | undefined)[] = [];
   context.configure = (c) => { usages.push(c.usage); configure(c); };
-  const engine = await createEngine(fake.canvas, { tier, fixedDt: 1 / 60 });
+  const engine = await createEngine(fake.canvas, { tier, msaa, fixedDt: 1 / 60 });
   const device = fake.device() as unknown as {
     createBuffer(d: { label?: string; size: number }): { getMappedRange(): ArrayBuffer; size: number };
     createTexture(d: { usage: number }): object;
@@ -191,6 +192,29 @@ test('WebGPU: depth that no pass of the tier reads is made a copy source for the
     assert.equal(depth.error, undefined);
     assert.equal(r.copies[0].aspect, 'depth-only');
     assert.ok(r.sources[0] & GPUTextureUsage.COPY_SRC, 'the depth texture can be copied from');
+  } finally { r.close(); }
+});
+
+for (const msaa of [1, undefined] as const) test(`WebGPU: depth keeps its raster with the upscaler ${msaa ? 'active' : 'disabled by MSAA'}`, async () => {
+  const r = await webgpu(64, 'high', 48, msaa);
+  try {
+    const scene = await r.engine.createScene(content());
+    const up = await createUpscaler(scene);
+    for (const scale of [0.5, 0.75]) {
+      r.engine.post.renderScale = scale;
+      for (let i = 0; i < 4; i++) draw(r.engine, scene);
+      assert.equal(up.active, msaa === 1);
+      if (!up.active) assert.equal(up.reason, 'multisampled');
+      const { renderWidth, renderHeight } = r.engine.stats;
+      assert.equal(renderWidth, 64 * scale);
+      const read = pixels(r.engine, scene, { depth: true });
+      const outside = assert.rejects(pixels(r.engine, scene, { depth: true, rect: { x: renderWidth, y: 1, width: 1, height: 1 } }), /reaches outside/);
+      draw(r.engine, scene);
+      const depth = await read;
+      await outside;
+      assert.deepEqual([depth.width, depth.height, depth.data.length], [renderWidth, renderHeight, renderWidth * renderHeight]);
+    }
+    assert.deepEqual(r.fake.misuse, []);
   } finally { r.close(); }
 });
 
@@ -409,6 +433,32 @@ test('WebGL 2: a reader destroyed while its fence waits frees the buffer', async
     draw(engine, scene);
     assert.match(read.error!.message, /destroyed/);
     assert.equal(engine.stats.bufferBytes, before);
+  } finally { engine.destroy(); }
+});
+
+test('WebGL 2: context loss rejects queued and in-flight reads even when restored before the next poll', async () => {
+  const fake = createFakeGl({ extensions: ['EXT_color_buffer_float'] });
+  const canvas = new FakeCanvas(fake.gl, 5, 3);
+  const engine = await createEngine(canvas.canvas, { backend: 'webgl2', onError: () => {} });
+  try {
+    const scene = await engine.createScene(content());
+    const initial = canvas.listeners;
+    const reader = createReadback(engine, scene);
+    let polls = 0;
+    fake.gl.clientWaitSync = () => { polls++; return fake.gl.CONDITION_SATISFIED; };
+    const flight = assert.rejects(reader.read(), /context was lost/);
+    draw(engine, scene);
+    await Promise.resolve(); // The copy has been issued, its fence has yet to be polled.
+    const queued = assert.rejects(reader.read(), /context was lost/);
+    fake.lost = true;
+    canvas.dispatchEvent(new Event('webglcontextlost'));
+    fake.lost = false;
+    canvas.dispatchEvent(new Event('webglcontextrestored'));
+    await Promise.all([flight, queued]);
+    await assert.rejects(reader.read(), /context was lost/);
+    await turn();
+    assert.equal(polls, 0);
+    assert.equal(canvas.listeners, initial);
   } finally { engine.destroy(); }
 });
 

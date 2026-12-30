@@ -1,5 +1,5 @@
 import { fail } from '../core/assert.ts';
-import { F32_LIMIT, finite32 } from './camera.ts';
+import { F32_LIMIT, finite32, positive32 as extent } from './camera.ts';
 import type { Color2D, Texture2D, TextureRecord } from './scene.ts';
 
 export type BlendMode2D = 'alpha' | 'add' | 'multiply';
@@ -69,11 +69,6 @@ function capCode(cap: ShapeCap2D | undefined): number {
     case 'round': return ROUND;
     default: return fail('2D shape cap: expected butt, square or round');
   }
-}
-
-// Positive once rounded to float32: what rounds to zero lies at or under 2^-150.
-function extent(value: number): boolean {
-  return value > 2 ** -150 && value < F32_LIMIT;
 }
 
 function checkBounds(x0: number, y0: number, x1: number, y1: number, margin: number): void {

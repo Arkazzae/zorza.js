@@ -978,30 +978,52 @@ export function advanceGraphStep(gi: GraphInstance, queue: AnimEventQueue | null
     const fresh = L.fresh;
     if (p1c !== p0) L.fresh = false;
     if (queue && p1c !== p0) {
-      // A state played once stands at exactly 1 when it starts backwards, which is the clip's end and not its start.
-      const forward = p1c > p0, f0 = state.loop ? p0 - Math.floor(p0) : p0;
+      const forward = p1c > p0;
+      const start = state.loop ? p0 - Math.floor(p0) : p0;
+      // On leaving a wrap backwards the first crossing is below 1. The markers at 0 and 1 belong
+      // together at the *next* wrap, in that order. Forward the order there is 1 then 0.
+      const f0 = state.loop && !forward && start === 0 ? 1 : start;
       for (let i = 0; i < state.leaves.length; i++) {
         if (!(state.leafW[i] > 0)) continue;
-        const leafId = state.leaves[i], leaf = graph.leaves[leafId];
-        const ne = leaf.eventPhase.length;
+        const leaf = graph.leaves[state.leaves[i]], ne = leaf.eventPhase.length;
+        if (ne === 0) continue;
+        // A fresh start is separate from the periodic sequence, which excludes its starting point.
+        if (fresh) {
+          for (let k = 0; k < ne; k++) {
+            const e = forward ? k : ne - 1 - k;
+            if (leaf.eventPhase[e] !== p0 || (state.leafGroup[i] >= 0 && sentByHeavier(state, graph.leaves, i, leaf.eventId[e]))) continue;
+            const slot = pushEvent(queue, EVENT_CLIP, leaf.eventId[e], instanceId, li);
+            if (slot >= 0) queue.time[slot] = p0 * leaf.clip.duration;
+          }
+        }
         let first = 0;
-        if (forward) { while (first < ne && (leaf.eventPhase[first] < f0 || (leaf.eventPhase[first] === f0 && !fresh))) first++; }
+        if (forward) { while (first < ne && leaf.eventPhase[first] <= f0) first++; }
         else {
           first = ne - 1;
-          while (first >= 0 && (leaf.eventPhase[first] > f0 || (leaf.eventPhase[first] === f0 && !fresh))) first--;
+          while (first >= 0 && leaf.eventPhase[first] >= f0) first--;
           first += ne;
         }
+        const begin = queue.count;
+        let repeats = 0;
         for (let k = 0; k < ne; k++) {
           const e = forward ? (first + k) % ne : (first - k) % ne;
           const x = leaf.eventPhase[e];
-          const crossings = p1c > p0
+          const crossings = forward
             ? (state.loop ? Math.floor(p1c - x) - Math.floor(p0 - x) : (p0 < x && x <= p1c ? 1 : 0))
             : (state.loop ? Math.ceil(p0 - x) - Math.ceil(p1c - x) : (p1c <= x && x < p0 ? 1 : 0));
-          if ((crossings > 0 || (fresh && x === p0)) && !(state.leafGroup[i] >= 0 && sentByHeavier(state, graph.leaves, i, leaf.eventId[e]))) {
+          if (crossings > 0 && !(state.leafGroup[i] >= 0 && sentByHeavier(state, graph.leaves, i, leaf.eventId[e]))) {
             const slot = pushEvent(queue, EVENT_CLIP, leaf.eventId[e], instanceId, li);
             if (slot >= 0) queue.time[slot] = x * leaf.clip.duration;
+            repeats += crossings - 1;
           }
         }
+        // Every further crossing repeats that first traversal in order. Copy it up to the queue's
+        // capacity, then account for all remaining loops without walking them.
+        for (let src = begin; repeats > 0 && queue.count < queue.capacity; src++, repeats--) {
+          const slot = pushEvent(queue, EVENT_CLIP, queue.id[src], instanceId, li);
+          queue.time[slot] = queue.time[src];
+        }
+        queue.dropped += repeats;
       }
     }
     // Root motion (base layer): Σ weight · displacement of each leaf over its phase interval.

@@ -43,23 +43,27 @@ export async function libraryContent(
   };
   const view = new (pack.constructor as typeof Pack)(
     pack.header, { ...toc, textures, sections: toc.sections.concat(library?.toc.sections ?? []), library: undefined },
-    (i) => (i < own ? pack.section(i) : shared(i - own)), () => {}, pack.done, pack.verify,
+    (i) => (i < own ? pack.section(i) : shared(i - own)), undefined, pack.done, pack.verify,
   );
   return view.content(modelNames, options);
 }
 
-/** Statics sections by pack: its meshes share one, which in buffer mode is inflated on every read. */
+/** Buffer reads would inflate the same section for every mesh. Streams share the bytes already
+ * and must be able to release them through Pack.release(). */
 const statics = new WeakMap<Pack, Map<number, Promise<Uint8Array>>>();
 
 /** The placements of the mesh `m`, for the reader. */
-export async function readMeshPlacements(pack: Pack, fields: TocFields, m: TocMesh): Promise<ReturnType<typeof readPlacements>> {
+export async function readMeshPlacements(pack: Pack, fields: TocFields, m: TocMesh, buffered: boolean): Promise<ReturnType<typeof readPlacements>> {
   const index = m.placements!, range = m.placementRange;
   const fail = (message: string): never => fields.fail(`mesh '${m.name}'`, message);
   if (range === undefined) return readPlacements(await pack.section(index), fail);
   let held = statics.get(pack);
-  if (held === undefined) statics.set(pack, held = new Map());
-  let section = held.get(index);
-  if (section === undefined) held.set(index, section = pack.section(index));
+  if (buffered && held === undefined) statics.set(pack, held = new Map());
+  let section = held?.get(index);
+  if (section === undefined) {
+    section = pack.section(index);
+    held?.set(index, section);
+  }
   const bytes = await section;
   return readPlacements(bytes.subarray(range[0] * STATIC_BYTES, (range[0] + range[1]) * STATIC_BYTES), fail, STATIC_BYTES);
 }

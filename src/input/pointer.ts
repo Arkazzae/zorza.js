@@ -4,7 +4,7 @@
 
 import { POINTER_MOUSE, POINTER_PEN, POINTER_TOUCH } from './codes.ts';
 import {
-  P_BUTTON, P_BUTTONS, P_HEIGHT, P_MOVE_X, P_MOVE_Y, P_PRESSURE, P_PRIMARY, P_TILT_X, P_TILT_Y, P_TWIST, P_TYPE, P_WIDTH, P_X, P_Y,
+  P_BUTTON, P_BUTTONS, P_HEIGHT, P_MODIFIERS, P_MOVE_X, P_MOVE_Y, P_PRESSURE, P_PRIMARY, P_TILT_X, P_TILT_Y, P_TWIST, P_TYPE, P_WIDTH, P_X, P_Y,
 } from './queue.ts';
 
 export const DEFAULT_POINTER_SLOTS = 16;
@@ -144,8 +144,8 @@ export function findSlot(p: PointerState, id: number): number {
   return -1;
 }
 
-function allocSlot(p: PointerState, id: number, type: number): number {
-  for (let s = 0; s < p.capacity; s++) {
+function allocSlot(p: PointerState, id: number, type: number, start = 0): number {
+  for (let s = start; s < p.capacity; s++) {
     if (p.used[s]) continue;
     p.used[s] = 1; p.id[s] = id; p.type[s] = type; p.owner[s] = 0;
     p.buttons[s] = 0; p.pressed[s] = 0; p.released[s] = 0; p.contact[s] = 0;
@@ -285,8 +285,11 @@ export function releaseMouseButtons(p: PointerState): void {
 }
 
 export function syncPointer(p: PointerState, id: number, d: Float32Array, o: number): void {
+  // Version 1 had no slot field. Its zero means the next free slot.
+  const saved = d[o + P_MODIFIERS] - 1;
+  const exact = Number.isInteger(saved) && saved >= 0 && saved < p.capacity;
   let s = findSlot(p, id);
-  if (s < 0) s = allocSlot(p, id, d[o + P_TYPE]);
+  if (s < 0) s = allocSlot(p, id, d[o + P_TYPE], exact ? saved : 0);
   if (s < 0) return;
   p.x[s] = d[o + P_X]; p.y[s] = d[o + P_Y]; p.frameX[s] = p.x[s]; p.frameY[s] = p.y[s];
   updateNdc(p, s);
@@ -294,7 +297,9 @@ export function syncPointer(p: PointerState, id: number, d: Float32Array, o: num
   copyFields(p, s, d, o);
   p.buttons[s] = d[o + P_BUTTONS];
   p.contact[s] = p.buttons[s] !== 0 ? 1 : 0;
-  p.downX[s] = p.x[s]; p.downY[s] = p.y[s];
+  p.downX[s] = exact ? d[o + P_MOVE_X] : p.x[s];
+  p.downY[s] = exact ? d[o + P_MOVE_Y] : p.y[s];
+  p.downTime[s] = exact ? p.clock[0] : 0;
   p.owner[s] = d[o + P_BUTTON];
 }
 

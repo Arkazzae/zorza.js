@@ -5,6 +5,8 @@ This document is the high-level contract for the codebase: hard invariants, modu
 > [!IMPORTANT]
 > If a change needs to deviate from this contract, update the relevant section in the same commit.
 
+See the [proposal for resource ownership and frame boundaries](docs/architecture/ownership-and-frames.md) for the next steps across modules.
+
 ## 1. Ground rules
 
 These rules apply across the repository and are enforced automatically wherever possible by `node tools/check-architecture.ts`:
@@ -261,7 +263,7 @@ Games update engine-owned typed arrays and handles each frame. The npm package `
 
 ## 11. Verification rules
 
-Pure logic is tested with `node --test` (`npm test`). GPU and browser changes are verified via `tools/shot.ts` (`tools/gpu-pass.ts` runs it over every test page) on real hardware (zero console/GPU validation errors, zero `lateCompiles`, flat JS heap over 300 frames). Architecture and determinism rules are enforced by `node tools/check-architecture.ts`. Rendering and material features are gated by `node tools/bench.ts --suite quality` (all target models must reach `agrees` against both three.js and Babylon.js with zero regressions).
+`npm test` runs `node --expose-gc --test` so that scene retention checks run alongside the other tests. GPU and browser changes are verified via `tools/shot.ts` (`tools/gpu-pass.ts` runs it over every test page) on real hardware (zero console/GPU validation errors, zero `lateCompiles`, flat JS heap over 300 frames). Architecture and determinism rules are enforced by `node tools/check-architecture.ts`. Rendering and material features are gated by `node tools/bench.ts --suite quality` (all target models must reach `agrees` against both three.js and Babylon.js with zero regressions).
 
 Reference budgets for a small, mostly static scene: 60 fps, ≤ 8 ms GPU / ≤ 2 ms JS on high tier (2560×1664) or ≤ 14 ms GPU / ≤ 3 ms JS on low tier (1080p), ≤ 120 main draws, zero steady-state allocations, and zero post-load shader compiles.
 

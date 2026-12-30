@@ -31,6 +31,25 @@ test('frame, frameViews, prepareViews and start name a scene that was not awaite
   engine.destroy();
 });
 
+test('a scene from another engine is rejected before the update and the clock tick', async t => {
+  const engine = await start(), other = await start();
+  t.after(() => { engine.destroy(); other.destroy(); });
+  const scene = await other.createScene(content()), camera = engine.createCamera();
+  const views = await other.prepareViews(scene, [{ camera }]);
+  const before = engine.clock.frame;
+  let updates = 0;
+  const update = () => { updates++; };
+  const expected = /scene belongs to another engine/;
+  assert.throws(() => engine.frame(scene, camera, 1, update), expected);
+  assert.throws(() => engine.frameViews(scene, views, 2, update), expected);
+  await assert.rejects(engine.prepareViews(scene, [{ camera }]), expected);
+  assert.throws(() => engine.start(scene, camera, update), expected);
+  assert.equal(updates, 0);
+  assert.equal(engine.clock.frame, before);
+  other.frameViews(scene, views, 3, update);
+  assert.equal(updates, 1);
+});
+
 test('createEngine names what is not a canvas', async () => {
   await assert.rejects(createEngine(null as never), /createEngine: expected a canvas/);
   await assert.rejects(createEngine({} as never), /createEngine: expected a canvas/);

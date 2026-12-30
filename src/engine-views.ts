@@ -16,16 +16,14 @@ const OWN_VALUES = ['exposure', 'hookShared', 'screenParams', 'post'] as const;
 
 export interface EngineViews {
   prepareViews(scene: Scene, views: readonly CameraView[]): Promise<ViewList>;
-  frameViews(scene: Scene, list: ViewList, now: number, update?: (dt: number, time: number) => void): ViewListCore | null;
-  labelsInViews(view: Viewport, stats: { anchors: number; anchorsVisible: number }, labels: NonNullable<Scene['labelHost']['labels']>,
-    list: ViewList, width: number, height: number): void;
-  pointerViews(core: ViewListCore): PointerViews | undefined;
+  frameViews(scene: Scene, list: ViewList, now: number, update?: (dt: number, time: number) => void): void;
   releaseScene(scene: Scene, renderer: RenderBackend): void;
 }
 
 export function createEngineViews(
   backend: () => RenderBackend | null, clock: Clock, time: FrameTime, syncMemory: (renderer: RenderBackend) => void,
   advanceScene: (scene: Scene, now: number, update?: (dt: number, time: number) => void, list?: ViewList) => number | null,
+  view: Viewport, showCanvas: (scene: Scene, shown: PointerViews) => void,
 ): EngineViews {
   // Prepared view lists, so a released scene or engine releases what its lists made.
   const pointers = new WeakMap<ViewListCore, PointerViews>();
@@ -95,20 +93,29 @@ export function createEngineViews(
   };
   const viewListCores = new WeakMap<ViewList, ViewListCore>();
 
-  const frameViews = (scene: Scene, list: ViewList, now: number, update?: (dt: number, time: number) => void): ViewListCore | null => {
+  const frameViews = (scene: Scene, list: ViewList, now: number, update?: (dt: number, time: number) => void): void => {
     const r = backend()!;
     const stats = r.stats;
     const core = viewListCores.get(list);
     if (core === undefined || core.released) fail('frameViews: the view list was released, or is not this engine\'s');
     if (viewLists.get(core) !== scene) fail('frameViews: the view list was prepared for another scene');
     const t0 = advanceScene(scene, now, update, list);
-    if (t0 === null) return null;
-    r.views!.render(core, time);
-    if (core.released) return null;
-    const t2 = performance.now();
-    stats.cpuMs.total = t2 - t0;
-    r.finishFrameStats(clock);
-    return core;
+    if (t0 !== null) r.views!.render(core, time);
+    const rendered = t0 !== null && !core.released;
+    if (rendered) {
+      stats.cpuMs.total = performance.now() - t0;
+      r.finishFrameStats(clock);
+      const shown = pointers.get(core);
+      if (shown) {
+        shown.width = core.canvasWidth; shown.height = core.canvasHeight;
+        shown.plan = core.plan as ViewPlan;
+        showCanvas(scene, shown);
+      }
+    }
+    const labels = scene.destroyed ? null : scene.labelHost.labels;
+    stats.anchors = labels?.count ?? 0;
+    stats.anchorsVisible = 0;
+    if (labels !== null && rendered) labelsInViews(view, stats, labels, list, core.canvasWidth, core.canvasHeight);
   };
 
   /** The labels of a view list's frame move with the last view that drew into the canvas, inside its rectangle. */
@@ -143,15 +150,7 @@ export function createEngineViews(
   };
 
   return {
-    prepareViews, frameViews, labelsInViews,
-    pointerViews(core) {
-      const shown = pointers.get(core);
-      if (shown) {
-        shown.width = core.canvasWidth; shown.height = core.canvasHeight;
-        shown.plan = core.plan as ViewPlan;
-      }
-      return shown;
-    },
+    prepareViews, frameViews,
     releaseScene(scene, renderer) {
       for (const [core, owner] of viewLists) {
         if (owner !== scene) continue;

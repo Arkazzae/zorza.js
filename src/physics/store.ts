@@ -13,6 +13,7 @@ import { fail } from '../core/assert.ts';
 import type { HandleSplit } from '../core/handle.ts';
 import { nextGeneration } from '../core/handle-slots.ts';
 import type { StateArray, StateRegistry } from './state.ts';
+import type { Shape } from './shapes.ts';
 
 export const BODY_STATIC = 0;
 export const BODY_KINEMATIC = 1;
@@ -189,6 +190,12 @@ export class ColliderStore {
   readonly live: Uint8Array;
   readonly body: Int32Array;
   readonly shape: Int32Array;
+  /** Indexed by shape[c] of a live collider. The registry owns immutable shape data outside the byte layout. */
+  readonly shapes: Shape[] = [];
+  private readonly shapeIds = new Map<Shape, number>();
+  private nextShape = 0;
+  /** Positive for live users, zero for a free slot, −1 for a shape named in a snapshot. */
+  private readonly shapeUses: number[] = [];
   readonly next: Int32Array;
   readonly localPos: Float64Array;
   readonly localRot: Float64Array;
@@ -263,7 +270,42 @@ export class ColliderStore {
   get high(): number { return this.meta[0]; }
   get count(): number { return this.meta[2]; }
 
-  alloc(): number {
+  private retainShape(shape: Shape): number {
+    let id = this.shapeIds.get(shape);
+    if (id === undefined) {
+      // Always choose the first hole, independent of how a discarded branch freed its slots.
+      id = this.nextShape;
+      while (this.shapeUses[id]) id++;
+      this.nextShape = id + 1;
+      this.shapes[id] = shape;
+      this.shapeIds.set(shape, id);
+      this.shapeUses[id] = 1;
+    } else if (this.shapeUses[id] > 0) this.shapeUses[id]++;
+    return id;
+  }
+
+  private dropShape(id: number): void {
+    this.shapeIds.delete(this.shapes[id]);
+    delete this.shapes[id];
+    this.shapeUses[id] = 0;
+    while (this.shapeUses.length && this.shapeUses[this.shapeUses.length - 1] === 0) this.shapeUses.pop();
+    this.shapes.length = this.shapeUses.length;
+    this.nextShape = Math.min(this.nextShape, id);
+  }
+
+  /** A snapshot holds shape indices only. Even a copy of the bytes can restore them later, so slots
+   * actually captured must stay stable. Shapes created and retired between snapshots remain recyclable. */
+  keepShapes(): void {
+    for (let c = 0; c < this.high; c++) if (this.live[c]) this.shapeUses[this.shape[c]] = -1;
+  }
+
+  /** Once the collider arrays have been restored, uncaptured shapes from the discarded branch have no users. */
+  restoreShapes(): void {
+    this.keepShapes();
+    for (let i = this.shapeUses.length - 1; i >= 0; i--) if (this.shapeUses[i] > 0) this.dropShape(i);
+  }
+
+  alloc(shape: Shape): number {
     let i = this.meta[1];
     if (i >= 0) this.meta[1] = this.next[i];
     else {
@@ -271,6 +313,7 @@ export class ColliderStore {
       if (i >= this.capacity) fail(`physics: collider capacity ${this.capacity} reached; raise maxColliders`);
       this.meta[0] = i + 1;
     }
+    this.shape[i] = this.retainShape(shape);
     this.live[i] = 1;
     this.next[i] = -1;
     this.meta[2]++;
@@ -279,6 +322,9 @@ export class ColliderStore {
   }
 
   free(i: number): void {
+    const id = this.shape[i];
+    if (this.shapeUses[id] > 0 && --this.shapeUses[id] === 0) this.dropShape(id);
+    this.shape[i] = -1;
     this.live[i] = 0;
     this.body[i] = -1;
     this.proxy[i] = -1;

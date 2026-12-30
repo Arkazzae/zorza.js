@@ -106,6 +106,7 @@ export function createVideoTexture(engine: Engine, scene: Scene, texture: number
         if (!copy!(canvas)) return false;
       }
       uploads++;
+      if (core.materials.maskTextures?.has(texture)) core.materials.shadowsStale = true;
     } catch (error) {
       // An element that has presented nothing yet has no picture to hand over, whatever its readyState says (Chrome on
       // WebGPU).

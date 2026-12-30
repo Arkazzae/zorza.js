@@ -8,8 +8,8 @@
 //   buffer (older iOS Safari only unlocks on a source started in the gesture).
 //   resume() may never settle without a gesture, so nothing awaits it: the
 //   'statechange' event drives everything.
-// - The context can be suspended by the engine ('idle', 'hidden', 'user') and is
-//   resumed by the same reason going away or by a play().
+// - Suspensions ('idle', 'hidden', 'user') are independent. Starting or
+//   resuming a sound clears only 'idle'.
 // - A suspension the engine did not ask for (iOS interruptions report
 //   'interrupted' or 'suspended') re-arms the gesture listeners.
 // - OfflineAudioContext: unlocked from the start, never suspended by the engine.
@@ -33,7 +33,9 @@ export class Lifecycle {
   offline = false;
   unlocked = false;
   disposed = false;
-  suspendedBy: SuspendReason = '';
+  private user = false;
+  private hidden = false;
+  private idle = false;
   /** A resume or suspend the engine requested is in flight. */
   private requested: 'resume' | 'suspend' | '' = '';
   private armed = false;
@@ -66,10 +68,15 @@ export class Lifecycle {
     return this.ctx !== null && this.ctx.state === 'running';
   }
 
+  /** Stats report the strongest reason still in effect. */
+  get suspendedBy(): SuspendReason {
+    return this.user ? 'user' : this.hidden ? 'hidden' : this.idle ? 'idle' : '';
+  }
+
   /** The context, created on first use. */
   ensure(): BaseAudioContext {
-    if (this.ctx) return this.ctx;
     if (this.disposed) throw new EngineError('audio: disposed');
+    if (this.ctx) return this.ctx;
     const make = this.options.createContext ?? defaultContext;
     this.adopt(make());
     return this.ctx!;
@@ -80,12 +87,17 @@ export class Lifecycle {
     this.offline = typeof OfflineAudioContext !== 'undefined' ? ctx instanceof OfflineAudioContext : !('close' in ctx);
     ctx.addEventListener('statechange', this.stateChange);
     if (this.offline) {
+      this.user = false;
       this.unlocked = true;
       return;
     }
-    if (this.doc && this.options.suspendWhenHidden !== false) this.doc.addEventListener('visibilitychange', this.visibility);
+    if (this.doc && this.options.suspendWhenHidden !== false) {
+      this.doc.addEventListener('visibilitychange', this.visibility);
+      this.hidden = !!this.doc.hidden;
+    }
     if (ctx.state === 'running') this.markUnlocked();
     else this.arm();
+    if (this.suspendedBy) this.suspend(this.suspendedBy);
   }
 
   private arm(): void {
@@ -112,12 +124,12 @@ export class Lifecycle {
     const ctx = this.ctx;
     if (!ctx || this.offline || this.disposed) return;
     // A hidden page or a game-requested suspend is not undone by a gesture.
-    if (this.suspendedBy === 'hidden' || this.suspendedBy === 'user') return;
+    if (this.hidden || this.user) return;
+    this.idle = false;
     if (ctx.state !== 'running') {
-      this.suspendedBy = '';
       this.resumeNow();
       this.kick(ctx as AudioContext);
-    }
+    } else if (this.requested === 'suspend') this.resumeNow();
     this.onGesture();
   }
 
@@ -138,7 +150,11 @@ export class Lifecycle {
     if (!ctx || this.offline || ctx.state === 'closed') return;
     this.requested = 'resume';
     // Never awaited: without a gesture this may stay pending forever.
-    ctx.resume().catch(() => {});
+    ctx.resume().catch(() => {
+      if (this.requested !== 'resume' || this.disposed) return;
+      this.requested = '';
+      if (ctx.state !== 'closed' && ctx.state !== 'running') this.arm();
+    });
   }
 
   private handleState(): void {
@@ -147,7 +163,9 @@ export class Lifecycle {
     const s = ctx.state as string;
     if (s === 'running') {
       this.requested = '';
-      this.markUnlocked();
+      // Another suspension may have arrived while resume() was pending.
+      if (this.suspendedBy) this.suspend(this.suspendedBy);
+      else this.markUnlocked();
     } else if (s === 'closed') {
       this.disarm();
     } else if (!this.offline) {
@@ -162,30 +180,32 @@ export class Lifecycle {
 
   private handleVisibility(): void {
     const hidden = !!this.doc?.hidden;
-    this.onVisibility(hidden);
     if (hidden) this.suspend('hidden');
-    else if (this.suspendedBy === 'hidden') this.resume('hidden');
+    else this.resume('hidden');
+    this.onVisibility(hidden);
   }
 
-  /** Suspends for a reason; a stronger reason is never replaced by 'idle'. */
+  /** Remember a game pause even if the context has yet to be created. */
   suspend(reason: Exclude<SuspendReason, ''>): void {
     const ctx = this.ctx as AudioContext | null;
-    if (!ctx || this.offline || this.disposed) return;
-    if (this.suspendedBy !== '' && reason === 'idle') return;
-    this.suspendedBy = reason;
-    if (ctx.state === 'running') {
+    if (this.offline || this.disposed) return;
+    if (reason === 'user') this.user = true;
+    else if (reason === 'hidden') this.hidden = true;
+    else this.idle = true;
+    if (ctx && ctx.state === 'running' && this.requested !== 'suspend') {
       this.requested = 'suspend';
-      ctx.suspend().catch(() => {});
+      ctx.suspend().catch(() => { if (this.requested === 'suspend') this.requested = ''; });
     }
   }
 
-  /** Resumes if the context was suspended for `reason` (any reason when omitted). */
-  resume(reason?: SuspendReason): void {
-    if (!this.ctx || this.offline || this.disposed) return;
-    if (reason && this.suspendedBy !== reason) return;
-    if (this.suspendedBy === 'hidden' && reason !== 'hidden' && this.doc?.hidden) return;
-    this.suspendedBy = '';
-    if (this.ctx.state !== 'running') this.resumeNow();
+  /** Release one reason. A suspend already sent to Web Audio also needs a matching resume. */
+  resume(reason: Exclude<SuspendReason, ''> = 'user'): void {
+    if (this.offline || this.disposed) return;
+    if (reason === 'user') this.user = false;
+    else if (reason === 'hidden') { if (!this.hidden) return; this.hidden = false; }
+    else { if (!this.idle) return; this.idle = false; }
+    if (!this.ctx || this.suspendedBy) return;
+    if (this.ctx.state !== 'running' || this.requested === 'suspend') this.resumeNow();
   }
 
   dispose(): void {

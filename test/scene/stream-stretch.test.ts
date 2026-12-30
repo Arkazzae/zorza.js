@@ -62,6 +62,22 @@ test('one baked copy for each pair of mesh and scale, mirrored ones turned over;
   assert.ok(winding(mesh) > 0 && Math.abs(decoded(mesh).positions[3] - 2) < 1e-3);
 });
 
+test('mirroring a Buffer view turns over only the copy, leaving the source and its header intact', async () => {
+  for (const indexFormat of ['uint16', 'uint32'] as const) {
+    const ArrayType = indexFormat === 'uint16' ? Uint16Array : Uint32Array;
+    const bytes = Buffer.alloc(64);
+    for (let i = 0; i < bytes.length; i++) bytes[i] = i;
+    const indices = bytes.subarray(32, 32 + 3 * ArrayType.BYTES_PER_ELEMENT);
+    indices.set(new Uint8Array(new ArrayType([0, 1, 2]).buffer));
+    const before = Buffer.from(bytes);
+    const level = { meshes: [{ ...triangle(), indices, indexFormat }], statics: [{ mesh: 0, scale: [-1, 1, 1] }] };
+    const out = await bakeScaledStatics(level, 4, new AbortController().signal);
+    const copy = out.meshes[1].indices;
+    assert.deepEqual(bytes, before);
+    assert.deepEqual([...new ArrayType(copy.buffer, copy.byteOffset, 3)], [0, 2, 1]);
+  }
+});
+
 test('125 stretched placements of one mesh in 5 scales make 5 copies', async () => {
   const scales = [[2, 1, 1], [1, 2, 1], [1, 1, 2], [-1, 1, 1], [-2, -2, -2]];
   const level = { meshes: [triangle()], statics: Array.from({ length: 125 }, (_, i) => ({ mesh: 0, position: [i, 0, 0], scale: scales[i % 5] })) };

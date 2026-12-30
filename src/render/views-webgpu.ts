@@ -325,11 +325,11 @@ export function renderViewHistory(views: RenderViews, index: number): Readonly<V
 export function releaseRenderViews(views: RenderViews): void {
   if (views.released) return;
   views.released = true;
+  const scene = views.scene;
   views.scene = null;
   for (const slot of views.slots) {
     slot.record.invalidate('released');
-    const taa = slot.r.post.taa;
-    if (taa !== null) taa.scene = null;
+    if (scene !== null) slot.r.post.taa?.releaseScene(scene);
   }
   for (const slot of views.slots) {
     const span = slot.r.span;

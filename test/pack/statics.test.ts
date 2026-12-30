@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { openPack, packLevel, placeSharedModel } from '../../src/asset/pack-reader.ts';
+import { openPack, openPackStream, packLevel, placeSharedModel } from '../../src/asset/pack-reader.ts';
 import { validatePackToc } from '../../src/asset/pack-format.ts';
 import { STATIC_BYTES } from '../../src/asset/placements.ts';
 import { createEngine } from '../../src/engine.ts';
@@ -63,6 +63,24 @@ test('every mesh node is a static with its own flags; meshes are shared and the 
   const stage = await packLevel(opened, [{ model: 'level', position: [100, 0, 0] }]);
   assert.deepEqual(stage.statics.map((s) => s.lightMask), statics.map((s) => s.lightMask));
   assert.deepEqual(stage.statics.map((s) => (s.position as number[])[0]), [100, 103, 106, 109, 112, 100]);
+});
+
+test('a shared statics section is released for every mesh in a stream', async () => {
+  const { bytes } = pack(level(), { statics: flags });
+  const stream = await openPackStream(new ReadableStream({ start(c) { c.enqueue(bytes); c.close(); } }));
+  await stream.done;
+  const index = stream.toc.meshes[0].placements!;
+  assert.equal(stream.toc.meshes[1].placements, index);
+  const expected = await stream.content();
+  stream.release([index]);
+  await assert.rejects(stream.section(index), /was released/);
+  await assert.rejects(stream.mesh(0), /was released/);
+  await assert.rejects(stream.mesh(1), /was released/);
+
+  const buffer = await openPack(bytes);
+  await buffer.mesh(0);
+  buffer.release([index]);
+  assert.deepEqual(await buffer.content(), expected);
 });
 
 test('a mesh cut into six parts by their attributes is packed and opened: the parts share the records', async () => {

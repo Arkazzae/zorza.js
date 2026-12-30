@@ -76,6 +76,9 @@ export interface RenderTargets {
   sceneDepth: GPUTexture | null;
   sceneDepthView: GPUTextureView | null;
   sceneDepthValid: boolean;
+  /** Valid depth rectangle. The upscaler can enlarge the colour rectangle later in this frame. */
+  sceneDepthWidth: number;
+  sceneDepthHeight: number;
   /** Part A's colour when the main pass splits (see the header); null until a frame splits. */
   opaqueColor: GPUTexture | null;
   /** Every level of opaqueColor: what group 3 binds. */
@@ -95,7 +98,7 @@ export function createTargets(colorFormat: GPUTextureFormat, sampleCount: number
     width: 0, height: 0, sampleCount, colorFormat, maxScale: Math.min(1, Math.max(0.1, maxScale)), depthReadable, copySource,
     canvasWidth: 0, canvasHeight: 0, remake: false, frame: -1, renderWidth: 0, renderHeight: 0,
     msaa: null, msaaView: null, depth: null, depthView: null, scene: null, sceneView: null,
-    sceneDepth: null, sceneDepthView: null, sceneDepthValid: false,
+    sceneDepth: null, sceneDepthView: null, sceneDepthValid: false, sceneDepthWidth: 0, sceneDepthHeight: 0,
     opaqueColor: null, opaqueColorView: null, opaqueColorLevel0: null, glassMips: null, opaqueColorBytes: 0, descs: [null, null, null, null, null],
   };
 }

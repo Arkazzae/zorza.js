@@ -103,7 +103,7 @@ After `dispose()`, the music player plays nothing and the dialogue system says n
 | `language` | `'en'` | Language of sounds with `languages`. |
 | `fallbackLanguages` | `['en']` | Languages tried, in order, when a sound lacks `language`. |
 | `seed` | random | Seed of variant picks and jitter. |
-| `idleSuspend` | `20` | Seconds without sound before the context suspends; `0` never. |
+| `idleSuspend` | `20` | Seconds without sound before the context suspends. Use `0` to disable. Starting or resuming a sound wakes an idle context. |
 | `suspendWhenHidden` | `true` | Suspend while the page is hidden. |
 | `limiter` | `true` | A limiter at −1 dBFS on `master`. |
 | `declick` | `0.005` | Seconds of fade on hard cuts and volume writes. |
@@ -113,7 +113,7 @@ After `dispose()`, the music player plays nothing and the dialogue system says n
 | `context` | none | The engine creates a context on first use. Supply an `AudioContext` or `OfflineAudioContext` to use instead. |
 | `createContext` | `AudioContext` | Override the context factory for tests. |
 | `document` | `document` | Where the first gesture is listened for, for tests. |
-| `fetch` | `fetch` | Downloads files, for tests. |
+| `fetch` | `fetch` | Downloads files. An override receives `(url, { signal })` so it can abort when the last user releases a file. |
 | `createMediaElement` | none | Override the browser’s `<audio>` element factory for tests. |
 
 | `AudioEngine` member | What it does |
@@ -122,10 +122,10 @@ After `dispose()`, the music player plays nothing and the dialogue system says n
 | `defineSprite(name, json, def?, src?): string[]` | Defines one sound per region of an audio sprite (Howler JSON); returns their names. |
 | `defineLibrary(entries, rules?, options?): string[]` | Defines sounds from `scanLibrary()` output; returns their names. |
 | `registerBuffer(name, buffer, def?): number` | Defines a sound from an `AudioBuffer` you made; it is loaded at once. |
-| `load(names, onProgress?, languages?): Promise<LoadProgress>` | Downloads and decodes the files of `names`. Resolves when all are done, also when some failed (`failed` counts them). Throws for a name never defined. |
+| `load(names, onProgress?, languages?): Promise<LoadProgress>` | Downloads and decodes the files of `names`. Resolves when all are done, also when some failed (`failed` counts them). An unknown name throws before any sound in the list is reserved. |
 | `loadAll(onProgress?): Promise<LoadProgress>` | Loads every sound defined. |
 | `unload(names): void` | Drops the files of `names` when nothing else holds them. |
-| `isLoaded(name): boolean` | Whether a sound is ready to play. A stream always is. |
+| `isLoaded(name): boolean` | Whether a sound is ready to play. Streams are ready until disposal. |
 | `setLanguage(language, fallback?, keep?): Promise<LoadProgress>` | Switches language and loads the files it needs. |
 | `play(name, options?: PlayOptions): Sound` | Starts a play and returns its `Sound`. A refused play returns a `Sound` that has already ended. Allocates one source node and the `Sound`. |
 | `stopSound(name, fade?): number` | Stops every play of a sound; returns how many. `fade` defaults to the sound's `fadeOut`. |
@@ -158,13 +158,15 @@ After `dispose()`, the music player plays nothing and the dialogue system says n
 | `setReverb(preset)` | A preset (`'small-room'`, `'medium-room'`, `'large-room'`, `'stone-room'`, `'hall'`, `'outdoors'`) or `ReverbParams`. Throws when `reverb: null`. |
 | `enableMeter(bus)` | Starts measuring a bus. |
 | `readMeter(bus, out: Float32Array): boolean` | Peak and RMS of a bus into `out[0]` and `out[1]`. |
-| `suspendContext()` | Suspends the context on the game's request. |
-| `resumeContext()` | Resumes it. |
-| `events: AudioEvents` | What happened to every play since the last update; codes in `zorzajs/audio/raw`. |
+| `suspendContext()` | Pauses the context and streams until the game calls `resumeContext()`, even if the page becomes visible in the meantime. |
+| `resumeContext()` | Releases the game pause. The hidden-page and idle pauses remain independent. |
+| `events: AudioEvents` | Raw events since the last update, up to 256. `events.dropped` counts the overflow. Codes are in `zorzajs/audio/raw`. |
 | `stats: AudioStats` | Counters, rewritten by `update()`. |
-| `dispose(): void` | Stops every play, closes the context the engine made, ends music and dialogue. Held sounds read as ended and new plays are refused; nothing throws. A second call does nothing. |
+| `dispose(): void` | Stops every play, cancels downloads, closes the context the engine made and ends music and dialogue. Held sounds read as ended and new plays are refused. A second call does nothing. |
 
 Bus methods throw an `EngineError` for an unknown bus name.
+
+Identical source lists share one load. Different lists can share a download and decode. If that file fails, each list tries its own remaining choices in order. With `unload()` the last reference releases the file. Pending loads resolve on disposal, with unfinished entries counted as failed. A load still waiting for format detection has no entries yet. Disposal stops progress callbacks and discards late results.
 
 ### Sound
 
@@ -193,11 +195,11 @@ Bus methods throw an `EngineError` for an unknown bus name.
 | `stop(options?: { fade?: number }): boolean` | method | Stops after `fade` seconds (default: the sound's `fadeOut`). `false` when already over. |
 | `fade(to, time, curve?, from?): boolean` | method | Volume to `to` over `time` seconds; `curve` is `'linear'` (default), `'exponential'`, `'equal-power'`; `from` jumps first. |
 | `pause(): boolean` | method | Holds the play where it is. |
-| `resume(): boolean` | method | Goes on from where `pause()` held it; `false` when not paused. |
+| `resume(): boolean` | method | Resumes the play from its paused position. A game or page pause can still hold the context. If the browser blocks a wake, the next gesture retries it. |
 | `setOrientation(x, y, z): boolean` | method | Facing of a sound with a `cone`. |
 | `setDistance(ref, max, rolloff): boolean` | method | Distance settings for this play only. |
 
-`onEnd` in `PlayOptions` is `(sound: Sound, reason: SoundEndReason) => void`. It runs inside `update()`, once, after the play is over. `SoundEndReason` is `'ended'`, `'stopped'`, `'stolen'`, `'expired'` (it waited longer than `queueTimeout`) or `'error'` (its file failed). A refused play calls no `onEnd`.
+`onEnd` in `PlayOptions` is `(sound: Sound, reason: SoundEndReason) => void`. It runs inside `update()`, once, after the play is over, even if the raw event queue filled up. If an `onEnd` handler ends another play, its callback waits for the next update. `SoundEndReason` is `'ended'`, `'stopped'`, `'stolen'`, `'expired'` (it waited longer than `queueTimeout`) or `'error'` (its file failed). A refused play calls no `onEnd`. Disposal clears pending callbacks.
 
 ### Sound definition
 

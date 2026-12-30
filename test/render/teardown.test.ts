@@ -476,6 +476,21 @@ test('destroyed inside the update of its own frame: the frame ends after the upd
   }
 });
 
+test('start inside update replaces the next frame and keeps after with the submitted frame', async t => {
+  const r = await rig();
+  t.after(() => { r.engine.destroy(); r.fake.restore(); });
+  const a = await r.engine.createScene(content()), b = await r.engine.createScene(content());
+  const log: string[] = [];
+  r.engine.start(a, r.camera, () => {
+    log.push('update a');
+    r.engine.start(b, r.camera, () => log.push('update b'), () => log.push('after b'));
+  }, () => log.push('after a'));
+  r.fake.stepFrame(16);
+  r.fake.stepFrame(32);
+  assert.deepEqual(log, ['update a', 'after a', 'update b', 'after b']);
+  assert.equal(r.fake.pendingFrames(), 1);
+});
+
 test('the loop stops before its next frame when its scene is destroyed, between frames or in its update; start resumes it', async () => {
   const r = await rig();
   try {
