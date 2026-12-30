@@ -396,7 +396,13 @@ See [glTF support](../reference/gltf-support.md) for all packer extension limits
 
 From 0.9.0 a separate occlusion map is drawn. Where the two images cannot be merged, it takes a texture and a sampler of its own. On a transmissive material, or where it names a UV set the mesh lacks, the packer drops it with a warning.
 
-The packer does this merge itself, so a file needs no preparation. Where you want the merged GLB for another tool, the [offline converter](../../tools/pack/prepare-orm.ts) writes one. It needs a repository checkout with Node 26, takes PNG sources of up to 8 bits per channel that match in size, UV set and transform, and leaves the original GLB untouched.
+#### Keep a separate occlusion map
+
+For a hand-built material, set [`occlusion`](../reference/api/content-and-geometry.md#a-separate-occlusion-map) to the texture that supplies ambient occlusion in its red channel. Use the second UV set if the occlusion map follows a different layout.
+
+#### Merge compatible maps
+
+The packer merges compatible maps automatically. Where you want the merged GLB for another tool, the [offline converter](../../tools/pack/prepare-orm.ts) writes one. It needs a repository checkout with Node 26, takes PNG sources of up to 8 bits per channel that match in size, UV set and transform, and leaves the original GLB untouched.
 
 ```sh
 node tools/pack/prepare-orm.ts source.glb prepared.glb

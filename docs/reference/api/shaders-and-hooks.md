@@ -396,6 +396,10 @@ With temporal antialiasing on, the hook sees the frame's jittered matrices and d
 
 Depth comes from the forward pass after depth-writing surfaces. Everything the forward pass composites without writing depth is already in the color the hook reads: blended surfaces, particles and volumetric media. The hook takes that color as belonging to the depth behind it. WebGPU uses single-sample depth directly or takes the nearest MSAA sample in the shared resolve. WebGL 2 blits depth to a separate texture and the context chooses the MSAA sample. Expect differences at silhouettes. Hooks without depth keep their original bindings and run in the output pass as before.
 
+### Water over an opaque bed
+
+Projects using `createWater` in 0.8.2 should remove the `water` scene option and call [`await createWaters(scene, descriptions)`](water.md) after creating the scene. The experimental water entry supports several surfaces at different heights. The [water guide](../../guides/water-and-atmosphere.md#water-over-an-opaque-bed) shows how to place them and adjust them at runtime.
+
 ### Screen pass lists
 
 From 0.9.0 `SceneOptions.screen` also takes a list of `ScreenPassDesc`. Use a list when one effect needs the result of another, a target of its own or the last frame. One hook given without a list draws as before.
