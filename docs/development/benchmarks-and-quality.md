@@ -54,6 +54,12 @@ The [frame test](../../test/render/optional-frame.test.ts) uses instrumented dev
 
 The existing material uniform grew by 16 bytes for the fade control. The tests saw no new GPU object, synchronous readback, late compilation or device error after startup. The [WebGPU allocation probe](../../test/render/upscale-alloc.test.ts) measured 0.32 bytes per frame on the plain path and 48.32 with native TAA. These tests complement the browser checks. They cannot detect a fault specific to a driver.
 
+### Candidate comparison on 30 December
+
+We repeated all 51 comparisons per backend using 0.8.2 (`c07ae3b50`, engine tree `cd72aea14ea08d7a`) and the 0.9.0 candidate (`3c893e7c1`, engine tree `c8b876ff72a921b1`). These runs used Chrome for Testing 156.0.8078.4 with ANGLE on GL on the RTX 4070 SUPER. The model revision, reference engine versions, resolution and image criteria were the same as above.
+
+All 102 overall verdicts and every per-reference verdict matched the baseline. The 204 reference RGB hashes matched between versions. The only changed Zorza image on each backend was `TextureTransformMultiTest`. Of the 8,425 changed pixels on WebGPU and 8,107 on WebGL 2, the counts above 2/255 and the peak changes matched the table above. That case still agreed with both references. The existing model differences and disagreements between references remained.
+
 ## Cloth step cost
 
 The [small sheet comparison](../../test/cloth/compare.ts) on a Core i7-12700K used Node 26.15.0 on Linux. It placed 20 sheets of 12 × 16 points three metres apart in the same wind. Each solver warmed up for 120 ticks. The order alternated over eight rounds of 120 ticks at 60 Hz. The times cover the CPU simulation without drawing or joint uploads.
